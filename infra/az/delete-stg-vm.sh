@@ -15,7 +15,7 @@ set -euo pipefail
 # Variables
 #################################
 SUB_ID=00000000-0000-0000-0000-0000000000f2   # sub-dsv-stg01
-RG=rg-dsv-stg01
+RG="rg-dsv-stg01"
 VM_NAME=vm01-dsv-stg01
 SSH_CONFIG=$HOME/.ssh/config
 
@@ -72,11 +72,6 @@ detach_nics(){
         sets+=("networkProfile.networkInterfaces[$i].deleteOption=Detach")
     done
     run_az vm update -g "$RG" -n "$VM_NAME" --set "${sets[@]}" -o none
-}
-
-delete_vm(){
-    echo "Deleting VM $VM_NAME..."
-    run_az vm delete -g "$RG" -n "$VM_NAME" --yes
 }
 
 delete_disks(){
