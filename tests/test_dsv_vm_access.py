@@ -148,3 +148,11 @@ def test_none_passes_without_vms_or_without_the_rg(access_env):
     log.write_text("")
     assert access(env | {"FAKE_AZ_GROUP_EXISTS": "false"}, "none").returncode == 0
     assert not any(x.startswith("az vm list") for x in calls(log))
+
+
+def test_add_signs_out_and_leaves_no_temp_files(access_env):
+    env, log, home = access_env
+    assert access(env, "add").returncode == 0
+    assert calls(log)[-1] == "az logout"
+    left = [p.name for p in (home / ".config" / "dsv").iterdir()] + [p.name for p in (home / ".ssh" / "config.d").iterdir()]
+    assert sorted(left) == ["az", "dsv-stg02", "stg02.known_hosts"]

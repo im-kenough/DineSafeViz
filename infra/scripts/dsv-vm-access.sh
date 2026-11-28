@@ -60,7 +60,7 @@ umask 077
 mkdir -p "$(dirname "$DSV_KNOWN_HOSTS")" "$(dirname "$ssh_config")"
 hosts_tmp=$(mktemp "$DSV_KNOWN_HOSTS.XXXXXX")
 config_tmp=$(mktemp "$ssh_config.XXXXXX")
-trap 'rm -f "$hosts_tmp" "$config_tmp"' EXIT
+on_exit "rm -f $(printf '%q ' "$hosts_tmp" "$config_tmp")"
 echo "# Written by infra/scripts/dsv-vm-access.sh. Don't edit; rerun make dsv-vms env=$DSV_ENV." >"$config_tmp"
 
 names=()
@@ -91,7 +91,6 @@ done 3<<<"$vms"
 
 mv "$hosts_tmp" "$DSV_KNOWN_HOSTS"
 mv "$config_tmp" "$ssh_config"
-trap - EXIT
 echo "dsv-vm-access: ssh ${names[*]} works now, checked against the host keys Azure reported"
 if ! grep -qsE '^[[:space:]]*Include[[:space:]]+~/\.ssh/config\.d/\*' "$HOME/.ssh/config"; then
   echo "dsv-vm-access: add this line at the top of ~/.ssh/config: Include ~/.ssh/config.d/*" >&2

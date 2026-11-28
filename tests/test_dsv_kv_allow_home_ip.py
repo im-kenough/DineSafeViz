@@ -64,3 +64,9 @@ def test_must_run_through_dsv_env(kv_env):
     assert result.returncode == 1
     assert "dsv-env.sh" in result.stderr
     assert calls(log) == []
+
+
+def test_signs_out_at_the_end(kv_env):
+    env, log = kv_env
+    assert run([SCRIPT], env).returncode == 0
+    assert calls(log)[-1] == "az logout"

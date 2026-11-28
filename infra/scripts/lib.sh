@@ -13,9 +13,27 @@ die() {
   exit 1
 }
 
+# Commands to run when the script exits, in the order they were added.
+INFRA_EXIT_CMDS=()
+
+# Adds command string $1 to run at exit, even when the script fails.
+on_exit() {
+  INFRA_EXIT_CMDS+=("$1")
+  trap infra_run_exit_cmds EXIT
+}
+
+infra_run_exit_cmds() {
+  local cmd
+  for cmd in "${INFRA_EXIT_CMDS[@]}"; do
+    eval "$cmd" || true
+  done
+}
+
 # Signs az in as the Terraform service principal, in AZURE_CONFIG_DIR (set by
 # dsv-env.sh), unless it already is. The secret reaches az through a file
-# descriptor (Azure CLI's @file convention), never the command line.
+# descriptor (Azure CLI's @file convention), never the command line. az
+# saves the secret in AZURE_CONFIG_DIR, so the script signs out at exit,
+# which deletes that copy.
 az_login() {
   [[ -n ${AZURE_CONFIG_DIR:-} ]] || die "run this through infra/scripts/dsv-env.sh"
   mkdir -p "$AZURE_CONFIG_DIR"
@@ -25,6 +43,7 @@ az_login() {
       --password @<(printf '%s' "$ARM_CLIENT_SECRET") -o none \
       || die "az login as the Terraform service principal failed"
   fi
+  on_exit 'az logout >/dev/null 2>&1'
   az account set --subscription "$ARM_SUBSCRIPTION_ID" \
     || die "can't select subscription $ARM_SUBSCRIPTION_ID"
 }

@@ -115,3 +115,20 @@ def test_must_run_through_dsv_env(cf_env):
     assert result.returncode == 1
     assert "dsv-env.sh" in result.stderr
     assert calls(log) == []
+
+
+def test_signs_out_so_the_sp_secret_leaves_no_copy_on_disk(cf_env):
+    """az login --service-principal saves the secret in AZURE_CONFIG_DIR."""
+    env, log, _ = cf_env
+    assert put(env).returncode == 0
+    assert calls(log)[-1] == "az logout"
+
+
+def test_signs_out_even_when_it_fails(cf_env):
+    env, log, _ = cf_env
+    result = put(env | {"FAKE_CF_TUNNELS": tunnels()})
+    assert result.returncode == 1
+    assert "az logout" not in calls(log)  # failed before signing in
+    kv_fail = put(env | {"FAKE_AZ_KV_SECRET": "/nonexistent/dir/secret"})
+    assert kv_fail.returncode == 1
+    assert calls(log)[-1] == "az logout"
