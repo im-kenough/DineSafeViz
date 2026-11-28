@@ -73,3 +73,15 @@ def first(lines, prefix):
 
 def ran(lines, prefix):
     return any(line.startswith(prefix) for line in lines)
+
+
+def write_settings(repo, env_name, vault, account, host):
+    """deploy/<env_name>.env as Ansible's dsv_app role writes it (Task 16)."""
+    (repo / "deploy" / f"{env_name}.env").write_text(
+        f"DSV_KEY_VAULT={vault}\n"
+        f"DSV_STORAGE_ACCOUNT={account}\n"
+        "DSV_DB_NAME=dinesafe\n"
+        "DSV_DB_USER=dsv_admin\n"
+        "DSV_ANALYTICS_ADMIN_USER=dsv-analytics-admin\n"
+        f"DSV_ANALYTICS_ROOT_URL=https://{host}/analytics/\n"
+    )
