@@ -1,0 +1,48 @@
+---
+# The units come from this checkout (dsv_repo_root), the same files
+# init-setup-vm.sh installs, so a change to deploy/systemd reaches every env.
+- name: Install the unit that blocks containers from IMDS
+  ansible.builtin.copy:
+    src: "{{ dsv_repo_root }}/deploy/systemd/dsv-imds-block.service"
+    dest: /etc/systemd/system/dsv-imds-block.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install the data pipeline service and timer
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.file', dsv_repo_root ~ '/deploy/systemd/' ~ item)
+         | replace('@ADMIN_USER@', ansible_user)
+         | replace('@REPO_DIR@', dsv_repo_dir)
+         | replace('@ENV@', dsv_env) }}
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - dsv-pipeline.service
+    - dsv-pipeline.timer
+  notify: Reload systemd
+
+- name: Load the new units now
+  ansible.builtin.meta: flush_handlers
+
+- name: Block containers from IMDS
+  ansible.builtin.systemd_service:
+    name: dsv-imds-block.service
+    enabled: true
+    state: started
+
+# Runs pipeline.sh <env> run on business-day mornings. Until the first
+# deploy, a run fails because .env is missing, and the site isn't up anyway.
+- name: Turn on the data pipeline timer
+  ansible.builtin.systemd_service:
+    name: dsv-pipeline.timer
+    enabled: true
+    state: started
+
+- name: Check that containers can't reach IMDS
+  ansible.builtin.command: iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP
+  changed_when: false

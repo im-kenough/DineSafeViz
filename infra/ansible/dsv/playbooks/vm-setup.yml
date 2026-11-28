@@ -24,3 +24,5 @@
   roles:
     - base
     - hardening
+    - docker
+    - dsv_host
