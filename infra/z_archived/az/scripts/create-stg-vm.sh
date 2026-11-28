@@ -43,7 +43,7 @@ SSH_CONFIG=$HOME/.ssh/config
 
 DRY_RUN=${DRY_RUN:-}
 
-# shellcheck source=infra/az/scripts/vm-lib.sh
+# shellcheck source=infra/z_archived/az/scripts/vm-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/vm-lib.sh"
 
 #################################
