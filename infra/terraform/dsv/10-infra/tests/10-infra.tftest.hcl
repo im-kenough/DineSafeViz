@@ -1,0 +1,165 @@
+# The provider parses these IDs, so the mocks need real-looking ones.
+mock_provider "azurerm" {
+  mock_resource "azurerm_resource_group" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02"
+    }
+  }
+  mock_resource "azurerm_subnet" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
+    }
+  }
+  mock_resource "azurerm_network_security_group" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/networkSecurityGroups/nsg-dsv-stg02-app"
+    }
+  }
+  mock_resource "azurerm_key_vault" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.KeyVault/vaults/kv-dsv-stg02"
+    }
+  }
+  mock_resource "azurerm_storage_account" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02"
+    }
+  }
+  mock_resource "azurerm_storage_container" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02/blobServices/default/containers/dinesafe"
+    }
+  }
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
+      principal_id = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+  mock_data "azurerm_client_config" {
+    defaults = {
+      object_id = "11111111-1111-1111-1111-111111111111"
+      tenant_id = "00000000-0000-0000-0000-00000000000a"
+    }
+  }
+}
+mock_provider "random" {}
+mock_provider "time" {}
+
+variables {
+  env                           = "stg02"
+  address_space                 = "10.20.0.0/16"
+  subnet_prefix                 = "10.20.0.0/24"
+  home_ip                       = "203.0.113.7"
+  operator_group_object_id      = "33333333-3333-3333-3333-333333333333"
+  rg_lock                       = false
+  kv_purge_protection           = false
+  kv_soft_delete_retention_days = 7
+  maintenance_start             = "2026-11-28 00:00"
+}
+
+run "names_and_tags_come_from_env" {
+  command = apply
+
+  assert {
+    condition     = azurerm_resource_group.this.name == "rg-dsv-stg02"
+    error_message = "RG must be rg-dsv-<env>"
+  }
+  assert {
+    condition     = azurerm_resource_group.this.tags == tomap({ app = "dsv", env = "stg02", managed_by = "terraform" })
+    error_message = "Tags must be app, env, and managed_by"
+  }
+  assert {
+    condition     = output.key_vault_name == "kv-dsv-stg02" && output.storage_account_name == "stdsvstg02"
+    error_message = "Vault and storage names follow the convention"
+  }
+  assert {
+    condition     = azurerm_user_assigned_identity.vm.name == "id-dsv-stg02-vm"
+    error_message = "Identity must be id-dsv-<env>-vm"
+  }
+}
+
+run "the_app_gets_its_four_passwords" {
+  command = apply
+
+  assert {
+    condition = module.key_vault.secret_names == toset([
+      "dsv-db-password", "dsv-db-migrator-password", "dsv-db-app-password", "dsv-analytics-admin-password",
+    ])
+    error_message = "scripts/fetch-secrets.sh reads exactly these four"
+  }
+}
+
+run "home_ip_reaches_ssh_and_both_firewalls" {
+  command = apply
+
+  variables {
+    home_ip = "198.51.100.23"
+  }
+
+  assert {
+    condition = (
+      module.network.ssh_source == "198.51.100.23" &&
+      module.key_vault.ip_rules == toset(["198.51.100.23/32"]) &&
+      module.storage.ip_rules == toset(["198.51.100.23"])
+    )
+    error_message = "A new home_ip must update the SSH rule and both firewalls in one apply"
+  }
+}
+
+run "patching_runs_saturdays_from_the_maintenance_configuration" {
+  command = apply
+
+  assert {
+    condition = (
+      azurerm_maintenance_configuration.vms.name == "mc-dsv-stg02-vms01" &&
+      azurerm_maintenance_configuration.vms.scope == "InGuestPatch" &&
+      azurerm_maintenance_configuration.vms.window[0].recur_every == "1Week Saturday"
+    )
+    error_message = "The maintenance configuration patches weekly on Saturdays"
+  }
+}
+
+run "operators_manage_the_vms" {
+  command = apply
+
+  assert {
+    condition = (
+      azurerm_role_assignment.operators_vm_contributor.role_definition_name == "Virtual Machine Contributor" &&
+      azurerm_role_assignment.operators_vm_contributor.principal_type == "Group"
+    )
+    error_message = "The operator group gets Virtual Machine Contributor on the RG"
+  }
+}
+
+run "lock_only_when_asked" {
+  command = apply
+
+  assert {
+    condition     = length(azurerm_management_lock.rg) == 0
+    error_message = "No lock when rg_lock is false"
+  }
+}
+
+run "lock_when_asked" {
+  command = plan
+
+  variables {
+    rg_lock = true
+  }
+
+  assert {
+    condition     = length(azurerm_management_lock.rg) == 1
+    error_message = "rg_lock = true locks the RG"
+  }
+}
+
+run "rejects_a_bad_env_name" {
+  command = plan
+
+  variables {
+    env = "stg2"
+  }
+
+  expect_failures = [var.env]
+}
