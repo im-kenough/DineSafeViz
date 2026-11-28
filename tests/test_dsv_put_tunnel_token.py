@@ -97,6 +97,7 @@ def test_cloudflare_error_is_explained(cf_env):
     result = put(env | {"CLOUDFLARE_API_TOKEN": "wrong"})
     assert result.returncode == 1
     assert "Authentication error" in result.stderr
+    assert "expected one Cloudflare tunnel" not in result.stderr  # stopped at the API error
     assert not kv.exists()
 
 

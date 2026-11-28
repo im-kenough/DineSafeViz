@@ -14,54 +14,90 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+# The Terraform root: one directory per stack, and envs/ for their settings.
+DSV_TF_ROOT=$INFRA_REPO/infra/terraform/dsv
+
+# terraform plan -detailed-exitcode results.
+PLAN_NO_CHANGES=0
+PLAN_HAS_CHANGES=2
+
 usage() {
   echo "usage: dsv-tf.sh 10-infra|15-cloudflare|20-vms plan|apply|destroy" >&2
   exit 2
 }
 
-stack=${1:-}
-action=${2:-}
-case $stack in 10-infra | 15-cloudflare | 20-vms) ;; *) usage ;; esac
-case $action in plan | apply | destroy) ;; *) usage ;; esac
-[[ -n ${DSV_ENV:-} ]] || die "run this through infra/scripts/dsv-env.sh"
+# Dies with usage unless $1 is a stack and $2 an action.
+check_args() {
+  case ${1:-} in 10-infra | 15-cloudflare | 20-vms) ;; *) usage ;; esac
+  case ${2:-} in plan | apply | destroy) ;; *) usage ;; esac
+}
 
-dsv=$INFRA_REPO/infra/terraform/dsv
-backend=$dsv/envs/$DSV_ENV/backend.hcl
-vars=$dsv/envs/$DSV_ENV/$stack.tfvars
-[[ -f $backend ]] \
-  || die "$backend is missing. Copy $dsv/envs/backend.hcl.example there and fill it in."
-[[ -f $vars ]] || die "$vars is missing"
+# Runs terraform in stack $1's directory, with the rest of the arguments.
+tf() {
+  local stack=$1
+  shift
+  terraform -chdir="$DSV_TF_ROOT/$stack" "$@"
+}
 
-export TF_DATA_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv/tf/$DSV_ENV/$stack
-mkdir -p "$TF_DATA_DIR"
-tf() { terraform -chdir="$dsv/$stack" "$@"; }
+# Initialises stack $1 against its state blob, as backend file $2 says.
+tf_init() {
+  local stack=$1 backend=$2
+  tf "$stack" init -input=false -reconfigure \
+    -backend-config="$backend" -backend-config="key=dsv/$DSV_ENV/$stack.tfstate" >&2
+}
 
-tf init -input=false -reconfigure \
-  -backend-config="$backend" -backend-config="key=dsv/$DSV_ENV/$stack.tfstate" >&2
+# Saves a plan of action $2 for stack $1 to file $4, using var file $3.
+# Returns terraform's -detailed-exitcode result; exits 1 if the plan failed.
+tf_plan() {
+  local stack=$1 action=$2 vars=$3 plan=$4 rc=0
+  local flags=(-input=false -detailed-exitcode -var-file="$vars" -out="$plan")
+  if [[ $action == destroy ]]; then
+    flags+=(-destroy)
+  fi
 
-plan=$TF_DATA_DIR/plan.tfplan
-trap 'rm -f "$plan"' EXIT
-flags=(-input=false -detailed-exitcode -var-file="$vars" -out="$plan")
-if [[ $action == destroy ]]; then
-  flags+=(-destroy)
-fi
-rc=0
-tf plan "${flags[@]}" || rc=$?
-case $rc in
-  0)
-    echo "dsv-tf: $stack in $DSV_ENV is up to date"
-    exit 0
-    ;;
-  2) ;;
-  *) exit 1 ;;
-esac
-if [[ $action == plan ]]; then
-  exit 0
-fi
+  tf "$stack" plan "${flags[@]}" || rc=$?
+  case $rc in
+    "$PLAN_NO_CHANGES" | "$PLAN_HAS_CHANGES") return "$rc" ;;
+    *) exit 1 ;;
+  esac
+}
 
-if [[ ${AUTO_APPROVE:-} != 1 ]]; then
-  answer=""
+# Asks before action $1 on stack $2, unless AUTO_APPROVE=1. Dies unless the
+# answer is yes.
+confirm() {
+  local action=$1 stack=$2 answer=""
+  [[ ${AUTO_APPROVE:-} == 1 ]] && return
   read -r -p "dsv-tf: $action $stack in $DSV_ENV with this plan? Type yes: " answer || true
   [[ $answer == yes ]] || die "nothing applied"
-fi
-tf apply -input=false "$plan"
+}
+
+main() {
+  check_args "$@"
+  local stack=$1 action=$2
+  require_dsv_env DSV_ENV
+
+  local backend=$DSV_TF_ROOT/envs/$DSV_ENV/backend.hcl
+  local vars=$DSV_TF_ROOT/envs/$DSV_ENV/$stack.tfvars
+  [[ -f $backend ]] \
+    || die "$backend is missing. Copy $DSV_TF_ROOT/envs/backend.hcl.example there and fill it in."
+  [[ -f $vars ]] || die "$vars is missing"
+
+  export TF_DATA_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv/tf/$DSV_ENV/$stack
+  mkdir -p "$TF_DATA_DIR"
+  local plan=$TF_DATA_DIR/plan.tfplan
+  on_exit "rm -f $(printf '%q' "$plan")"
+
+  tf_init "$stack" "$backend"
+  local rc=0
+  tf_plan "$stack" "$action" "$vars" "$plan" || rc=$?
+  if ((rc == PLAN_NO_CHANGES)); then
+    info "$stack in $DSV_ENV is up to date"
+    return
+  fi
+  [[ $action != plan ]] || return 0
+
+  confirm "$action" "$stack"
+  tf "$stack" apply -input=false "$plan"
+}
+
+main "$@"

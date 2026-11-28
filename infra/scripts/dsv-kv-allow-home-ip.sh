@@ -13,21 +13,45 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-[[ -n ${DSV_ENV:-} && -n ${TF_VAR_home_ip:-} ]] || die "run this through infra/scripts/dsv-env.sh"
-vault=kv-dsv-$DSV_ENV
-ip=$TF_VAR_home_ip
+# Succeeds if Key Vault $1 exists.
+vault_exists() {
+  [[ -n $(az keyvault list --query "[?name=='$1'].name" -o tsv) ]]
+}
 
-az_login
-if [[ -z $(az keyvault list --query "[?name=='$vault'].name" -o tsv) ]]; then
-  echo "dsv-kv-allow-home-ip: $vault doesn't exist yet; 10-infra creates it"
-  exit 0
-fi
-rules=$(az keyvault show -n "$vault" --query 'properties.networkAcls.ipRules[].value' -o tsv) \
-  || die "can't read the firewall rules of $vault"
-if grep -qxF -e "$ip" -e "$ip/32" <<<"$rules"; then
-  echo "dsv-kv-allow-home-ip: $vault already allows $ip"
-  exit 0
-fi
-az keyvault network-rule add -n "$vault" --ip-address "$ip/32" -o none \
-  || die "can't add $ip to the $vault firewall"
-echo "dsv-kv-allow-home-ip: $vault now allows $ip; 10-infra removes the old address"
+# Succeeds if Key Vault $1's firewall already allows IP $2.
+vault_allows_ip() {
+  local vault=$1 ip=$2 rules
+  rules=$(az keyvault show -n "$vault" --query 'properties.networkAcls.ipRules[].value' -o tsv) \
+    || die "can't read the firewall rules of $vault"
+  grep -qxF -e "$ip" -e "$ip/32" <<<"$rules"
+}
+
+# Adds IP $2 to Key Vault $1's firewall.
+allow_ip() {
+  local vault=$1 ip=$2
+  az keyvault network-rule add -n "$vault" --ip-address "$ip/32" -o none \
+    || die "can't add $ip to the $vault firewall"
+}
+
+main() {
+  require_dsv_env DSV_ENV TF_VAR_home_ip
+  local vault=kv-dsv-$DSV_ENV
+  # dsv-env.sh sets it (checked above).
+  # shellcheck disable=SC2154
+  local ip=$TF_VAR_home_ip
+
+  az_login
+  if ! vault_exists "$vault"; then
+    info "$vault doesn't exist yet; 10-infra creates it"
+    return
+  fi
+  if vault_allows_ip "$vault" "$ip"; then
+    info "$vault already allows $ip"
+    return
+  fi
+
+  allow_ip "$vault" "$ip"
+  info "$vault now allows $ip; 10-infra removes the old address"
+}
+
+main "$@"
