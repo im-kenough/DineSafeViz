@@ -1,0 +1,26 @@
+---
+# make dsv-vms runs this after Terraform makes the VMs and dsv-vm-access.sh
+# fetches their host keys. It ports infra/az/scripts/setup-vm.sh,
+# init-setup-vm.sh, and harden-vm.sh, and is safe to run again.
+- name: Set up the DineSafeViz VMs
+  hosts: all
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait for cloud-init to finish the first boot
+      ansible.builtin.command: cloud-init status --wait
+      register: vm_setup_cloud_init
+      changed_when: false
+      # 2 is "done, with recoverable errors", which is fine here.
+      failed_when: vm_setup_cloud_init.rc not in [0, 2]
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+  roles:
+    - base
+    - hardening
