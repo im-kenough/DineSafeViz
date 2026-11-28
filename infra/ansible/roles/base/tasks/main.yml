@@ -1,13 +1,23 @@
 ---
+# Upgrade and reboot on first setup only. Later reruns leave patching to
+# unattended-upgrades and Azure Update Manager's window, so they never
+# reboot a running env.
+- name: Check whether first-setup upgrade already ran
+  ansible.builtin.stat:
+    path: /var/lib/dsv/base-upgraded
+  register: base_upgraded
+
 - name: Upgrade every package
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
     upgrade: full
+  when: not base_upgraded.stat.exists
 
 - name: Install the packages the host scripts need
   ansible.builtin.apt:
     name:
+      - curl
       - jq
       - unattended-upgrades
     state: present
@@ -31,7 +41,24 @@
 - name: Reboot to finish the upgrade
   ansible.builtin.reboot:
     reboot_timeout: 600
-  when: base_reboot_required.stat.exists
+  when: not base_upgraded.stat.exists and base_reboot_required.stat.exists
+
+- name: Make the DSV state directory
+  ansible.builtin.file:
+    path: /var/lib/dsv
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Record that the first-setup upgrade ran
+  ansible.builtin.copy:
+    dest: /var/lib/dsv/base-upgraded
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: Create the swap file
   ansible.builtin.shell:

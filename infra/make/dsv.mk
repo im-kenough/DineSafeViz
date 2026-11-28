@@ -8,6 +8,8 @@ DSV_RUN := infra/scripts/dsv-env.sh $(env)
 DSV_TF := $(DSV_RUN) infra/scripts/dsv-tf.sh
 INFRA_VENV := infra/.venv
 ANSIBLE_PLAYBOOK := $(INFRA_VENV)/bin/ansible-playbook
+# Touched last, so a failed install reruns instead of leaving a half venv.
+INFRA_TOOLS := $(INFRA_VENV)/.tools-installed
 DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
 DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
@@ -28,17 +30,18 @@ dsv-infra:
 ## - Build VMs with terraform
 ## - Configure SSH access to the VMs
 ## - Run Ansible playbook to set up the VMs
-dsv-vms: $(ANSIBLE_PLAYBOOK)
+dsv-vms: $(INFRA_TOOLS)
 	$(DSV_TF) 20-vms apply
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh add
 	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/vm-setup.yml
 
 ## Deploy the app to the env's VMs
-deploy-dsv-app: $(ANSIBLE_PLAYBOOK)
+deploy-dsv-app: $(INFRA_TOOLS)
 	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/deploy-dsv-app.yml
 
 ## Plan one stack: make dsv-plan env=stg02 stack=10-infra
 dsv-plan:
+	$(if $(filter 10-infra,$(stack)),$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh)
 	$(DSV_TF) $(stack) plan
 
 ## Destroy the env's VMs and forget their SSH host keys
@@ -50,9 +53,10 @@ destroy-dsv-vms:
 destroy-dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh none
 	$(DSV_TF) 15-cloudflare destroy
+	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra destroy
 
-dsv-check: $(ANSIBLE_PLAYBOOK) ## Run every check that needs no Azure
+dsv-check: $(INFRA_TOOLS) ## Run every check that needs no Azure
 	terraform fmt -check -recursive infra/terraform
 	set -e; for dir in infra/terraform/modules/* infra/terraform/dsv/*-*; do \
 	  echo "== $$dir"; \
@@ -65,11 +69,11 @@ dsv-check: $(ANSIBLE_PLAYBOOK) ## Run every check that needs no Azure
 	shellcheck infra/scripts/*.sh infra/scripts/bootstrap/*.sh tests/fakes/*
 	pytest -q tests
 
-dsv-tools: $(ANSIBLE_PLAYBOOK) ## Install Ansible and its collections in infra/.venv
+dsv-tools: $(INFRA_TOOLS) ## Install Ansible and its collections in infra/.venv
 
 # The azure collection needs its own Python packages, so everything goes in a
 # venv. The system Python (apt) can't take pip installs.
-$(ANSIBLE_PLAYBOOK): infra/ansible/requirements.txt infra/ansible/requirements.yml
+$(INFRA_TOOLS): infra/ansible/requirements.txt infra/ansible/requirements.yml
 	python3 -m venv $(INFRA_VENV)
 	$(INFRA_VENV)/bin/pip install --quiet --upgrade pip
 	$(INFRA_VENV)/bin/pip install --quiet -r infra/ansible/requirements.txt

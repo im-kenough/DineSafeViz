@@ -23,7 +23,7 @@ variable "hostname" {
   type        = string
 
   validation {
-    condition     = endswith(var.hostname, var.zone_name)
+    condition     = var.hostname == var.zone_name || endswith(var.hostname, ".${var.zone_name}")
     error_message = "hostname must be in zone_name."
   }
 }

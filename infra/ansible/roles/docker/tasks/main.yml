@@ -15,7 +15,6 @@
     components: [stable]
     architectures: ["{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"]
     signed_by: https://download.docker.com/linux/ubuntu/gpg
-  register: docker_repo
 
 - name: Install Docker CE and the compose plugin
   ansible.builtin.apt:
@@ -26,7 +25,8 @@
       - docker-buildx-plugin
       - docker-compose-plugin
     state: present
-    update_cache: "{{ docker_repo is changed }}"
+    update_cache: true
+    cache_valid_time: 3600
 
 - name: Cap container log size
   ansible.builtin.copy:

@@ -49,7 +49,7 @@
     # Data. The stack is up and .env is written by now, so the pipeline runs.
     - name: Seed the raw zone from Toronto Open Data
       ansible.builtin.command:
-        cmd: scripts/pipeline.sh {{ dsv_env }} run
+        cmd: scripts/pipeline.sh {{ dsv_env }} ingest
         chdir: "{{ dsv_repo_dir }}"
       changed_when: true
 
