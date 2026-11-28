@@ -1,7 +1,7 @@
 """scripts/pipeline.sh with fake curl, az, and docker (tests/fakes)."""
 import pytest
 
-from helpers import MIGRATE, calls, first, ran, run
+from helpers import MIGRATE, calls, first, ran, run, write_settings
 
 
 def pipeline_sh(repo, env, *args):
@@ -182,3 +182,18 @@ def test_failed_migration_stops_before_the_load(vm_repo):
     assert result.returncode == 1
     assert "migrations" in result.stderr
     assert run_calls(log) == []
+
+
+def test_stg02_runs_against_its_own_account(vm_repo):
+    repo, env, log = vm_repo
+    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    result = pipeline_sh(repo, env, "stg02", "run")
+    assert result.returncode == 0, result.stderr
+    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg02" in run_calls(log)[0]
+
+
+@pytest.mark.parametrize("args", [("stg02", "fetch"), ("dev01", "load"), ("stg2", "load")])
+def test_numbered_envs_reject_bad_arguments(vm_repo, args):
+    repo, env, log = vm_repo
+    assert pipeline_sh(repo, env, *args).returncode == 2
+    assert not ran(calls(log), "docker ")

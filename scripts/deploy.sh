@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys DineSafeViz on its Azure VM, or on your workstation.
 #
-# Usage: scripts/deploy.sh stg main
-#        scripts/deploy.sh prod vX.Y.Z
+# Usage: scripts/deploy.sh stg|stgNN main
+#        scripts/deploy.sh prod|prodNN vX.Y.Z
 #        scripts/deploy.sh dev
 #
 # stg and prod: resolves the ref to a commit, confirms that commit's images
@@ -18,7 +18,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: deploy.sh stg main | deploy.sh prod vX.Y.Z | deploy.sh dev" >&2
+  echo "usage: deploy.sh stg|stgNN main | deploy.sh prod|prodNN vX.Y.Z | deploy.sh dev" >&2
   exit 2
 }
 
@@ -79,8 +79,9 @@ deploy_dev() {
 }
 
 main() {
-  local env_name=${1:-} ref=${2:-}
-  case "$env_name:$ref" in
+  local env_name=${1:-} ref=${2:-} env_type
+  env_type=$(env_type_of "$env_name") || usage
+  case "$env_type:$ref" in
     dev:) ;;
     stg:main) ;;
     prod:v*) [[ $ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage ;;
@@ -103,7 +104,7 @@ main() {
   [[ -z $dirty ]] \
     || die "the checkout has local changes. Commit, stash, or discard them, then rerun:
 $dirty"
-  if [[ $env_name == stg ]]; then
+  if [[ $env_type == stg ]]; then
     commit=$(git rev-parse --verify --quiet "origin/main^{commit}") \
       || die "can't resolve origin/main"
     tag="sha-${commit:0:7}"
