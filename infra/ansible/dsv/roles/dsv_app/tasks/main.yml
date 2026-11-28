@@ -1,0 +1,59 @@
+---
+- name: Check that the env sets what to deploy
+  ansible.builtin.assert:
+    that: dsv_ref is defined and dsv_ref | length > 0
+    fail_msg: Set dsv_ref in the inventory's group_vars (main for stg envs, vX.Y.Z for prod envs).
+
+# Clone only. scripts/deploy.sh fetches and checks out the release itself.
+- name: Clone the app repository
+  ansible.builtin.git:
+    repo: "{{ dsv_repo_url }}"
+    dest: "{{ dsv_repo_dir }}"
+    version: main
+    update: false
+
+- name: Write the env's settings file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ dsv_repo_dir }}/deploy/{{ dsv_env }}.env"
+    mode: "0640"
+
+- name: Read the running version from .env
+  ansible.builtin.slurp:
+    src: "{{ dsv_repo_dir }}/.env"
+  register: dsv_app_dotenv
+  failed_when: false
+
+- name: Deploy, and seed the raw zone on a new env's first deploy
+  vars:
+    dsv_app_before: >-
+      {{ dsv_app_dotenv.content | default('') | b64decode
+         | regex_search('(?m)^DSV_VERSION=(\S+)$', '\1') | default([''], true) | first }}
+  block:
+    - name: Deploy with scripts/deploy.sh
+      ansible.builtin.command:
+        cmd: scripts/deploy.sh {{ dsv_env }} {{ dsv_ref }}
+        chdir: "{{ dsv_repo_dir }}"
+      register: dsv_app_deploy
+      # Changed only when a different version is now running.
+      changed_when: ("is running " ~ dsv_app_before ~ " ") not in dsv_app_deploy.stdout
+
+  rescue:
+    - name: Stop, unless the deploy failed only on an empty raw zone
+      ansible.builtin.fail:
+        msg: "{{ dsv_app_deploy.stderr | default('scripts/deploy.sh failed') }}"
+      when: "'empty database' not in (dsv_app_deploy.stderr | default(''))"
+
+    # A new env's storage has no data, and deploys never contact Toronto Open
+    # Data. The stack is up and .env is written by now, so the pipeline runs.
+    - name: Seed the raw zone from Toronto Open Data
+      ansible.builtin.command:
+        cmd: scripts/pipeline.sh {{ dsv_env }} run
+        chdir: "{{ dsv_repo_dir }}"
+      changed_when: true
+
+    - name: Deploy again, now that there's data to load
+      ansible.builtin.command:
+        cmd: scripts/deploy.sh {{ dsv_env }} {{ dsv_ref }}
+        chdir: "{{ dsv_repo_dir }}"
+      changed_when: true

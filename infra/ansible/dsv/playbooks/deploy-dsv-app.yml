@@ -1,0 +1,9 @@
+---
+# make deploy-dsv-app runs this. It clones the repo once, writes the env's
+# settings, and runs scripts/deploy.sh, which checks out the release, fetches
+# the secrets, pulls the images, and smoke-tests the site and the tunnel.
+- name: Deploy DineSafeViz
+  hosts: all
+  become: false
+  roles:
+    - dsv_app
