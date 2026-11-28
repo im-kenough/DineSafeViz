@@ -66,7 +66,7 @@ dsv-check: $(INFRA_TOOLS) ## Run every check that needs no Azure
 	done
 	cd infra/terraform && tflint --recursive --config "$$PWD/.tflint.hcl"
 	cd infra/ansible && ../.venv/bin/ansible-lint dsv/playbooks dsv/roles roles
-	shellcheck infra/scripts/*.sh infra/scripts/bootstrap/*.sh tests/fakes/*
+	git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck # same files as CI's Lint job
 	pytest -q tests
 
 dsv-tools: $(INFRA_TOOLS) ## Install Ansible and its collections in infra/.venv
