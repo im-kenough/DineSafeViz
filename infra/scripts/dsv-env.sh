@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Runs a command with one DineSafeViz environment's settings.
+# Loads one DineSafeViz environment's configuration, variables, and secrets,
+# then passes them to the command you give it: another .sh script, or a
+# tool like terraform, az, or ansible.
 #
 # Usage: infra/scripts/dsv-env.sh stg02|stg01|prod01 <command> [args...]
 # Example: infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-tf.sh 10-infra plan
+#   loads stg02's settings, then runs dsv-tf.sh with them.
 #
 # What it does, in order:
 #   1. Loads ~/.config/dsv/<env>.env (or $DSV_CONFIG_DIR/<env>.env). It holds
