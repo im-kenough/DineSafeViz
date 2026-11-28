@@ -39,10 +39,11 @@
       changed_when: ("is running " ~ dsv_app_before ~ " ") not in dsv_app_deploy.stdout
 
   rescue:
+    # deploy.sh exits 3 only when the load failed on an empty database.
     - name: Stop, unless the deploy failed only on an empty raw zone
       ansible.builtin.fail:
         msg: "{{ dsv_app_deploy.stderr | default('scripts/deploy.sh failed') }}"
-      when: "'empty database' not in (dsv_app_deploy.stderr | default(''))"
+      when: dsv_app_deploy.rc | default(1) != 3
 
     # A new env's storage has no data, and deploys never contact Toronto Open
     # Data. The stack is up and .env is written by now, so the pipeline runs.

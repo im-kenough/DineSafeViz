@@ -49,6 +49,18 @@ resource "azurerm_user_assigned_identity" "vm" {
   tags                = local.tags
 }
 
+# The principals the Key Vault and storage role assignments grant to.
+locals {
+  operators = {
+    principal_id   = var.operator_group_object_id
+    principal_type = "Group"
+  }
+  vm_principal = {
+    principal_id   = azurerm_user_assigned_identity.vm.principal_id
+    principal_type = "ServicePrincipal"
+  }
+}
+
 module "key_vault" {
   source                     = "../../modules/key-vault"
   name                       = "kv-${local.name}"
@@ -66,16 +78,10 @@ module "key_vault" {
       principal_id   = data.azurerm_client_config.current.object_id
       principal_type = "ServicePrincipal"
     }
-    operators = {
-      principal_id   = var.operator_group_object_id
-      principal_type = "Group"
-    }
+    operators = local.operators
   }
   secret_users = {
-    vm = {
-      principal_id   = azurerm_user_assigned_identity.vm.principal_id
-      principal_type = "ServicePrincipal"
-    }
+    vm = local.vm_principal
   }
   tags = local.tags
 }
@@ -89,16 +95,10 @@ module "storage" {
   allowed_ip          = var.home_ip
   allowed_subnet_ids  = [module.network.subnet_id]
   blob_contributors = {
-    vm = {
-      principal_id   = azurerm_user_assigned_identity.vm.principal_id
-      principal_type = "ServicePrincipal"
-    }
+    vm = local.vm_principal
   }
   blob_readers = {
-    operators = {
-      principal_id   = var.operator_group_object_id
-      principal_type = "Group"
-    }
+    operators = local.operators
   }
   tags = local.tags
 }

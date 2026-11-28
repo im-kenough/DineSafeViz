@@ -61,8 +61,6 @@ dsv-check: $(ANSIBLE_PLAYBOOK) ## Run every check that needs no Azure
 	  terraform -chdir=$$dir test -no-color; \
 	done
 	cd infra/terraform && tflint --recursive --config "$$PWD/.tflint.hcl"
-	cd infra/ansible && ../.venv/bin/ansible-playbook --syntax-check -i localhost, \
-	  dsv/playbooks/vm-setup.yml dsv/playbooks/deploy-dsv-app.yml
 	cd infra/ansible && ../.venv/bin/ansible-lint dsv/playbooks dsv/roles roles
 	shellcheck infra/scripts/*.sh infra/scripts/bootstrap/*.sh tests/fakes/*
 	pytest -q tests

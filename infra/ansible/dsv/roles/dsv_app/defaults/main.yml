@@ -1,0 +1,5 @@
+---
+# Terraform's names for the env's Key Vault and storage account
+# (infra/terraform/dsv/10-infra). An env's group_vars can override them.
+dsv_app_key_vault: "kv-dsv-{{ dsv_env }}"
+dsv_app_storage_account: "stdsv{{ dsv_env }}"

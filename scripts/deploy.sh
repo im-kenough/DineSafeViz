@@ -13,7 +13,8 @@
 # builds and starts the stack on http://localhost:8080, then migrates and
 # loads from stg's raw zone (needs az login).
 # Exits non-zero, with the failing services' logs printed last, if anything
-# goes wrong. Everything runs inside main() so bash reads the whole script
+# goes wrong: 3 if the data load failed on an empty database, else 1 (2 for
+# bad usage). Everything runs inside main() so bash reads the whole script
 # before the checkout can replace this file.
 set -euo pipefail
 
@@ -65,8 +66,11 @@ load_data() {
   has_rows=$(docker compose exec -T dsv-db sh -c \
     'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT EXISTS (SELECT 1 FROM inspections)"') \
     || has_rows=f
-  [[ $has_rows == t ]] \
-    || die "the data load failed and the site has an empty database. Fix the error above, then rerun."
+  # Exit 3 tells the Ansible dsv_app role to seed the raw zone and retry.
+  if [[ $has_rows != t ]]; then
+    echo "deploy: the data load failed and the site has an empty database. Fix the error above, then rerun." >&2
+    exit 3
+  fi
   echo "deploy: warning: the data load failed; serving the data already in the database" >&2
 }
 

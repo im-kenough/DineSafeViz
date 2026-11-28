@@ -31,8 +31,6 @@ def test_inventory_names_match_terraform(env_name):
     assert gv["dsv_env"] == env_name
     assert gv["ansible_user"] == tfvars(env_name, "20-vms")["admin_username"]
     assert gv["dsv_hostname"] == tfvars(env_name, "15-cloudflare")["hostname"]
-    assert gv["dsv_key_vault"] == f"kv-dsv-{env_name}"
-    assert gv["dsv_storage_account"] == f"stdsv{env_name}"
 
 
 @pytest.mark.parametrize("env_name", ENVS)

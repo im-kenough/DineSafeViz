@@ -246,7 +246,7 @@ def test_failed_load_with_data_warns_and_keeps_serving(vm_repo):
 def test_failed_load_into_an_empty_database_fails_the_deploy(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {"FAKE_PIPELINE_EXIT": "1", "FAKE_DB_HAS_ROWS": "f"}, "stg", "main")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "empty database" in result.stderr
     assert not ran(calls(log), "docker image prune")
 
@@ -264,7 +264,7 @@ def test_pipeline_image_is_pulled_again_after_prune(vm_repo):
 def test_dev_without_az_login_and_an_empty_database_fails(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {"FAKE_AZ_LOGGED_OUT": "1", "FAKE_DB_HAS_ROWS": "f"}, "dev")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "az login" in result.stderr
 
 
