@@ -12,10 +12,15 @@
 # $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
 # exists` prints $FAKE_AZ_GROUP_EXISTS (default true). `keyvault list` prints
 # $FAKE_AZ_KV_NAME, and `keyvault show` the vault's IP rules,
-# $FAKE_AZ_KV_IP_RULES.
+# $FAKE_AZ_KV_IP_RULES. The command whose first two words are $FAKE_AZ_FAIL
+# (like "group exists") fails.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
+  exit 1
+fi
+if [[ -n ${FAKE_AZ_FAIL:-} && "$1 $2" == "$FAKE_AZ_FAIL" ]]; then
+  echo "ERROR: (Fake) $FAKE_AZ_FAIL failed." >&2
   exit 1
 fi
 

@@ -57,6 +57,15 @@ def test_first_build_has_no_vault_yet(kv_env):
     assert not any(line.startswith("az keyvault show") for line in calls(log))
 
 
+def test_failed_vault_lookup_is_not_taken_for_no_vault(kv_env):
+    env, log = kv_env
+    result = run([SCRIPT], env | {"FAKE_AZ_FAIL": "keyvault list"})
+    assert result.returncode == 1
+    assert "can't list the Key Vaults" in result.stderr
+    assert "doesn't exist yet" not in result.stdout
+    assert adds(log) == []
+
+
 def test_must_run_through_dsv_env(kv_env):
     env, log = kv_env
     del env["DSV_ENV"]

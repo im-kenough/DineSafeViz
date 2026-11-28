@@ -101,7 +101,8 @@ def test_missing_values_are_named(config):
     assert "TF_VAR_home_ip" in result.stderr
 
 
-@pytest.mark.parametrize("ip", ["203.0.113.7/32", "203.0.113", "home", "2001:db8::1"])
+@pytest.mark.parametrize("ip", ["203.0.113.7/32", "203.0.113", "home", "2001:db8::1",
+                                "256.1.1.1", "203.0.113.700", "203.0.113.07"])
 def test_home_ip_must_be_one_ipv4_address(config, ip):
     env, settings = config
     settings.write_text(settings.read_text() + f"TF_VAR_home_ip='{ip}'\n")

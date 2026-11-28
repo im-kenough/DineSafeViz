@@ -27,11 +27,12 @@ usage() {
 # ---------------------------------------------------------------------------
 
 # Prints the name, public IP, and admin user of each of the env's VMs in
-# resource group $1, one VM per line.
+# resource group $1, one VM per line. A VM with no public IP gets "null", not
+# "", which read would skip, taking the user as the IP.
 list_vms() {
   az vm list -d -g "$1" \
     --query "[?tags.app=='dsv' && tags.env=='$DSV_ENV'].{name:name, ip:publicIps, user:osProfile.adminUsername}" \
-    -o json | jq -r '.[] | "\(.name) \(.ip) \(.user)"'
+    -o json | jq -r '.[] | "\(.name) \((.ip | select(. != "")) // "null") \(.user)"'
 }
 
 # Prints the ed25519 SSH host key of VM $2 in resource group $1, read
@@ -71,7 +72,8 @@ EOF
 # Warns if ~/.ssh/config doesn't include ~/.ssh/config.d/*, where the Host
 # entries go.
 check_ssh_include() {
-  if ! grep -qsE '^[[:space:]]*Include[[:space:]]+~/\.ssh/config\.d/\*' "$HOME/.ssh/config"; then
+  # ssh keywords ignore case, and a relative Include is relative to ~/.ssh.
+  if ! grep -qsiE '^[[:space:]]*Include[[:space:]]+(~/\.ssh/)?config\.d/\*' "$HOME/.ssh/config"; then
     warn "add this line at the top of ~/.ssh/config: Include ~/.ssh/config.d/*"
   fi
 }
@@ -88,8 +90,10 @@ remove_access() {
 
 # none: dies if resource group $1 still has the env's VMs.
 require_no_vms() {
-  local rg=$1 vms
-  [[ $(az group exists -n "$rg") == true ]] || return 0
+  local rg=$1 exists vms
+  # A failed az call must stop the destroy, not read as "no group".
+  exists=$(az group exists -n "$rg") || die "can't check whether $rg exists"
+  [[ $exists == true ]] || return 0
   vms=$(list_vms "$rg")
   [[ -z $vms ]] || die "$DSV_ENV still has VMs (${vms%% *}). Run make destroy-dsv-vms env=$DSV_ENV first."
 }
@@ -98,6 +102,7 @@ require_no_vms() {
 # group $1. Both are built in temp files, then moved into place.
 add_access() {
   local rg=$1 ssh_config=$2 vms hosts_tmp config_tmp name ip user key names=()
+  require_dsv_env DSV_SSH_KEY
 
   vms=$(list_vms "$rg")
   [[ -n $vms ]] || die "no VMs tagged app=dsv env=$DSV_ENV in $rg. Run make dsv-vms env=$DSV_ENV"

@@ -82,6 +82,9 @@ main() {
     || die "$backend is missing. Copy $DSV_TF_ROOT/envs/backend.hcl.example there and fill it in."
   [[ -f $vars ]] || die "$vars is missing"
 
+  # The saved plan holds variable and state values in plain text, so only
+  # you can read it and its directory.
+  umask 077
   export TF_DATA_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv/tf/$DSV_ENV/$stack
   mkdir -p "$TF_DATA_DIR"
   local plan=$TF_DATA_DIR/plan.tfplan

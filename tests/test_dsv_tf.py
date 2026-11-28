@@ -1,6 +1,8 @@
 """infra/scripts/dsv-tf.sh with a fake terraform (tests/fakes)."""
 import shutil
+import stat
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -81,6 +83,13 @@ def test_each_env_has_its_own_terraform_data_dir(tf_repo):
     dirs = [line.rsplit("TF_DATA_DIR=", 1)[1] for line in calls(log) if " init " in line]
     assert dirs == [f"{env['HOME']}/.cache/dsv/tf/stg02/10-infra",
                     f"{env['HOME']}/.cache/dsv/tf/stg01/10-infra"]
+
+
+def test_only_you_can_read_the_data_dir_and_plan(tf_repo):
+    repo, env, _ = tf_repo
+    assert dsv_tf(repo, env, "10-infra", "plan").returncode == 0
+    data_dir = Path(env["HOME"]) / ".cache/dsv/tf/stg02/10-infra"
+    assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
 
 
 def test_apply_shows_the_plan_then_applies_exactly_that_plan(tf_repo):

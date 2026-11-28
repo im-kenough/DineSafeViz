@@ -121,6 +121,9 @@ def test_add_reminds_you_to_include_the_config_dir(access_env):
     assert "Include ~/.ssh/config.d/*" in result.stderr
     (home / ".ssh" / "config").write_text("Include ~/.ssh/config.d/*\n\nHost other\n")
     assert "Include" not in access(env, "add").stderr
+    # ssh reads a relative Include from ~/.ssh, and keywords in any case.
+    (home / ".ssh" / "config").write_text("include config.d/*\n")
+    assert "Include" not in access(env, "add").stderr
 
 
 def test_remove_deletes_both_files_without_azure(access_env):
@@ -142,6 +145,13 @@ def test_none_fails_while_vms_exist(access_env):
     assert "make destroy-dsv-vms env=stg02" in result.stderr
 
 
+def test_none_stops_when_azure_cant_say_whether_the_rg_exists(access_env):
+    env, _, _ = access_env
+    result = access(env | {"FAKE_AZ_FAIL": "group exists"}, "none")
+    assert result.returncode == 1
+    assert "rg-dsv-stg02" in result.stderr
+
+
 def test_none_passes_without_vms_or_without_the_rg(access_env):
     env, log, _ = access_env
     assert access(env | {"FAKE_AZ_VMS": "[]"}, "none").returncode == 0
@@ -156,3 +166,21 @@ def test_add_signs_out_and_leaves_no_temp_files(access_env):
     assert calls(log)[-1] == "az logout"
     left = [p.name for p in (home / ".config" / "dsv").iterdir()] + [p.name for p in (home / ".ssh" / "config.d").iterdir()]
     assert sorted(left) == ["az", "dsv-stg02", "stg02.known_hosts"]
+
+
+@pytest.mark.parametrize("ip", ["", None])
+def test_vm_without_a_public_ip_is_refused(access_env, ip):
+    env, _, home = access_env
+    result = access(env | {"FAKE_AZ_VMS": vms(("vm01-dsv-stg02", ip))}, "add")
+    assert result.returncode == 1
+    assert "vm01-dsv-stg02 has no public IP" in result.stderr
+    assert not (home / ".ssh" / "config.d" / "dsv-stg02").exists()
+
+
+def test_add_needs_the_ssh_key(access_env):
+    env, log, _ = access_env
+    del env["DSV_SSH_KEY"]
+    result = access(env, "add")
+    assert result.returncode == 1
+    assert "dsv-env.sh" in result.stderr
+    assert not any(line.startswith("az vm") for line in calls(log))

@@ -13,9 +13,13 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Succeeds if Key Vault $1 exists.
+# Succeeds if Key Vault $1 exists. Dies if az can't tell, so a failed call
+# doesn't read as "no vault yet".
 vault_exists() {
-  [[ -n $(az keyvault list --query "[?name=='$1'].name" -o tsv) ]]
+  local names
+  names=$(az keyvault list --query "[?name=='$1'].name" -o tsv) \
+    || die "can't list the Key Vaults to look for $1"
+  [[ -n $names ]]
 }
 
 # Succeeds if Key Vault $1's firewall already allows IP $2.

@@ -45,6 +45,7 @@ load_settings() {
 # settings file, for the error message.
 check_settings() {
   local file=$1 var missing=()
+  local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
   for var in "${REQUIRED[@]}"; do
     [[ -n ${!var:-} ]] || missing+=("$var")
   done
@@ -52,7 +53,7 @@ check_settings() {
 
   # The settings file, or the environment, set these (checked above).
   # shellcheck disable=SC2154
-  [[ $TF_VAR_home_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] \
+  [[ $TF_VAR_home_ip =~ ^($octet\.){3}$octet$ ]] \
     || die "TF_VAR_home_ip must be one IPv4 address, like 203.0.113.7, with no /mask"
   [[ -f $DSV_SSH_KEY && -f $DSV_SSH_KEY.pub ]] \
     || die "DSV_SSH_KEY must name a private key with its .pub next to it: $DSV_SSH_KEY"
