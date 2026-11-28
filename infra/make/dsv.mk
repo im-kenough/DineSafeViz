@@ -14,28 +14,40 @@ export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 
 .PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra
 
-dsv-infra: ## Build or update the env's Azure resources and Cloudflare tunnel
+## Build or update the env's Azure resources and Cloudflare tunnel
+## - Allow my home IP to the env's KV firewall
+## - Build AZ infra + Cloudflare tunnel with terraform
+## - Upload Cloudflare tunnel token to the env's KV
+dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra apply
 	$(DSV_TF) 15-cloudflare apply
 	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
 
-dsv-vms: $(ANSIBLE_PLAYBOOK) ## Build or update the env's VMs, then set them up with Ansible
+## Build or update the env's VMs, then set them up with Ansible
+## - Build VMs with terraform
+## - Configure SSH access to the VMs
+## - Run Ansible playbook to set up the VMs
+dsv-vms: $(ANSIBLE_PLAYBOOK)
 	$(DSV_TF) 20-vms apply
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh add
 	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/vm-setup.yml
 
-deploy-dsv-app: $(ANSIBLE_PLAYBOOK) ## Deploy the app to the env's VMs
+## Deploy the app to the env's VMs
+deploy-dsv-app: $(ANSIBLE_PLAYBOOK)
 	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/deploy-dsv-app.yml
 
-dsv-plan: ## Plan one stack: make dsv-plan env=stg02 stack=10-infra
+## Plan one stack: make dsv-plan env=stg02 stack=10-infra
+dsv-plan:
 	$(DSV_TF) $(stack) plan
 
-destroy-dsv-vms: ## Destroy the env's VMs and forget their SSH host keys
+## Destroy the env's VMs and forget their SSH host keys
+destroy-dsv-vms:
 	$(DSV_TF) 20-vms destroy
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh remove
 
-destroy-dsv-infra: ## Destroy the env's tunnel and Azure resources (VMs first)
+## Destroy the env's tunnel and Azure resources (VMs first)
+destroy-dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh none
 	$(DSV_TF) 15-cloudflare destroy
 	$(DSV_TF) 10-infra destroy
