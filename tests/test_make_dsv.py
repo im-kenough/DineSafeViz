@@ -24,6 +24,13 @@ def test_dsv_infra_applies_the_stacks_then_copies_the_tunnel_token():
             < at(out, "dsv-env.sh stg02 infra/scripts/dsv-put-tunnel-token.sh"))
 
 
+def test_dsv_infra_lets_the_home_ip_into_key_vault_first():
+    """Review focus 2: Terraform's refresh of the secrets needs the new IP allowed."""
+    out = make_n("dsv-infra", "env=stg02")
+    assert (at(out, "dsv-env.sh stg02 infra/scripts/dsv-kv-allow-home-ip.sh")
+            < at(out, "dsv-tf.sh 10-infra apply"))
+
+
 def test_dsv_vms_builds_then_trusts_then_configures():
     out = make_n("dsv-vms", "env=stg02")
     assert (at(out, "dsv-tf.sh 20-vms apply")

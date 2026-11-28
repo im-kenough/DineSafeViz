@@ -10,7 +10,9 @@
 # fails unless the @file given as --password holds $FAKE_AZ_SP_SECRET. The
 # Key Vault secret lives in the file $FAKE_AZ_KV_SECRET. `vm list` prints
 # $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
-# exists` prints $FAKE_AZ_GROUP_EXISTS (default true).
+# exists` prints $FAKE_AZ_GROUP_EXISTS (default true). `keyvault list` prints
+# $FAKE_AZ_KV_NAME, and `keyvault show` the vault's IP rules,
+# $FAKE_AZ_KV_IP_RULES.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -62,6 +64,14 @@ case "$1 $2" in
     if [[ $role != "${FAKE_AZ_MISSING_ROLE:-}" ]]; then
       echo "$scope/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000001"
     fi
+    ;;
+  "keyvault list")
+    [[ -z ${FAKE_AZ_KV_NAME:-} ]] || echo "$FAKE_AZ_KV_NAME"
+    ;;
+  "keyvault show")
+    printf '%s\n' "${FAKE_AZ_KV_IP_RULES:-}"
+    ;;
+  "keyvault network-rule")
     ;;
   "keyvault secret")
     case $3 in

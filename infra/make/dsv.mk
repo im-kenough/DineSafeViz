@@ -15,6 +15,7 @@ export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 .PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra
 
 dsv-infra: ## Build or update the env's Azure resources and Cloudflare tunnel
+	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra apply
 	$(DSV_TF) 15-cloudflare apply
 	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
