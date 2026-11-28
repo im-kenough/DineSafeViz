@@ -2,12 +2,23 @@
 # Runs a command with one DineSafeViz environment's settings.
 #
 # Usage: infra/scripts/dsv-env.sh stg02|stg01|prod01 <command> [args...]
+# Example: infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-tf.sh 10-infra plan
 #
-# Reads ~/.config/dsv/<env>.env (or $DSV_CONFIG_DIR/<env>.env). It holds the
-# Terraform service principal's secret and the Cloudflare API token, so it
-# must be mode 600. In CI the same variables come from the environment, and
-# the file can be absent. Checks that every required value is set, adds the
-# values derived from them, and runs the command.
+# What it does, in order:
+#   1. Loads ~/.config/dsv/<env>.env (or $DSV_CONFIG_DIR/<env>.env). It holds
+#      the Terraform service principal's secret and the Cloudflare API token,
+#      so it must be mode 600. In CI the same variables come from the
+#      environment, and the file can be absent.
+#   2. Checks that every REQUIRED value is set and looks right.
+#   3. Sets the extra variables the tools need, worked out from those values
+#      (env name, SSH public key, Ansible's names for the Azure login, a
+#      private az config dir).
+#   4. Runs <command> with all of it.
+#
+# It writes nothing and leaves nothing behind. The variables live only in
+# <command>'s process: when it ends, they're gone, and your shell never
+# had them. Anything that changes (Azure, Cloudflare, ~/.ssh) is changed by
+# <command>, not by this script.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -55,9 +66,9 @@ check_settings() {
     || die "DSV_SSH_KEY must name a private key with its .pub next to it: $DSV_SSH_KEY"
 }
 
-# Exports the values derived from the settings, for env $1 with config
-# dir $2.
-export_derived() {
+# Sets and exports the variables worked out from the settings, for env $1
+# with config dir $2. Exported, so <command> and everything it runs see them.
+set_extra_vars() {
   local env_name=$1 config_dir=$2
 
   export DSV_ENV=$env_name
@@ -86,7 +97,7 @@ main() {
 
   load_settings "$settings"
   check_settings "$settings"
-  export_derived "$env_name" "$config_dir"
+  set_extra_vars "$env_name" "$config_dir"
   exec "$@"
 }
 
