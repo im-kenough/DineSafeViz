@@ -7,6 +7,12 @@ Ansible. `make deploy-dsv-app` deploys the app. Every environment runs the
 same steps; only its settings differ. The examples use `stg02`. For another
 environment, change `stg02` in every command.
 
+<!-- prettier-ignore -->
+> [!IMPORTANT]
+> Run every command in this guide from the root of the project, the folder
+> that holds the top-level `Makefile`. From any other folder, `make` fails
+> with `No rule to make target`, and the `infra/...` paths aren't found.
+
 ## Before you begin
 
 You do these steps once per environment. They create the logins and the
@@ -26,11 +32,34 @@ into git.
    environment's state storage account. For that step, see
    [Create Azure storage for Terraform state](../terraform-state/create-state-storage.md).
 
-2. In the Cloudflare dashboard, create an API token with these permissions,
-   limited to your account and the `dinesafeviz.com` zone:
-   - **Account** > **Cloudflare Tunnel** > **Edit**
-   - **Zone** > **DNS** > **Edit**
-   - **Zone** > **Zone** > **Read**
+2. Create a Cloudflare API token for Terraform. Follow these steps in the
+   [Cloudflare dashboard](https://dash.cloudflare.com/profile/api-tokens):
+
+   1. Go to **My Profile** > **API Tokens**, then select **Create Token**.
+   2. Under **Custom token**, select **Get started**.
+   3. In **Token name**, enter `dsv-stg02-terraform`.
+   4. Under **Permissions**, add these three rows. Select **Add more** for
+      each new row.
+
+      | Type | Item | Permission |
+      | --- | --- | --- |
+      | **Account** | **Cloudflare Tunnel** | **Edit** |
+      | **Zone** | **DNS** | **Edit** |
+      | **Zone** | **Zone** | **Read** |
+
+   5. Under **Account Resources**, select **Include**, then select your
+      account.
+   6. Under **Zone Resources**, select **Include** > **Specific zone** >
+      `dinesafeviz.com`.
+   7. Optional: under **Client IP Address Filtering**, limit the token to your
+      public IP address. If you do, update the filter when your IP changes.
+   8. Select **Continue to summary**, check the permissions, then select
+      **Create Token**.
+   9. Copy the token now. Cloudflare shows it only once. You paste it into
+      `CLOUDFLARE_API_TOKEN` in step 4.
+
+   Cloudflare's dashboard shows **Edit**. The Terraform provider docs call the
+   same permission **Write**.
 
 3. Create the environment's SSH key:
 
@@ -44,10 +73,11 @@ into git.
    install -D -m 600 infra/scripts/dsv.env-example ~/.config/dsv/stg02.env
    ```
 
-   To find the operator group's object ID, run
-   `az ad group show -g sg-dsv-stg01-operators --query id -o tsv`. To find
-   your public IP address, run `curl -s https://api.ipify.org`. Keep the
+   - To find the operator group's object ID, run
+   `az ad group show -g sg-dsv-stg01-operators --query id -o tsv`.
+   - To find your public IP address, run `curl -s https://api.ipify.org`. Keep the
    single quotes around each value.
+   - To find your [cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
 
 5. Create the backend file, then fill in the state resource group, storage
    account, and container:
@@ -56,12 +86,33 @@ into git.
    cp infra/terraform/dsv/envs/backend.hcl.example infra/terraform/dsv/envs/stg02/backend.hcl
    ```
 
-6. Add this line at the top of `~/.ssh/config`, so `ssh vm01-dsv-stg02`
-   works after the build:
+6. We'll set up a second ssh config directory to keep this project's files separate from the computer's main config
+   Tell SSH to read the host entries that `make dsv-vms` writes, so
+   `ssh vm01-dsv-stg02` works after the build. This is a line in a file,
+   not a shell command. Follow these steps:
 
-   ```text
-   Include ~/.ssh/config.d/*
-   ```
+   1. Open the file: `nano ~/.ssh/config`. If the file doesn't exist, nano
+      creates it.
+
+   2. Copy this text to the top of the file (Ctrl+Shift+V). It MUST be on top, order matters:
+
+      ```text
+      Include ~/.ssh/config.d/*
+      ```
+
+   3. Save with **Ctrl+O**, then **Enter**. Exit with **Ctrl+X**.
+
+   4. Create the folder and check the result:
+
+      ```bash
+      mkdir -p ~/.ssh/config.d
+      head -1 ~/.ssh/config
+      ```
+
+      The output is `Include ~/.ssh/config.d/*`.
+
+   The line must come first. SSH uses the first value it finds for each
+   setting, so an `Include` lower in the file can be ignored.
 
 7. Install Ansible and its collections in `infra/.venv`:
 
