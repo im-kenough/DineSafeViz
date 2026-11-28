@@ -53,6 +53,8 @@ into git.
       `dinesafeviz.com`.
    7. Optional: under **Client IP Address Filtering**, limit the token to your
       public IP address. If you do, update the filter when your IP changes.
+      This filter is separate from `TF_VAR_home_ip` in step 4, which is
+      required.
    8. Select **Continue to summary**, check the permissions, then select
       **Create Token**.
    9. Copy the token now. Cloudflare shows it only once. You paste it into
@@ -67,17 +69,26 @@ into git.
    ssh-keygen -t ed25519 -f ~/.ssh/dsv-stg02_ed25519 -C dsv-stg02
    ```
 
-4. Create the settings file, then fill it in:
+4. Create the settings file, then fill it in. Every value is required. Keep
+   the single quotes around each value.
 
    ```bash
    install -D -m 600 infra/scripts/dsv.env-example ~/.config/dsv/stg02.env
    ```
 
-   - To find the operator group's object ID, run
-   `az ad group show -g sg-dsv-stg01-operators --query id -o tsv`.
-   - To find your public IP address, run `curl -s https://api.ipify.org`. Keep the
-   single quotes around each value.
-   - To find your [cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
+   - `TF_VAR_operator_group_object_id`: run
+     `az ad group show -g sg-dsv-stg01-operators --query id -o tsv`.
+   - `TF_VAR_cloudflare_account_id`: see
+     [Find your Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/).
+   - `TF_VAR_home_ip`: run `curl -s https://api.ipify.org`. Enter the address
+     with no `/32`, for example `TF_VAR_home_ip='203.0.113.25'`.
+
+   <!-- prettier-ignore -->
+   > [!IMPORTANT]
+   > `TF_VAR_home_ip` is required. Terraform lets only this address reach
+   > SSH on the VMs, Key Vault, and Storage. If it's empty, the settings check
+   > fails. It's a different setting from the optional IP filter on the
+   > Cloudflare token in step 2.
 
 5. Create the backend file, then fill in the state resource group, storage
    account, and container:
