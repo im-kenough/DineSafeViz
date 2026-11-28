@@ -5,5 +5,4 @@ subnet_prefix                 = "10.20.0.0/24"
 rg_lock                       = false
 kv_purge_protection           = false
 kv_soft_delete_retention_days = 7
-maintenance_start             = "2026-11-28 00:00"
 maintenance_recur             = "1Week Saturday"

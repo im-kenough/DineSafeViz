@@ -103,6 +103,15 @@ module "storage" {
   tags = local.tags
 }
 
+# Azure rejects a first window in the past, so it starts at 00:00 on the day
+# after the build. time_static keeps that date fixed in state; a rebuild
+# after destroy gets a new one.
+resource "time_static" "maintenance" {}
+
+locals {
+  maintenance_start = "${formatdate("YYYY-MM-DD", timeadd(time_static.maintenance.rfc3339, "24h"))} 00:00"
+}
+
 # Azure Update Manager patches the VMs in this window. Matches stg01's
 # mc-dsv-stg01-vms01 (Saturdays 00:00 Eastern, 3 h 55 min).
 resource "azurerm_maintenance_configuration" "vms" {
@@ -115,7 +124,7 @@ resource "azurerm_maintenance_configuration" "vms" {
   tags                     = local.tags
 
   window {
-    start_date_time = var.maintenance_start
+    start_date_time = local.maintenance_start
     duration        = "03:55"
     time_zone       = "Eastern Standard Time"
     recur_every     = var.maintenance_recur

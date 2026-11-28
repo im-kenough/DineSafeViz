@@ -44,7 +44,14 @@ mock_provider "azurerm" {
   }
 }
 mock_provider "random" {}
-mock_provider "time" {}
+mock_provider "time" {
+  # 10-infra stamps the first maintenance window from this time.
+  mock_resource "time_static" {
+    defaults = {
+      rfc3339 = "2026-11-27T23:30:00Z"
+    }
+  }
+}
 
 variables {
   env                           = "stg02"
@@ -55,7 +62,6 @@ variables {
   rg_lock                       = false
   kv_purge_protection           = false
   kv_soft_delete_retention_days = 7
-  maintenance_start             = "2026-11-28 00:00"
 }
 
 run "names_and_tags_come_from_env" {
@@ -117,6 +123,11 @@ run "patching_runs_saturdays_from_the_maintenance_configuration" {
       azurerm_maintenance_configuration.vms.window[0].recur_every == "1Week Saturday"
     )
     error_message = "The maintenance configuration patches weekly on Saturdays"
+  }
+  assert {
+    # Azure rejects a start in the past, so a rebuild on any day must work.
+    condition     = azurerm_maintenance_configuration.vms.window[0].start_date_time == "2026-11-28 00:00"
+    error_message = "The first window starts the day after the build, at 00:00"
   }
 }
 

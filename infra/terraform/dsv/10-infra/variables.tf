@@ -56,11 +56,6 @@ variable "secret_versions" {
   default     = {}
 }
 
-variable "maintenance_start" {
-  description = "First maintenance window, \"YYYY-MM-DD hh:mm\" in Eastern time."
-  type        = string
-}
-
 variable "maintenance_recur" {
   description = "How often the window repeats."
   type        = string

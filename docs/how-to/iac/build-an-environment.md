@@ -160,7 +160,6 @@ This table lists the problems you're most likely to hit and how to fix them.
 | `VaultAlreadyExists`, or the vault name is in use | A soft-deleted vault holds the name. Run `az keyvault list-deleted`, then `az keyvault purge -n kv-dsv-stg02`. |
 | `StorageAccountAlreadyTaken` | Storage account names are global. Change the name. |
 | SSH or Key Vault times out after your IP address changed | Update `TF_VAR_home_ip` and run `make dsv-infra env=stg02`. |
-| The maintenance configuration rejects `maintenance_start` | The date is in the past. Set it to the next Saturday in `10-infra.tfvars`. |
 
 ## Next steps
 
