@@ -7,17 +7,6 @@
 # Example: infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-tf.sh 10-infra plan
 #   loads stg02's settings, then runs dsv-tf.sh with them.
 #
-# What it does, in order:
-#   1. Loads ~/.config/dsv/<env>.env (or $DSV_CONFIG_DIR/<env>.env). It holds
-#      the Terraform service principal's secret and the Cloudflare API token,
-#      so it must be mode 600. In CI the same variables come from the
-#      environment, and the file can be absent.
-#   2. Checks that every REQUIRED value is set and looks right.
-#   3. Sets the extra variables the tools need, worked out from those values
-#      (env name, SSH public key, Ansible's names for the Azure login, a
-#      private az config dir).
-#   4. Runs <command> with all of it.
-#
 # It writes nothing and leaves nothing behind. The variables live only in
 # <command>'s process: when it ends, they're gone, and your shell never
 # had them. Anything that changes (Azure, Cloudflare, ~/.ssh) is changed by

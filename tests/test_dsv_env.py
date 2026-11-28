@@ -1,5 +1,6 @@
 """infra/scripts/dsv-env.sh: loads one env's settings, then runs a command."""
 import os
+import re
 
 import pytest
 
@@ -125,6 +126,30 @@ def test_ci_needs_no_settings_file(config):
     result = dsv_env(env | SETTINGS | {"DSV_SSH_KEY": key}, "stg02", "env")
     assert result.returncode == 0, result.stderr
     assert exported(result)["DSV_ENV"] == "stg02"
+
+
+EXAMPLE = ROOT / "infra" / "scripts" / "dsv.env-example"
+
+
+def test_example_has_only_comments_and_assignments():
+    """dsv-env.sh sources the file, so any other line runs as a command."""
+    for number, line in enumerate(EXAMPLE.read_text().splitlines(), 1):
+        stripped = line.strip()
+        assert not stripped or stripped.startswith("#") or re.match(r"[A-Za-z_]\w*=", stripped), \
+            f"dsv.env-example line {number} would run as a command: {line}"
+
+
+def test_filled_in_example_loads_cleanly(config):
+    env, settings = config
+    text = EXAMPLE.read_text()
+    for name, value in SETTINGS.items():
+        text = text.replace(f"{name}=''", f"{name}='{value}'")
+    key = os.path.join(env["HOME"], "id_test")
+    text = re.sub(r"^DSV_SSH_KEY=.*$", f"DSV_SSH_KEY='{key}'", text, flags=re.M)
+    settings.write_text(text)
+    result = dsv_env(env, "stg02", "true")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
 
 
 def test_errors_never_print_secrets(config):
