@@ -12,7 +12,47 @@ DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
 DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 
-.PHONY: dsv-tools
+.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra
+
+dsv-infra: ## Build or update the env's Azure resources and Cloudflare tunnel
+	$(DSV_TF) 10-infra apply
+	$(DSV_TF) 15-cloudflare apply
+	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
+
+dsv-vms: $(ANSIBLE_PLAYBOOK) ## Build or update the env's VMs, then set them up with Ansible
+	$(DSV_TF) 20-vms apply
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh add
+	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/vm-setup.yml
+
+deploy-dsv-app: $(ANSIBLE_PLAYBOOK) ## Deploy the app to the env's VMs
+	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/deploy-dsv-app.yml
+
+dsv-plan: ## Plan one stack: make dsv-plan env=stg02 stack=10-infra
+	$(DSV_TF) $(stack) plan
+
+destroy-dsv-vms: ## Destroy the env's VMs and forget their SSH host keys
+	$(DSV_TF) 20-vms destroy
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh remove
+
+destroy-dsv-infra: ## Destroy the env's tunnel and Azure resources (VMs first)
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh none
+	$(DSV_TF) 15-cloudflare destroy
+	$(DSV_TF) 10-infra destroy
+
+dsv-check: $(ANSIBLE_PLAYBOOK) ## Run every check that needs no Azure
+	terraform fmt -check -recursive infra/terraform
+	set -e; for dir in infra/terraform/modules/* infra/terraform/dsv/*-*; do \
+	  echo "== $$dir"; \
+	  terraform -chdir=$$dir init -backend=false -input=false >/dev/null; \
+	  terraform -chdir=$$dir validate -no-color; \
+	  terraform -chdir=$$dir test -no-color; \
+	done
+	cd infra/terraform && tflint --recursive --config "$$PWD/.tflint.hcl"
+	cd infra/ansible && ../.venv/bin/ansible-playbook --syntax-check -i localhost, \
+	  dsv/playbooks/vm-setup.yml dsv/playbooks/deploy-dsv-app.yml
+	cd infra/ansible && ../.venv/bin/ansible-lint dsv/playbooks dsv/roles roles
+	shellcheck infra/scripts/*.sh infra/scripts/bootstrap/*.sh tests/fakes/*
+	pytest -q tests
 
 dsv-tools: $(ANSIBLE_PLAYBOOK) ## Install Ansible and its collections in infra/.venv
 
