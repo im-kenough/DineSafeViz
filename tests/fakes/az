@@ -1,18 +1,51 @@
 #!/usr/bin/env bash
 # Test double for az, used through PATH by tests/test_pipeline_sh.py,
-# tests/test_deploy.py (dev mode), and tests/test_bootstrap.py.
+# tests/test_deploy.py (dev mode), tests/test_bootstrap.py, and the
+# infra/scripts tests (tests/test_dsv_*.py).
 #
-# `account show` returns $FAKE_AZ_SUBSCRIPTION, `ad group show` an all-zero
-# object ID, and `role assignment list` an all-zero assignment ID at the
-# given scope, or nothing for a role named in $FAKE_AZ_MISSING_ROLE.
+# `account show` returns $FAKE_AZ_SUBSCRIPTION, or $FAKE_AZ_USER when asked
+# for user.name. `ad group show` returns an all-zero object ID, and `role
+# assignment list` an all-zero assignment ID at the given scope, or nothing
+# for a role named in $FAKE_AZ_MISSING_ROLE. `login --service-principal`
+# fails unless the @file given as --password holds $FAKE_AZ_SP_SECRET. The
+# Key Vault secret lives in the file $FAKE_AZ_KV_SECRET. `vm list` prints
+# $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
+# exists` prints $FAKE_AZ_GROUP_EXISTS (default true).
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
   exit 1
 fi
+
+# Prints the value that follows option $1 in the rest of the arguments.
+opt() {
+  local want=$1
+  shift
+  while [[ $# -gt 0 ]]; do
+    if [[ $1 == "$want" ]]; then
+      printf '%s\n' "$2"
+      return
+    fi
+    shift
+  done
+}
+
 case "$1 $2" in
   "account show")
-    echo "${FAKE_AZ_SUBSCRIPTION:-}"
+    if [[ " $* " == *" user.name "* ]]; then
+      echo "${FAKE_AZ_USER:-}"
+    else
+      echo "${FAKE_AZ_SUBSCRIPTION:-}"
+    fi
+    ;;
+  "account set")
+    ;;
+  "login --service-principal")
+    password=$(opt --password "$@")
+    if [[ $password != @* || $(cat "${password#@}") != "${FAKE_AZ_SP_SECRET:-}" ]]; then
+      echo "ERROR: AADSTS7000215: Invalid client secret provided." >&2
+      exit 1
+    fi
     ;;
   "ad group")
     echo "00000000-0000-0000-0000-000000000000"
@@ -29,6 +62,32 @@ case "$1 $2" in
     if [[ $role != "${FAKE_AZ_MISSING_ROLE:-}" ]]; then
       echo "$scope/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000001"
     fi
+    ;;
+  "keyvault secret")
+    case $3 in
+      show)
+        if [[ ! -s ${FAKE_AZ_KV_SECRET:-} ]]; then
+          echo "ERROR: (SecretNotFound) A secret with (name/id) dsv-tunnel-token was not found in this key vault." >&2
+          exit 3
+        fi
+        cat "$FAKE_AZ_KV_SECRET"
+        echo
+        ;;
+      set)
+        value=$(opt --value "$@")
+        cat "${value#@}" > "$FAKE_AZ_KV_SECRET"
+        ;;
+    esac
+    ;;
+  "vm list")
+    printf '%s\n' "${FAKE_AZ_VMS:-[]}"
+    ;;
+  "vm run-command")
+    printf 'Enable succeeded: \n[stdout]\n%s\n\n[stderr]\n\n' \
+      "${FAKE_AZ_HOST_KEY-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEHOSTKEY root@vm01}"
+    ;;
+  "group exists")
+    echo "${FAKE_AZ_GROUP_EXISTS:-true}"
     ;;
   *)
     echo "fake-user-token"
