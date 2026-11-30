@@ -48,6 +48,7 @@ usage() {
 # Holds the lock on file descriptor 9 until the script exits. Waits for
 # another run, then gives up with exit 4.
 take_lock() {
+  umask 077 # the lock and logs are for this user only
   mkdir -p "$CACHE_DIR"
   exec 9> "$LOCK_FILE"
   flock -n 9 && return

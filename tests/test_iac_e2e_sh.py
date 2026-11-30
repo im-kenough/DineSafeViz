@@ -188,3 +188,11 @@ def test_ctrl_c_keeps_stg02(e2e):
     assert proc.returncode == 130
     assert "make dsv-iac-e2e-clean" in stderr
     assert not any(e.startswith("destroy-") for e in events(log))
+
+
+def test_logs_are_private_to_the_owner(e2e):
+    repo, env, _, cache = e2e
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (log_dir,) = (cache / "dsv-iac-e2e" / "logs").iterdir()
+    for path in [cache / "dsv-iac-e2e", log_dir, *log_dir.iterdir()]:
+        assert path.stat().st_mode & 0o077 == 0, path
