@@ -249,3 +249,12 @@ def test_slow_connect_does_not_block_readyz(client):
 def test_pool_sized_to_gunicorn_threads():
     conf = runpy.run_path(str(Path(app_module.__file__).with_name("gunicorn.conf.py")))
     assert app_module.POOL_MAXCONN == conf["threads"]
+
+
+def test_gunicorn_stops_at_startup_without_db_password(monkeypatch):
+    conf = runpy.run_path(str(Path(app_module.__file__).with_name("gunicorn.conf.py")))
+    monkeypatch.delenv("DSV_DB_PASSWORD")
+    with pytest.raises(SystemExit):
+        conf["on_starting"](server=None)
+    monkeypatch.setenv("DSV_DB_PASSWORD", "test-password")
+    conf["on_starting"](server=None)

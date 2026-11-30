@@ -447,3 +447,5 @@ def test_unhandled_error_renders_styled_500(client):
     assert resp.status_code == 500
     assert "Something went wrong" in html
     assert '<nav class="tabs">' in html
+
+

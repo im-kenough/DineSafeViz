@@ -7,7 +7,9 @@ from dinesafe_csv import (
     RECENT_COLUMN_MAP,
     csv_encoding,
 )
+from data import DataError
 from loader import (
+    get_connection,
     normalize,
     normalize_date,
     map_row,
@@ -70,7 +72,7 @@ class TestScanRecent:
 
     def test_no_dates_is_an_error(self, tmp_path):
         p = recent_csv(tmp_path / "r.csv", [recent_row("1", "")])
-        with pytest.raises(ValueError, match="no inspection dates"):
+        with pytest.raises(DataError, match="no inspection dates"):
             scan_recent(str(p))
 
 
@@ -443,7 +445,8 @@ class TestSeedAndRefresh:
         conn = FakeConn(delete_rowcount=5)
         recent, _ = files(tmp_path)
         assert refresh(conn, recent) == (5, 2)
-        assert ("DELETE FROM inspections WHERE inspection_date >= %s", ("2023-05-01",)) in conn.executed
+        assert ("DELETE FROM inspections WHERE inspection_date >= %s "
+                "OR (inspection_date IS NULL AND inspection_id IS NULL)", ("2023-05-01",)) in conn.executed
 
     def test_recent_old_id_duplicates_are_dropped(self, tmp_path, capsys):
         conn = FakeConn()
@@ -460,6 +463,13 @@ class TestSeedAndRefresh:
         seed(conn, recent, historical)
         refresh(conn, recent)
         assert conn.commits == 0
+
+
+class TestGetConnection:
+    def test_missing_password_is_a_data_error(self, monkeypatch):
+        monkeypatch.delenv("DSV_DB_PASSWORD", raising=False)
+        with pytest.raises(DataError, match="DSV_DB_PASSWORD isn't set"):
+            get_connection()
 
 
 class TestLoadLog:

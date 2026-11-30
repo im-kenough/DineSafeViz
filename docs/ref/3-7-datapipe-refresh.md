@@ -168,7 +168,7 @@ The load's design gives readers these properties:
 <!-- prettier-ignore -->
 > [!NOTE]
 > New rows show on the inspections pages as soon as a refresh commits. The
-> home totals and the quarter picker range lag by up to 5 days, until the
+> home totals and the quarter picker range lag by up to 1 hour, until the
 > app's stats cache expires or `dsv-app` restarts. When a new quarter starts,
 > you can't open it until then.
 

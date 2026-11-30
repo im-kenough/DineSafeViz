@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from helpers import ROOT, calls, run
+from helpers import ROOT, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-put-tunnel-token.sh"
 API_TOKEN = "cf-api-token-value"
@@ -67,7 +67,7 @@ def test_no_secret_is_ever_on_a_command_line(cf_env):
 def test_already_signed_in_skips_login(cf_env):
     env, log, _ = cf_env
     assert put(env | {"FAKE_AZ_USER": "app-id-1"}).returncode == 0
-    assert not any(x.startswith("az login") for x in calls(log))
+    assert not ran(calls(log), "az login")
 
 
 def test_rerun_writes_no_new_version(cf_env):
@@ -76,7 +76,7 @@ def test_rerun_writes_no_new_version(cf_env):
     result = put(env)
     assert result.returncode == 0, result.stderr
     assert "already has" in result.stdout
-    assert not any(x.startswith("az keyvault secret set") for x in calls(log))
+    assert not ran(calls(log), "az keyvault secret set")
 
 
 @pytest.mark.parametrize("found", [(), ("tun-1", "tun-2")])

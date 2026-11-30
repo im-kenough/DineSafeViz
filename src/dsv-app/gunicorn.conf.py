@@ -24,3 +24,16 @@ errorlog = "-"
 
 # Startup
 preload_app = True
+
+
+def on_starting(server):
+    """Stop gunicorn at startup if the DB password is missing.
+
+    Without it every page fails while /healthz still answers 200. Exiting here
+    makes the container restart-loop, which shows up in docker ps and the logs.
+    """
+    import os
+    import sys
+
+    if not os.environ.get("DSV_DB_PASSWORD"):
+        sys.exit("DSV_DB_PASSWORD is not set; dsv-app cannot connect to the database")

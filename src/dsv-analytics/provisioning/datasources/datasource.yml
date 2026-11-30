@@ -13,5 +13,8 @@ datasources:
       database: ${DSV_DB_NAME}
       sslmode: disable
       postgresVersion: 1700
+      # Cap Grafana's DB connections so anonymous dashboard traffic can't use
+      # up the connections the Flask app needs.
+      maxOpenConns: 5
     isDefault: true
-    editable: true
+    editable: false

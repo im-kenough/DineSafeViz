@@ -1,7 +1,7 @@
 """infra/scripts/bootstrap/dsv-tf-sp-roles.sh with a fake az (tests/fakes)."""
 import pytest
 
-from helpers import ROOT, calls, run
+from helpers import ROOT, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "bootstrap" / "dsv-tf-sp-roles.sh"
 SUB = "00000000-0000-0000-0000-00000000000b"
@@ -58,9 +58,9 @@ def test_creates_the_custom_role_when_missing(fake_env):
     env["FAKE_AZ_MISSING_ROLE_DEF"] = ROLE
     assert run([SCRIPT, SUB, APP], env).returncode == 0
     lines = calls(log)
-    assert any(line.startswith("az role definition list --name Contributor") for line in lines)
-    assert any(line.startswith("az role definition create") for line in lines)
-    assert not any(line.startswith("az role definition update") for line in lines)
+    assert ran(lines, "az role definition list --name Contributor")
+    assert ran(lines, "az role definition create")
+    assert not ran(lines, "az role definition update")
     role_json = role_def_json(log)
     assert "Microsoft.Storage/storageAccounts/listKeys/action" in role_json
     assert "Microsoft.Storage/storageAccounts/regeneratekey/action" in role_json
@@ -72,8 +72,8 @@ def test_updates_the_custom_role_when_present(fake_env):
     env, log = fake_env
     assert run([SCRIPT, SUB, APP], env).returncode == 0
     lines = calls(log)
-    assert any(line.startswith("az role definition update") for line in lines)
-    assert not any(line.startswith("az role definition create") for line in lines)
+    assert ran(lines, "az role definition update")
+    assert not ran(lines, "az role definition create")
     assert "Microsoft.Storage/storageAccounts/listKeys/action" in role_def_json(log)
 
 

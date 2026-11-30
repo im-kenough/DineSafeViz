@@ -14,12 +14,6 @@ _HOME_HTML = _APP / "templates" / "home.html"
 _HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 
 
-def _home_css(client):
-    """The <style> block in the rendered home page."""
-    html = client.get("/").data.decode()
-    return html[html.index("<style>") + 7:html.index("</style>")]
-
-
 def _home_explore(client):
     html = client.get("/").data.decode()
     section = html[html.index('<section class="day-box explore"'):]
@@ -60,17 +54,16 @@ def test_explore_cards_have_call_to_action(client):
     assert '<span class="nav-cta">Open dashboard <span aria-hidden="true">→</span></span>' in cards[1][1]
 
 
-def test_nav_cta_style(client):
-    decls = css_decls(css_rule(".nav-cta", _home_css(client)))
+def test_nav_cta_style():
+    decls = css_decls(css_rule(".nav-cta"))
     assert decls["color"] == "var(--text)"
     assert decls["font-weight"] == "600"
     assert decls["text-decoration"] == "underline"
     assert decls["text-decoration-color"] == "var(--accent)"
 
 
-def test_nav_card_hover_and_focus_highlight_whole_card(client):
-    home = _home_css(client)
-    rules = css_rules(home)
+def test_nav_card_hover_and_focus_highlight_whole_card():
+    rules = css_rules()
     hover = [body for selectors, body in rules if selectors == (".nav-card:hover", ".nav-card:focus-visible")]
     assert len(hover) == 1
     assert css_decls(hover[0])["box-shadow"] == "inset 0 0 0 1px var(--accent)"
@@ -78,11 +71,11 @@ def test_nav_card_hover_and_focus_highlight_whole_card(client):
     assert len(focus) == 1
     assert css_decls(focus[0]) == {"outline": "2px solid var(--text)", "outline-offset": "2px"}
     # the h3 accent hover stays
-    h3 = css_rule(".nav-card:hover h3", home)
+    h3 = css_rule(".nav-card:hover h3")
     assert css_decls(h3)["color"] == "var(--accent)"
 
 
-def test_no_new_hex_colours(client):
+def test_no_new_hex_colours():
     assert not _HEX.search(_HOME_HTML.read_text())
     # hex colours in style.css live only in :root and the two pre-existing hover rules
     with_hex = [selectors for selectors, body in css_rules() if _HEX.search(body)]
@@ -91,7 +84,7 @@ def test_no_new_hex_colours(client):
         (".nav-btn.active", ".nav-btn:hover:not(.active)"),
         (".timeline .month-link.current:hover",),
     ]
-    new_rules = [css_rule(".hero-search button"), css_rule(".nav-cta", _home_css(client))]
+    new_rules = [css_rule(".hero-search button"), css_rule(".nav-cta")]
     for body in new_rules:
         for prop, value in css_decls(body).items():
             if "color" in prop or prop == "background":

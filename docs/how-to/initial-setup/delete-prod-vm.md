@@ -36,7 +36,7 @@ The script stops if `rg-dsv-prod01` is locked (with `--purge`, also
 `rg-dsv-prod01-snapshots`):
 
 ```bash
-SUB_ID=00000000-0000-0000-0000-0000000000f1   # sub-dsv-prod01
+SUB_ID=<prod-subscription-id>   # sub-dsv-prod01; find it with: az account list -o table
 az lock list -g rg-dsv-prod01 --subscription "$SUB_ID" -o table
 az lock delete -g rg-dsv-prod01 -n lock-rg-dsv-prod01 --subscription "$SUB_ID"
 ```

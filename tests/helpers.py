@@ -83,7 +83,19 @@ def docker(*args, check=True):
 
 
 # The fakes in tests/fakes append each command line to a log; these read it.
-MIGRATE = "docker compose exec -T dsv-db sh -c psql -q -v ON_ERROR_STOP=1"
+def db_psql_command():
+    """db_psql's psql command line, read from scripts/lib.sh so its flags can
+    change freely. Only the quoted 'psql ...' inside db_psql() counts."""
+    lib_sh = ROOT / "scripts" / "lib.sh"
+    match = re.search(r"^db_psql\(\) \{.*?'(psql [^']*)'", lib_sh.read_text(), re.M | re.S)
+    if not match:
+        raise RuntimeError(f"no 'psql ...' command line found in db_psql() in {lib_sh}")
+    return match[1]
+
+
+DB_PSQL = db_psql_command()
+# How the docker fake logs one migration from apply_migrations.
+MIGRATE = f"docker compose exec -T dsv-db sh -c {DB_PSQL} psql -1 -c SELECT pg_advisory_xact_lock"
 
 
 def calls(log):
@@ -151,7 +163,12 @@ def check_doc_refs(page, user_made=()):
         p.read_text() for p in (ROOT / "infra" / "make").glob("*.mk")
     )
     targets = set(re.findall(r"^([a-z][a-z0-9-]*):", make_text, re.M))
-    for target in re.findall(r"make ([a-z][a-z0-9-]*)", text):
+    # Only look in code (fenced blocks and `inline` spans), so prose like
+    # "make sure" isn't read as a make target.
+    fenced = re.findall(r"```(.*?)```", text, re.S)
+    inline = re.findall(r"`([^`]+)`", re.sub(r"```.*?```", "", text, flags=re.S))
+    code = "\n".join(fenced + inline)
+    for target in re.findall(r"make ([a-z][a-z0-9-]*)", code):
         assert target in targets, target
 
     for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", text):

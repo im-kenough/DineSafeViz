@@ -104,7 +104,7 @@ your workstation as `dsv-ops01`.
 1. Snapshot the OS disk.
 
    ```bash
-   SUB_ID=00000000-0000-0000-0000-0000000000f1   # sub-dsv-prod01
+   SUB_ID=<prod-subscription-id>   # sub-dsv-prod01; find it with: az account list -o table
    DISK=$(az vm show -g rg-dsv-prod01 -n vm01-dsv-prod01 \
      --subscription "$SUB_ID" --query storageProfile.osDisk.managedDisk.id -o tsv)
    az snapshot create -g rg-dsv-prod01-snapshots --subscription "$SUB_ID" \

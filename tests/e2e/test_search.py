@@ -51,8 +51,10 @@ def test_map_pin_opens_its_restaurant_card(page):
     search_for(page, "pizza")
     # Pins are drawn on a canvas, so find a painted pixel and click there,
     # away from the zoom buttons in the top-left corner.
-    pin = page.locator("#map canvas").evaluate(FIND_PIN)
-    assert pin, "no pins drawn on the map"
+    # Leaflet paints the canvas a frame or more after it is attached, so retry
+    # FIND_PIN until it returns a pin (times out if no pins are ever drawn).
+    canvas = page.locator("#map canvas").element_handle()
+    pin = page.wait_for_function(FIND_PIN, arg=canvas).json_value()
     page.mouse.click(pin["x"], pin["y"])
     expect(page.locator(".leaflet-popup .map-popup")).to_be_visible()
 

@@ -252,6 +252,14 @@ def test_failed_load_into_an_empty_database_fails_the_deploy(vm_repo):
     assert not ran(calls(log), "docker image prune")
 
 
+def test_failed_load_with_the_database_down_fails_without_exit_3(vm_repo):
+    # A database outage is not an empty database: don't ask Ansible to reseed.
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"FAKE_PIPELINE_EXIT": "1", "FAKE_DB_DOWN": "1"}, "stg", "main")
+    assert result.returncode == 1
+    assert "fake logs for dsv-db" in result.stderr
+
+
 def test_nginx_is_recreated_so_it_reads_the_new_config(vm_repo):
     """nginx.conf is a single-file bind mount: git checkout swaps the file, but
     a running nginx keeps the old one until its container is recreated."""

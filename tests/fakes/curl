@@ -4,7 +4,8 @@
 # tests/test_dsv_put_tunnel_token.py. Logs its arguments to
 # $FAKE_LOG.
 #
-# IMDS token requests return a fixed token. Key Vault secret requests return
+# IMDS token requests return a fixed token. Key Vault secret requests must
+# send that token on stdin (-H @-), never on the command line; they return
 # the contents of $FAKE_SECRETS_DIR/<name>, or a Key Vault error body and
 # exit 22 (what curl --fail-with-body does on an HTTP error).
 echo "curl $*" >> "${FAKE_LOG:-/dev/null}"
@@ -19,6 +20,12 @@ case "$url" in
     echo '{"access_token":"fake-token","expires_in":"86399"}'
     ;;
   https://*.vault.azure.net/secrets/*)
+    header=""
+    [[ " $* " == *" -H @- "* ]] && header=$(cat)
+    if [[ $header != "Authorization: Bearer fake-token" ]]; then
+      echo '{"error":{"code":"Unauthorized","message":"no token"}}'
+      exit 22
+    fi
     if [[ -n ${FAKE_KV_ERROR:-} ]]; then
       printf '{"error":{"code":"Forbidden","message":"denied","innererror":{"code":"%s"}}}' "$FAKE_KV_ERROR"
       exit 22

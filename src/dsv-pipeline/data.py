@@ -22,8 +22,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, RECENT_NAME, EncodingDetector, open_csv
 
@@ -32,9 +32,8 @@ from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, RECENT_NAME, 
 # Constants and configuration
 # ---------------------------------------------------------------------------
 
-CKAN_PACKAGE_URL = (
-    "https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/package_show?id=dinesafe"
-)
+CKAN_HOST = "ckan0.cf.opendata.inter.prod-toronto.ca"
+CKAN_PACKAGE_URL = f"https://{CKAN_HOST}/api/3/action/package_show?id=dinesafe"
 # Exact names and formats. The package also lists "Dinesafe™.csv", a stale
 # copy in the old schema, so a looser match would pick the wrong file.
 RECENT_RESOURCE = ("Dinesafe.csv", "CSV")
@@ -114,7 +113,19 @@ def validate_csv(source, column_map, min_rows, name=None, encoding=None):
     return rows
 
 
-def http_download(url, path, opener=urlopen):
+class _NoRedirects(HTTPRedirectHandler):
+    """Refuse every redirect, so a download can't be bounced from the
+    checked Toronto Open Data host to another one. urllib then raises
+    HTTPError for the 3xx answer. Today's downloads answer 200 directly."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_no_redirect_open = build_opener(_NoRedirects()).open
+
+
+def http_download(url, path, opener=_no_redirect_open):
     """Download url to path, raising DataError on any network failure."""
     try:
         with opener(url, timeout=DOWNLOAD_TIMEOUT) as resp, open(path, "wb") as out:
@@ -150,7 +161,13 @@ def resolve_resources(opener=urlopen):
             raise DataError(
                 f"CKAN package has {len(matches)} resources named {name!r} ({fmt}); expected 1"
             )
-        found[key] = {"url": matches[0]["url"], "last_modified": matches[0].get("last_modified") or ""}
+        url = matches[0]["url"]
+        # Only download over HTTPS from Toronto Open Data, so a bad CKAN
+        # answer can't point us at local files or internal hosts.
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.hostname != CKAN_HOST:
+            raise DataError(f"CKAN gave an unexpected download URL for {name!r}: {url}")
+        found[key] = {"url": url, "last_modified": matches[0].get("last_modified") or ""}
     return found
 
 
@@ -182,6 +199,8 @@ class BlobStore:
             raise DataError(f"{method} {url}: HTTP {e.code}") from e
         except URLError as e:
             raise DataError(f"{method} {url}: {e.reason}") from e
+        except OSError as e:  # for example a timeout waiting for the response
+            raise DataError(f"{method} {url}: {e}") from e
 
     def _blob_url(self, name):
         return f"{self.container_url}/{quote(name)}"
@@ -197,9 +216,13 @@ class BlobStore:
             if resp is None:
                 raise DataError(f"{self.container_url}: container not found")
             with resp:
+                try:
+                    body = resp.read()
+                except OSError as e:  # the transfer stalled or was reset
+                    raise DataError(f"listing {prefix} failed: {e}") from e
                 # Authenticated HTTPS response from Azure, and Python's bundled
                 # Expat (2.4.1+) already refuses entity-expansion attacks.
-                root = ET.fromstring(resp.read())  # noqa: S314
+                root = ET.fromstring(body)  # noqa: S314
             for blob in root.iter("Blob"):
                 meta = blob.find("Metadata")
                 blobs[blob.findtext("Name")] = BlobInfo(
@@ -215,7 +238,10 @@ class BlobStore:
         if resp is None:
             raise DataError(f"{name} isn't in the container")
         with resp, open(path, "wb") as out:
-            shutil.copyfileobj(resp, out)
+            try:
+                shutil.copyfileobj(resp, out)
+            except OSError as e:  # the transfer stalled or was reset
+                raise DataError(f"download of {name} failed: {e}") from e
 
     def upload(self, name, source, md5, metadata=None, length=None):
         # Streams a file path or binary stream. Put Blob needs Content-Length;
@@ -457,7 +483,10 @@ def check_fresh(store, now=None):
     source = newest[1].metadata.get(SOURCE_MODIFIED_KEY)
     if not source:
         raise DataError(f"{newest[0]} has no {SOURCE_MODIFIED_KEY} metadata")
-    when = datetime.datetime.fromisoformat(source)
+    try:
+        when = datetime.datetime.fromisoformat(source)
+    except ValueError as e:
+        raise DataError(f"{newest[0]} has an unreadable {SOURCE_MODIFIED_KEY}: {source}") from e
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.timezone.utc)
     now = now or datetime.datetime.now(datetime.timezone.utc)

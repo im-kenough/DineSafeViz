@@ -1,5 +1,6 @@
-"""nginx sends a CSP with script-src 'self' (no inline scripts), so every
-executable <script> in the templates must load a file from /static."""
+"""nginx sends a CSP with script-src 'self' (no inline scripts) and
+style-src 'self' (no inline styles), so every executable <script> in the
+templates must load a file from /static, and every style lives in style.css."""
 import re
 from pathlib import Path
 
@@ -20,3 +21,10 @@ def test_templates_have_no_inline_scripts():
 def test_templates_have_no_inline_event_handlers():
     for path in sorted(TEMPLATES.glob("*.html")):
         assert not re.search(r"<[^>]+\son[a-z]+=", path.read_text()), path.name
+
+
+def test_templates_have_no_inline_styles():
+    for path in sorted(TEMPLATES.glob("*.html")):
+        text = path.read_text()
+        assert "<style" not in text, path.name
+        assert not re.search(r"<[^>]+\sstyle=", text), path.name

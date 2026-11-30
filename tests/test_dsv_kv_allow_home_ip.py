@@ -6,7 +6,7 @@ changes, make dsv-infra lets the new IP in through the control plane first.
 """
 import pytest
 
-from helpers import ROOT, calls, run
+from helpers import ROOT, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-kv-allow-home-ip.sh"
 
@@ -47,7 +47,7 @@ def test_first_build_has_no_vault_yet(kv_env):
     result = run([SCRIPT], env | {"FAKE_AZ_KV_NAME": ""})
     assert result.returncode == 0, result.stderr
     assert adds(log) == []
-    assert not any(line.startswith("az keyvault show") for line in calls(log))
+    assert not ran(calls(log), "az keyvault show")
 
 
 def test_failed_vault_lookup_is_not_taken_for_no_vault(kv_env):

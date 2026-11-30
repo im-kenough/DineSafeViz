@@ -48,9 +48,11 @@ else
   token=$(imds_token https%3A%2F%2Fvault.azure.net)
   read_secret() {
     local body reason
-    if body=$(curl -sS --fail-with-body --max-time 10 \
-        -H "Authorization: Bearer $token" \
-        "https://$vault.vault.azure.net/secrets/$2?api-version=7.4"); then
+    # The token goes in on stdin (-H @-), not as an argument, so it never
+    # shows in ps or /proc/<pid>/cmdline.
+    if body=$(curl -sS --fail-with-body --max-time 10 -H @- \
+        "https://$vault.vault.azure.net/secrets/$2?api-version=7.4" \
+        <<<"Authorization: Bearer $token"); then
       jq -r .value <<<"$body"
     else
       reason=$(jq -r '.error.innererror.code // .error.code' <<<"$body" 2>/dev/null) \

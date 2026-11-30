@@ -85,6 +85,16 @@ def test_vm_still_proxies_the_rest_of_analytics(vm_nginx):
     assert get(url + "/analytics/")[0] == 502
 
 
+def test_vm_blocks_basic_auth_to_grafana(vm_nginx):
+    _, url = vm_nginx
+    assert get(url + "/analytics/api/health", {"Authorization": "Basic YWRtaW46YWRtaW4="})[0] == 404
+
+
+def test_local_allows_authorization_header(local_nginx):
+    _, url = local_nginx
+    assert get(url + "/analytics/api/health", {"Authorization": "Basic YWRtaW46YWRtaW4="})[0] == 502
+
+
 def test_local_keeps_grafana_login(local_nginx):
     _, url = local_nginx
     assert get(url + "/analytics/login")[0] == 502
@@ -136,6 +146,22 @@ def test_search_limit_falls_back_to_remote_addr(local_nginx):
     assert 429 in burst(url)
 
 
+# Grafana panel queries are rate-limited per visitor, loose enough for one
+# reload of the dashboard (about 20 queries per load).
+def query_burst(url, headers, count):
+    return [get(url + "/analytics/api/ds/query", headers=headers)[0] for _ in range(count)]
+
+
+def test_grafana_query_allows_a_dashboard_load(local_nginx):
+    _, url = local_nginx
+    assert set(query_burst(url, {"CF-Connecting-IP": "203.0.113.30"}, 50)) == {502}
+
+
+def test_grafana_query_flood_is_rate_limited(local_nginx):
+    _, url = local_nginx
+    assert 429 in query_burst(url, {"CF-Connecting-IP": "203.0.113.31"}, 160)
+
+
 
 # Server-level proxy_set_header is inherited only by locations that set none of
 # their own. One added line would silently drop X-Real-IP (rate limit, logs).
@@ -153,7 +179,7 @@ def test_server_sets_proxy_headers_before_any_location():
     assert [" ".join(h.split()) for h in proxy_headers(server)] == PROXY_HEADERS
 
 
-@pytest.mark.parametrize("header", ["location = /search {", "location / {"])
+@pytest.mark.parametrize("header", ["location = /analytics/api/ds/query {", "location = /search {", "location / {"])
 def test_locations_inherit_proxy_headers(header):
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
     assert proxy_headers(location_block(conf, header)) == []
@@ -196,6 +222,7 @@ def test_app_pages_get_strict_csp(local_nginx):
     directives = dict(d.strip().split(" ", 1) for d in headers["Content-Security-Policy"].split(";"))
     # Cloudflare Web Analytics injects its beacon script from this host.
     assert directives["script-src"] == "'self' https://static.cloudflareinsights.com"
+    assert directives["style-src"] == "'self'"
     assert directives["connect-src"] == "'self'"
     assert directives["frame-ancestors"] == "'self'"
     assert directives["object-src"] == "'none'"
@@ -209,6 +236,6 @@ def test_grafana_gets_no_csp(local_nginx):
 
 def test_no_location_sets_its_own_add_header():
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
-    for header in ["location /analytics/ {", "location = /search {", "location / {"]:
+    for header in ["location /analytics/ {", "location = /analytics/api/ds/query {", "location = /search {", "location / {"]:
         assert "add_header" not in location_block(conf, header), header
     assert "add_header" not in (ROOT / "src/dsv-nginx/snippets/vm-public.conf").read_text()

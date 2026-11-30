@@ -5,7 +5,7 @@ import stat
 
 import pytest
 
-from helpers import ROOT, calls, run
+from helpers import ROOT, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-vm-access.sh"
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEHOSTKEY"
@@ -151,7 +151,7 @@ def test_none_passes_without_vms_or_without_the_rg(access_env):
     assert access(env | {"FAKE_AZ_VMS": "[]"}, "none").returncode == 0
     log.write_text("")
     assert access(env | {"FAKE_AZ_GROUP_EXISTS": "false"}, "none").returncode == 0
-    assert not any(x.startswith("az vm list") for x in calls(log))
+    assert not ran(calls(log), "az vm list")
 
 
 def test_add_signs_out_and_leaves_no_temp_files(access_env):
@@ -177,4 +177,4 @@ def test_add_needs_the_ssh_key(access_env):
     result = access(env, "add")
     assert result.returncode == 1
     assert "dsv-env.sh" in result.stderr
-    assert not any(line.startswith("az vm") for line in calls(log))
+    assert not ran(calls(log), "az vm")

@@ -4,7 +4,7 @@ import stat
 
 import pytest
 
-from helpers import calls, host_env, run, write_settings
+from helpers import calls, compose_image, host_env, run, write_settings
 
 
 def fetch(repo, env, *args):
@@ -109,6 +109,13 @@ def test_token_is_never_printed_or_written(vm_repo):
     assert "fake-token" not in env_text(repo)
 
 
+def test_token_is_not_on_the_curl_command_line(vm_repo):
+    # Arguments show in ps; the fake curl only accepts the token on stdin.
+    repo, env, log = vm_repo
+    assert fetch(repo, env, "stg").returncode == 0
+    assert "fake-token" not in log.read_text()
+
+
 # Review focus 1: secret values with shell or URL special characters.
 def test_rejects_value_with_single_quote(vm_repo):
     repo, env, _ = vm_repo
@@ -121,12 +128,12 @@ def test_rejects_value_with_single_quote(vm_repo):
 
 # The tunnel token is the one secret not generated as hex; it may hold
 # base64 characters.
-def test_dollar_and_slash_survive_compose_interpolation(vm_repo, tmp_path):
+def test_dollar_and_slash_survive_compose_interpolation(vm_repo):
     repo, env, _ = vm_repo
     set_secret(env, "dsv-tunnel-token", "a$b/c+d=")
     assert fetch(repo, env, "stg").returncode == 0
     (repo / "probe.yml").write_text(
-        "services:\n  probe:\n    image: alpine\n    environment:\n"
+        f"services:\n  probe:\n    image: {compose_image('postgres')}\n    environment:\n"
         "      V: ${DSV_TUNNEL_TOKEN}\n"
     )
     result = run(

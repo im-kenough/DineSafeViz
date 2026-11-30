@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from helpers import SECRETS, calls, make_infra_repo, run
+from helpers import SECRETS, calls, make_infra_repo, ran, run
 
 RG = {"resources": [{"type": "azurerm_resource_group", "name": "this",
                      "instances": [{"attributes": {"name": "rg-dsv-stg02"}}]}]}
@@ -76,7 +76,7 @@ def test_gone_fails_while_the_resource_group_exists(check_repo):
     result = check(repo, env, "gone")
     assert result.returncode == 10
     assert "rg-dsv-stg02 still exists" in result.stdout
-    assert any(line.startswith("az group exists -n rg-dsv-stg02") for line in calls(log))
+    assert ran(calls(log), "az group exists -n rg-dsv-stg02")
 
 
 def test_gone_passes_when_state_and_group_are_gone(check_repo):
@@ -90,7 +90,7 @@ def test_gone_with_resources_left_fails_before_asking_azure(check_repo):
     repo, env, log, states = check_repo
     write_states(states, **{"20_vms": RG})
     assert check(repo, env, "gone").returncode == 10
-    assert not any(line.startswith("az group exists") for line in calls(log))
+    assert not ran(calls(log), "az group exists")
 
 
 def test_gone_is_an_error_not_a_fail_when_azure_cannot_answer(check_repo):

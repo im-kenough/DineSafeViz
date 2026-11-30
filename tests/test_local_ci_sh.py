@@ -20,16 +20,22 @@ CHECKS = [
     "pytest src/dsv-app/tests",
     "pytest src/dsv-pipeline/tests",
 ]
-DIFF = "git diff --name-only origin/main...HEAD"
+DIFF = "git diff --name-only --merge-base origin/main"
+UNTRACKED = "git ls-files --others --exclude-standard"
 E2E = "e2e.sh run"
 
 # Logs "<name> <args>" and fails when its name is $FAKE_FAIL. The fake git
-# prints one NUL-ended file for ls-files, and $FAKE_DIFF for diff (or fails
-# when $FAKE_NO_MAIN is set, as it does without origin/main).
+# prints $FAKE_UNTRACKED for ls-files --others, one NUL-ended file for other
+# ls-files calls, and $FAKE_DIFF for diff (or fails when $FAKE_NO_MAIN is set,
+# as it does without origin/main).
 FAKE = """#!/usr/bin/env bash
 name=${0##*/}
 echo "$name $*" >> "$FAKE_LOG"
-if [[ $name == git && $1 == ls-files ]]; then printf 'scripts/a.sh\\0'; fi
+if [[ $name == git && $1 == ls-files && $2 == --others ]]; then
+  printf '%s\\n' "${FAKE_UNTRACKED:-}"
+elif [[ $name == git && $1 == ls-files ]]; then
+  printf 'scripts/a.sh\\0'
+fi
 if [[ $name == git && $1 == diff ]]; then
   [[ -n ${FAKE_NO_MAIN:-} ]] && exit 128
   printf '%s\\n' "${FAKE_DIFF:-}"
@@ -64,7 +70,7 @@ def local_ci(ci, *args, cwd=None, **extra):
 def test_runs_every_check_in_order_from_the_repo_root(ci):
     result = local_ci(ci, FAKE_DIFF="README.md")
     assert result.returncode == 0, result.stderr
-    assert calls(ci[2]) == [*CHECKS, DIFF]
+    assert calls(ci[2]) == [*CHECKS, DIFF, UNTRACKED]
     assert "skipping the browser tests" in result.stdout
 
 
@@ -80,7 +86,22 @@ def test_stops_at_the_first_failing_check(ci, tool):
 def test_runs_browser_tests_when_the_app_changed(ci):
     result = local_ci(ci, FAKE_DIFF="src/dsv-app/app.py")
     assert result.returncode == 0, result.stderr
-    assert calls(ci[2])[-2:] == [DIFF, E2E]
+    assert calls(ci[2])[-3:] == [DIFF, UNTRACKED, E2E]
+
+
+@pytest.mark.parametrize("path", [
+    "src/dsv-nginx/nginx.conf", "src/dsv-db/migrations/001.sql",
+    "src/dsv-pipeline/loader.py", "docker-compose.yml", "tests/e2e/test_x.py",
+    "scripts/lib.sh", "deploy/dev.env-example",
+])
+def test_runs_browser_tests_when_their_stack_changed(ci, path):
+    assert local_ci(ci, FAKE_DIFF=path).returncode == 0
+    assert calls(ci[2])[-3:] == [DIFF, UNTRACKED, E2E]
+
+
+def test_runs_browser_tests_when_a_new_app_file_is_not_git_added(ci):
+    assert local_ci(ci, FAKE_DIFF="README.md", FAKE_UNTRACKED="src/dsv-app/new.py").returncode == 0
+    assert calls(ci[2])[-1] == E2E
 
 
 def test_browser_test_failure_exits_1(ci):

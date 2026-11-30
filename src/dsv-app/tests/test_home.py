@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
+import psycopg2
+
 import app as app_module
 from db_fakes import stats_conn
 
@@ -29,7 +31,7 @@ def test_get_home_stats_fetches_and_caches_results(empty_stats_cache):
 def test_get_home_stats_uses_cache_within_ttl():
     now = datetime(2026, 5, 7, 12, 0, 0)
     app_module._stats_cache["data"] = {"total_inspections": 77, "years_of_data": 9}
-    app_module._stats_cache["fetched_at"] = now - timedelta(days=1)
+    app_module._stats_cache["fetched_at"] = now - timedelta(minutes=30)
 
     with patch("app.psycopg2.connect") as mock_connect, patch("app.datetime") as mock_datetime:
         mock_datetime.now.return_value = now
@@ -51,6 +53,18 @@ def test_get_home_stats_refreshes_expired_cache():
 
     assert stats["total_inspections"] == 54321
     assert stats["years_of_data"] == 17
+
+
+def test_get_home_stats_clips_future_dates_to_today(empty_stats_cache):
+    """A future-dated row upstream must not become the default quarter or stretch the year count."""
+    today = date.today()
+    mock_conn = stats_conn(5, date(2010, 1, 1), date(today.year + 1, 6, 1))
+
+    with patch("app.psycopg2.connect", return_value=mock_conn):
+        stats = app_module._get_home_stats()
+
+    assert stats["max_date"] == today
+    assert stats["years_of_data"] == today.year - 2010 + 1
 
 
 def test_get_home_stats_does_not_cache_empty_table(empty_stats_cache):
@@ -91,3 +105,12 @@ def test_home_renders_about_card(client):
     assert "Not affiliated with the City of Toronto." in card
     # sits under Explore
     assert html.index('class="hero"') < html.index('id="explore-heading"') < html.index('id="about-heading"')
+
+
+def test_home_route_renders_without_db(client):
+    with patch("app._get_home_stats", side_effect=psycopg2.OperationalError):
+        resp = client.get("/")
+
+    assert resp.status_code == 200
+    assert b"Find restaurants that pass inspection" in resp.data
+    assert b"hero-stats" not in resp.data

@@ -5,7 +5,7 @@ Organises inspections into year/quarter/month views; a quarter page loads its mo
 recent month up front, then serves older months as HTML fragments via
 /inspections/month so the browser fetches them on demand. Establishments within
 a day are grouped from their per-infraction rows and sorted by closure severity.
-Homepage stats (total inspections, date range) are cached in-process for 5 days
+Homepage stats (total inspections, date range) are cached in-process for 1 hour
 to avoid a DB round-trip on every page load.
 """
 import calendar
@@ -33,13 +33,23 @@ app = Flask(__name__)
 # Configuration and constants
 # ---------------------------------------------------------------------------
 
-DB_CONFIG = {
-    "host": os.environ.get("DSV_DB_HOST", "dsv-db"),
-    "port": os.environ.get("DSV_DB_PORT", "5432"),
-    "dbname": os.environ.get("DSV_DB_NAME", "dinesafe"),
-    "user": os.environ.get("DSV_DB_USER", "dinesafe"),
-    "password": os.environ.get("DSV_DB_PASSWORD", "dinesafe"),
-}
+def db_config() -> dict:
+    """Return the Postgres connection settings from the environment.
+
+    Keep in sync with db_config() in src/dsv-pipeline/loader.py.
+
+    Read when the connection pool connects, not at import, so tests that never connect
+    need no DB settings. DSV_DB_PASSWORD has no default: if it is missing, the
+    first connection fails with KeyError instead of using a known password.
+    gunicorn.conf.py checks it at startup so a missing password stops the container.
+    """
+    return {
+        "host": os.environ.get("DSV_DB_HOST", "dsv-db"),
+        "port": os.environ.get("DSV_DB_PORT", "5432"),
+        "dbname": os.environ.get("DSV_DB_NAME", "dinesafe"),
+        "user": os.environ.get("DSV_DB_USER", "dinesafe"),
+        "password": os.environ["DSV_DB_PASSWORD"],
+    }
 
 # Sized to gunicorn.conf.py (1 worker, 4 gthread threads). Connections open on
 # demand and stay open. The pool is created lazily on the first query so
@@ -80,7 +90,8 @@ SEARCH_MAP_LIMIT = 1000
 
 _stats_cache = {"data": None, "fetched_at": None}
 _stats_cache_lock = threading.Lock()
-_STATS_TTL = timedelta(days=5)
+# Under a day, so a daily load's new months reach the nav within the hour.
+_STATS_TTL = timedelta(hours=1)
 
 # Numeric IDs (historical rows) or 18-character IDs (2023 onward). Anything
 # else 404s before it reaches the database.
@@ -164,7 +175,7 @@ def _get_pool() -> _ConnectionPool:
     if _pool is None:
         with _pool_lock:
             if _pool is None:
-                _pool = _ConnectionPool(POOL_MAXCONN, **DB_CONFIG)
+                _pool = _ConnectionPool(POOL_MAXCONN, **db_config())
     return _pool
 
 
@@ -508,6 +519,11 @@ def _get_home_stats() -> Dict:
                 " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections) v"
             )
             total, min_date, max_date = cur.fetchone()
+
+        # Clip to today: a future-dated row upstream must not become the
+        # default quarter or stretch the year count.
+        if max_date is not None:
+            max_date = min(max_date, date.today())
 
         years_of_data = 0
         if min_date is not None and max_date is not None:
@@ -857,7 +873,7 @@ app.jinja_env.filters["street_line"] = street_line
 
 @app.route("/")
 def home():
-    return render_template("home.html", stats=_get_home_stats())
+    return render_template("home.html", stats=_get_home_stats_or_none())
 
 
 @app.route("/inspections")
