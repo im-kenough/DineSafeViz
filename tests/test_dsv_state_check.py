@@ -151,6 +151,16 @@ def test_an_empty_secret_is_an_error_not_a_leak(check_repo, tmp_path):
     assert "LEAK" not in result.stdout
 
 
+def test_a_blank_line_in_a_secret_is_not_a_leak(check_repo, tmp_path):
+    """A blank line inside a secret must not become an empty grep pattern."""
+    repo, env, _, states = check_repo
+    (tmp_path / "kv" / "dsv-tunnel-token").write_text("line-one\n\nline-two")
+    write_states(states, **{"10_infra": RG})
+    result = check(repo, env, "secrets")
+    assert result.returncode == 0, result.stderr
+    assert "clean: dsv-tunnel-token" in result.stdout
+
+
 def test_state_copies_are_deleted(check_repo, tmp_path):
     repo, env, _, states = check_repo
     write_states(states, **{"10_infra": RG})
