@@ -10,7 +10,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Security remediation: Uninstall pip since its bundled packeges had CVEs.
+# Security remediation: Uninstall pip since its bundled packages
+# (urllib3, msgpack, setuptools) carried HIGH CVEs in image scans.
 # Not used during runtime anyways.
 RUN python -m pip uninstall -y pip
 
