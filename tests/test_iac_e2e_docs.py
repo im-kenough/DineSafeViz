@@ -119,7 +119,7 @@ def test_page_has_no_secrets_or_ips():
     text = PAGE.read_text()
     assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)
     assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text)
-    assert "https://dinesafeviz.com" in section("Safety")
+    assert "- Never test against `https://dinesafeviz.com`." in section("Safety").splitlines()
 
 
 def test_other_docs_link_to_page():
