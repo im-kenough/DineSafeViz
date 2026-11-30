@@ -33,7 +33,8 @@ def test_stg_deploys_main_by_its_commit_tag(vm_repo):
     assert f"git checkout --quiet --detach {SHA}" in lines
     assert "docker compose --profile pipeline pull --quiet" in lines
     assert "docker compose up -d --no-build --remove-orphans --wait --wait-timeout 600" in lines
-    assert len([line for line in lines if line.startswith("docker compose up")]) == 1
+    # One start of the whole stack; the nginx recreate is separate.
+    assert len([line for line in lines if line.startswith("docker compose up") and not line.endswith("dsv-nginx")]) == 1
     assert ran(lines, "docker image prune")
     assert "DSV_VERSION=sha-abc1234\n" in (repo / ".env").read_text()
     assert "kv-dsv-stg01" in log.read_text()
@@ -249,6 +250,17 @@ def test_failed_load_into_an_empty_database_fails_the_deploy(vm_repo):
     assert result.returncode == 3
     assert "empty database" in result.stderr
     assert not ran(calls(log), "docker image prune")
+
+
+def test_nginx_is_recreated_so_it_reads_the_new_config(vm_repo):
+    """nginx.conf is a single-file bind mount: git checkout swaps the file, but
+    a running nginx keeps the old one until its container is recreated."""
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    recreate = first(lines, "docker compose up -d --wait --force-recreate --no-deps dsv-nginx")
+    assert first(lines, "docker compose up -d --no-build --remove-orphans --wait") < recreate
+    assert recreate < first(lines, "docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/healthz")
 
 
 def test_search_cache_is_warmed_after_the_load(vm_repo):

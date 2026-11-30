@@ -23,6 +23,9 @@ BLANK_PNG = base64.b64decode(
 # API calls; test_dashboard.py checks it renders instead.
 GRAFANA = "/analytics/"
 
+# Cloudflare injects its Web Analytics beacon from here on stg and prod.
+CF_BEACON = "https://static.cloudflareinsights.com"
+
 FAILED = pytest.StashKey[bool]()
 
 
@@ -53,8 +56,13 @@ def page_problems(page, request):
 
     def on_console(msg):
         console.append(f"{msg.type}: {msg.text}")
-        if msg.type == "error" and GRAFANA not in msg.location.get("url", ""):
-            problems.append(f"console error: {msg.text}")
+        if msg.type != "error" or GRAFANA in msg.location.get("url", ""):
+            return
+        # The beacon is blocked below, so its load errors are expected. A CSP
+        # block of it is still a problem: on stg and prod real visitors load it.
+        if CF_BEACON in msg.text + msg.location.get("url", "") and "Content Security Policy" not in msg.text:
+            return
+        problems.append(f"console error: {msg.text}")
 
     def on_response(response):
         if response.url.startswith(BASE_URL) and GRAFANA not in response.url and response.status >= 400:
@@ -62,12 +70,11 @@ def page_problems(page, request):
 
     page.route("https://tile.openstreetmap.org/**",
                lambda route: route.fulfill(status=200, content_type="image/png", body=BLANK_PNG))
-    # Cloudflare Web Analytics (stg and prod only): an empty beacon script, and
-    # no reports, so test runs don't count as visits. CSP still has to allow
-    # the script, or the browser blocks it before it gets here.
-    page.route("https://static.cloudflareinsights.com/**",
-               lambda route: route.fulfill(status=200, content_type="text/javascript", body=""))
-    page.route("**/cdn-cgi/rum*", lambda route: route.fulfill(status=204))
+    # Cloudflare Web Analytics (stg and prod only): block the beacon and its
+    # reports, so test runs don't count as visits. (A stand-in script fails
+    # the integrity check Cloudflare adds to the tag.)
+    page.route(f"{CF_BEACON}/**", lambda route: route.abort())
+    page.route("**/cdn-cgi/rum*", lambda route: route.abort())
     page.on("console", on_console)
     page.on("pageerror", lambda error: problems.append(f"page error: {error}"))
     page.on("response", on_response)
