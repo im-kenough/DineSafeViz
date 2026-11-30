@@ -218,6 +218,15 @@ def test_browser_tests_run_against_stg02(e2e):
     assert "[url=https://dinesafeviz.com]" not in line
 
 
+def test_search_tests_are_skipped_on_stg02_for_now(e2e):
+    """Search times out on stg02's 1 GiB VM right after a deploy. Skipped
+    until the VM memory is tuned; remove this test when they're back on."""
+    repo, env, log, _ = e2e
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (line,) = [c for c in calls(log) if c.startswith("python ")]
+    assert "-k not search and not establishment" in line
+
+
 def test_failed_browser_tests_keep_stg02(e2e):
     repo, env, log, _ = e2e
     env["FAKE_PYTEST_EXIT"] = "1"

@@ -128,8 +128,13 @@ browser_tests() {
   local artifacts=$LOG_DIR/browser
   (
     cd "$INFRA_REPO"
+    # Skipped for now: the tests that search (search, establishment, and the
+    # /search?q=pizza header check). Right after a deploy, search times out on
+    # stg02's 1 GiB VM (memory pressure). They still run locally (make dsv-e2e).
+    # Remove -k once the VM memory is tuned.
     DSV_E2E_URL=$E2E_URL DSV_E2E_ARTIFACTS=$artifacts "$E2E_VENV/bin/python" -m pytest tests/e2e \
-      --browser chromium --output "$artifacts" --screenshot only-on-failure
+      --browser chromium --output "$artifacts" --screenshot only-on-failure \
+      -k "not search and not establishment"
   )
 }
 
