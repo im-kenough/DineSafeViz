@@ -1,20 +1,23 @@
 name: dsv
 
-# Where the database is, shared by every service that connects to it.
-# Postgres's default port. dsv-db publishes no ports, so only containers on
-# the stack's network can reach it, and changing the port would gain nothing.
+# Shared environment variables for all services that connect to the database.
+# Pulls values from the uncommitted .env file.
+# 5432 is Postgres's default port. dsv-db publishes no ports, so only
+# containers on the stack's network can reach it.
 x-db-env: &db-env
   DSV_DB_HOST: dsv-db
   DSV_DB_PORT: "5432"
   DSV_DB_NAME: ${DSV_DB_NAME}
 
-# Read-only app-role DB connection, shared by dsv-app and dsv-analytics.
+# Shared environment variables for services that connect to the database with the app-role user.
 x-db-app-env: &db-app-env
   <<: *db-env
   DSV_DB_USER: ${DSV_DB_APP_USER:-dinesafe_app}
   DSV_DB_PASSWORD: ${DSV_DB_APP_PASSWORD:-dinesafe_app}
 
 services:
+
+  # reverse proxy for the app and analytics. The app is on /, the analytics dashboard is on /analytics/.
   dsv-nginx:
     # Stable branch (1.30.x), not mainline. See docs/ref/20-dependencies.md.
     image: nginx:1.30.8-alpine3.24-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900
@@ -28,10 +31,16 @@ services:
       dsv-analytics:
         condition: service_healthy
 
+  # The DineSafeViz app; a Python Flask app
+  # Served by Gunicorn (one gthread worker), connects to the Postgres database.
   dsv-app:
+    # Built locally from src/dsv-app. On the VMs, docker-compose.vm.yml uses the
+    # published GHCR image instead.
     build: ./src/dsv-app
     environment: *db-app-env
     healthcheck:
+      # /healthz returns 200 OK while the app is running. It doesn't check the
+      # database; /readyz does.
       # busybox wget, not python -c: no interpreter cold start every 5s.
       # 127.0.0.1, not localhost: busybox wget tries only ::1, and gunicorn
       # binds IPv4 only.
@@ -44,6 +53,9 @@ services:
       dsv-db:
         condition: service_healthy
 
+  # The Postgres database for the app and analytics.
+  # On first start, init.sql creates the app and migrator roles and the tables,
+  # then set-passwords.sh sets those roles' passwords.
   dsv-db:
     image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     environment:
@@ -55,12 +67,19 @@ services:
       DSV_DB_APP_PASSWORD: ${DSV_DB_APP_PASSWORD:-dinesafe_app}
       DSV_DB_MIGRATOR_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:-dinesafe_migrator}
     volumes:
+      # Persist the database data in a named volume so it survives container restarts and rebuilds.
       # 18+ images keep PGDATA in a versioned subdirectory
       # (/var/lib/postgresql/18/docker), so mount the parent directory.
       - dsv-db-data:/var/lib/postgresql
-      # Run once, on an empty volume. Migrations aren't mounted: deploy.sh
-      # and pipeline.sh apply src/dsv-db/migrations/ before every load.
+
+      # Mount the init.sql and set-passwords.sh scripts into the container so they run once, on an empty volume.
+      # Migrations aren't mounted: deploy.sh and pipeline.sh apply
+      # src/dsv-db/migrations/ before every load.
+      # init.sql creates the app and migrator roles and the tables.
       - ./src/dsv-db/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+      # set-passwords.sh sets the app-role and migrator-role passwords
+      # from their environment variables.
       - ./src/dsv-db/set-passwords.sh:/docker-entrypoint-initdb.d/set-passwords.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DSV_DB_USER}"]
@@ -84,8 +103,9 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Analytics dashboard for food inspections
+  # Displays data from Postgres in a Grafana dashboard. Bundles the PostgreSQL plugin (13.0.7 in 13.3.2); the -slim variant doesn't.
   dsv-analytics:
-    # Bundles the PostgreSQL plugin (13.0.7 in 13.3.2); the -slim variant doesn't.
     # See docs/archived/docs/ref/app-notes.md.
     image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     ports:

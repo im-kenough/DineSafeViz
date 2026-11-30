@@ -1,0 +1,10 @@
+---
+# Collections for infra/ansible, installed into infra/ansible/collections
+# by make dsv-tools.
+collections:
+  - name: azure.azcollection
+    version: 4.3.0
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.general
+    version: 14.0.1

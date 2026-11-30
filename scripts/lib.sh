@@ -57,3 +57,11 @@ imds_token() {
     | jq -r .access_token \
     || die "can't get a token from IMDS. Run this on the Azure VM, with its managed identity attached."
 }
+
+# Prints the type of environment $1: dev, stg, or prod. Names are dev, stg,
+# prod, or stg or prod plus two digits (stg02, prod01). Returns 1 for anything
+# else.
+env_type_of() {
+  [[ $1 =~ ^(dev|stg|prod)$ || $1 =~ ^(stg|prod)[0-9]{2}$ ]] || return 1
+  printf '%s\n' "${1%%[0-9]*}"
+}
