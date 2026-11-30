@@ -6,6 +6,11 @@ import pytest
 
 from helpers import FAKES, ROOT, SECRETS
 
+# The browser tests need a running stack and Playwright, so only
+# scripts/e2e.sh runs them (it sets DSV_E2E_URL). Plain `pytest tests`,
+# as in CI's Test job, skips the folder.
+collect_ignore = [] if os.environ.get("DSV_E2E_URL") else ["e2e"]
+
 
 @pytest.fixture
 def fake_env(tmp_path):

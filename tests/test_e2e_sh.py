@@ -169,3 +169,10 @@ def test_snapshot_needs_the_dev_database(e2e_repo):
     result = e2e_sh(repo, env, "snapshot")
     assert result.returncode == 1
     assert "scripts/deploy.sh dev" in result.stderr
+
+
+def test_plain_pytest_skips_the_browser_tests():
+    env = {k: v for k, v in os.environ.items() if k != "DSV_E2E_URL"}
+    result = run(["python3", "-m", "pytest", "--collect-only", "-q", "tests"], env, cwd=ROOT)
+    # Match node ids only: test_gitignore.py has a parameter naming tests/e2e/.
+    assert not [line for line in result.stdout.splitlines() if line.startswith("tests/e2e/")]
