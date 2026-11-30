@@ -1,0 +1,198 @@
+"""infra/scripts/iac-e2e.sh with fake make (tests/fakes) and a stand-in
+dsv-env.sh, so nothing reaches Azure."""
+import os
+import shutil
+import signal
+import subprocess
+import time
+
+import pytest
+
+from helpers import ROOT, calls
+
+# Writes nothing to Azure: logs the call, and answers dsv-state-check.sh
+# <check> with exit $FAKE_CHECK_<check> (default 0). For `gone`, a line
+# popped from $FAKE_GONE_RESULTS wins, so a test can script a sequence.
+DSV_ENV_STAND_IN = """#!/usr/bin/env bash
+echo "dsv-env.sh $*" >> "$FAKE_LOG"
+check=${3:-}
+if [[ $check == gone && -s ${FAKE_GONE_RESULTS:-} ]]; then
+  rc=$(head -n1 "$FAKE_GONE_RESULTS")
+  sed -i 1d "$FAKE_GONE_RESULTS"
+  exit "$rc"
+fi
+var=FAKE_CHECK_$check
+exit "${!var:-0}"
+"""
+
+BUILD = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms", "deploy-dsv-app"]
+DESTROY = ["destroy-dsv-vms", "destroy-dsv-infra", "check:gone"]
+
+
+@pytest.fixture
+def e2e(tmp_path, fake_env):
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
+    stand_in = repo / "infra" / "scripts" / "dsv-env.sh"
+    stand_in.write_text(DSV_ENV_STAND_IN)
+    stand_in.chmod(0o755)
+    env, log = fake_env
+    cache = tmp_path / "cache"
+    env.update({"XDG_CACHE_HOME": str(cache), "DSV_IAC_E2E_LOCK_WAIT": "1",
+                "FAKE_GONE_RESULTS": str(tmp_path / "gone")})
+    return repo, env, log, cache
+
+
+def gone_results(env, *codes):
+    with open(env["FAKE_GONE_RESULTS"], "w") as f:
+        f.write("".join(f"{c}\n" for c in codes))
+
+
+def iac_e2e(repo, env, *args):
+    return subprocess.run([str(repo / "infra" / "scripts" / "iac-e2e.sh"), *args],
+                          env=env, capture_output=True, text=True, timeout=60)
+
+
+def events(log):
+    """make targets and state checks, in the order they ran."""
+    out = []
+    for line in calls(log):
+        if line.startswith("make "):
+            out.append(line.split()[1])
+        elif line.startswith("dsv-env.sh "):
+            out.append("check:" + line.split()[-1])
+    return out
+
+
+@pytest.mark.parametrize("args", [(), ("deploy",), ("run", "stg01")])
+def test_rejects_bad_arguments(e2e, args):
+    repo, env, log, _ = e2e
+    result = iac_e2e(repo, env, *args)
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+    assert calls(log) == []
+
+
+def test_run_builds_checks_and_destroys_in_order(e2e):
+    repo, env, log, _ = e2e
+    result = iac_e2e(repo, env, "run")
+    assert result.returncode == 0, result.stderr
+    assert events(log) == ["check:gone", *BUILD, "check:secrets", *DESTROY]
+    assert result.stdout.rstrip().endswith("iac e2e: stg02 built, tested and destroyed")
+
+
+def test_only_ever_stg02(e2e):
+    """Review focus 1."""
+    repo, env, log, _ = e2e
+    env.update({"env": "stg01", "DSV_ENV": "prod01"})
+    assert iac_e2e(repo, env, "run").returncode == 0
+    for line in calls(log):
+        if line.startswith("make "):
+            assert "env=stg02" in line and line.endswith("AUTO_APPROVE=1")
+        else:
+            assert line.startswith("dsv-env.sh stg02 ")
+        assert "stg01" not in line and "prod01" not in line
+
+
+@pytest.mark.parametrize("failing", ["dsv-infra", "dsv-vms", "deploy-dsv-app"])
+def test_a_failed_build_step_keeps_stg02(e2e, failing):
+    """Review focus 2."""
+    repo, env, log, cache = e2e
+    env["FAKE_MAKE_FAIL"] = failing
+    result = iac_e2e(repo, env, "run")
+    assert result.returncode == 1
+    assert not any(e.startswith("destroy-") for e in events(log))
+    assert "make dsv-iac-e2e-clean" in result.stderr
+    (log_dir,) = (cache / "dsv-iac-e2e" / "logs").iterdir()
+    assert str(log_dir) in result.stderr
+    (step_log,) = log_dir.glob(f"*-{failing}.log")
+    assert "Error 1" in step_log.read_text()
+
+
+def test_changes_on_the_second_run_fail(e2e):
+    repo, env, log, _ = e2e
+    env["FAKE_MAKE_CHANGED"] = "1"
+    result = iac_e2e(repo, env, "run")
+    assert result.returncode == 1
+    assert events(log) == ["check:gone", "dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms"]
+    assert "second run" in result.stdout
+
+
+def test_a_secret_in_state_fails_and_keeps_stg02(e2e):
+    repo, env, log, _ = e2e
+    env["FAKE_CHECK_secrets"] = "1"
+    assert iac_e2e(repo, env, "run").returncode == 1
+    assert events(log)[-1] == "check:secrets"
+
+
+def test_leftovers_are_destroyed_before_the_build(e2e):
+    repo, env, log, _ = e2e
+    gone_results(env, 1, 0, 0)
+    assert iac_e2e(repo, env, "run").returncode == 0
+    assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", *DESTROY]
+
+
+def test_clean_on_a_gone_env_does_nothing(e2e):
+    repo, env, log, _ = e2e
+    result = iac_e2e(repo, env, "clean")
+    assert result.returncode == 0
+    assert "stg02 is already gone" in result.stdout
+    assert events(log) == ["check:gone"]
+
+
+def test_clean_destroys_a_kept_env(e2e):
+    repo, env, log, _ = e2e
+    gone_results(env, 1, 0)
+    assert iac_e2e(repo, env, "clean").returncode == 0
+    assert events(log) == ["check:gone", *DESTROY]
+
+
+def test_clean_fails_if_stg02_is_still_there_after(e2e):
+    repo, env, _, _ = e2e
+    gone_results(env, 1, 1)
+    result = iac_e2e(repo, env, "clean")
+    assert result.returncode == 1
+    assert "make dsv-iac-e2e-clean" in result.stderr
+
+
+def test_a_held_lock_runs_nothing(e2e):
+    """Review focus 5."""
+    repo, env, log, cache = e2e
+    lock = cache / "dsv-iac-e2e" / "lock"
+    lock.parent.mkdir(parents=True)
+    holder = subprocess.Popen(["flock", str(lock), "sleep", "30"])
+    try:
+        time.sleep(0.5)
+        result = iac_e2e(repo, env, "run")
+    finally:
+        holder.kill()
+        holder.wait()
+    assert result.returncode == 4
+    assert "another stg02 run" in result.stderr
+    assert calls(log) == []
+
+
+def test_ctrl_c_keeps_stg02(e2e):
+    """Review focus 2: Ctrl-C mid-build exits 130 and destroys nothing."""
+    repo, env, log, _ = e2e
+    env["FAKE_MAKE_HANG"] = "dsv-vms"
+    proc = subprocess.Popen([str(repo / "infra" / "scripts" / "iac-e2e.sh"), "run"],
+                            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    for _ in range(100):
+        if "dsv-vms" in events(log):
+            break
+        time.sleep(0.1)
+    os.killpg(proc.pid, signal.SIGINT)  # what Ctrl-C sends: the whole group
+    _, stderr = proc.communicate(timeout=30)
+    assert proc.returncode == 130
+    assert "make dsv-iac-e2e-clean" in stderr
+    assert not any(e.startswith("destroy-") for e in events(log))
+
+
+def test_logs_are_private_to_the_owner(e2e):
+    repo, env, _, cache = e2e
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (log_dir,) = (cache / "dsv-iac-e2e" / "logs").iterdir()
+    for path in [cache / "dsv-iac-e2e", log_dir, *log_dir.iterdir()]:
+        assert path.stat().st_mode & 0o077 == 0, path
