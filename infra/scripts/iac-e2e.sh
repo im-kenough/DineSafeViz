@@ -6,8 +6,8 @@
 # Usage (make dsv-iac-e2e, make dsv-iac-e2e-clean):
 #   infra/scripts/iac-e2e.sh run|clean
 #
-#   run    Lock, clean start, build, rerun check, secrets check, destroy,
-#          confirm gone. A failed or stopped run keeps stg02 for debugging.
+#   run    Lock, clean start, build, rerun check, secrets check, browser
+#          tests, destroy, confirm gone. A failed or stopped run keeps stg02 for debugging.
 #   clean  Lock, then destroy whatever stg02 has and confirm it's gone.
 #
 # Always stg02: nothing from outside picks the env. One run at a time.
@@ -22,6 +22,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # The only env this script ever touches.
 readonly E2E_ENV=stg02
+# The browser tests (tests/e2e) always target stg02's site, never prod's.
+readonly E2E_URL=https://stg02.dinesafeviz.com
+E2E_VENV=$HOME/.cache/dsv-e2e/venv
 
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv-iac-e2e
 LOCK_FILE=$CACHE_DIR/lock
@@ -110,6 +113,17 @@ rerun_unchanged() {
   fi
 }
 
+# Runs the tests/e2e browser tests against stg02's site. Screenshots of
+# failures land in the run's log dir.
+browser_tests() {
+  make -C "$INFRA_REPO" --no-print-directory "$E2E_VENV/.installed"
+  (
+    cd "$INFRA_REPO"
+    DSV_E2E_URL=$E2E_URL "$E2E_VENV/bin/python" -m pytest tests/e2e \
+      --browser chromium --output "$LOG_DIR/browser" --screenshot only-on-failure
+  )
+}
+
 # Destroys stg02, VMs first, then confirms nothing is left.
 destroy_steps() {
   step destroy-dsv-vms make_stg02 destroy-dsv-vms \
@@ -134,6 +148,7 @@ cmd_run() {
   step rerun-dsv-vms rerun_unchanged dsv-vms || fail
   step rerun-deploy-dsv-app rerun_unchanged deploy-dsv-app || fail
   step secrets state_check secrets || fail
+  step browser-tests browser_tests || fail
   destroy_steps || fail
   info "iac e2e: stg02 built, tested and destroyed"
 }
