@@ -16,6 +16,19 @@ repos:
       - id: detect-private-key
         # These hold REPLACE_WITH_... or dummy placeholder keys, not real ones.
         exclude: '^(infra/((z_)?archived/)?rug/ansible/vault/example-secrets\.yml|docs/(archived/docs/)?rug/.*\.md)$'
+  # Runs CI's lint and test checks (scripts/local-ci.sh) before each push.
+  # Install it with: pre-commit install --hook-type pre-push
+  # It doesn't replace CI: `git push --no-verify` skips it, and CI still runs
+  # every check on the PR.
+  - repo: local
+    hooks:
+      - id: local-ci
+        name: local CI checks
+        language: system
+        entry: scripts/local-ci.sh
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
   # Blocks Terraform state, secret variable, and plan files even if someone
   # force-adds them past .gitignore. The committed envs/<env>/*.tfvars and
   # *.tfvars.example files stay allowed.
