@@ -24,6 +24,10 @@ case "$1 $2" in
     echo "fake logs for ${*: -1}"
     ;;
   "compose exec")
+    # deploy.sh: warm the search cache.
+    if [[ $* == *"pg_prewarm("* ]]; then
+      exit "${FAKE_PREWARM_EXIT:-0}"
+    fi
     # deploy.sh: does inspections have rows?
     if [[ $* == *"FROM inspections"* ]]; then
       echo "${FAKE_DB_HAS_ROWS:-t}"

@@ -10,7 +10,9 @@
 #            or a storage account key. Names a leaked secret, never its value.
 #
 # make dsv-iac-e2e runs these on stg02; they work on any env.
-# Exits 0 pass, 1 fail, 2 bad arguments.
+# Exits 0 pass, 10 the check found something (leftovers, a leak), 2 bad
+# arguments. Any other code means it couldn't check at all (for example a
+# missing settings file or a failed az login).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -55,7 +57,8 @@ resource_count() {
 }
 
 # ---------------------------------------------------------------------------
-# Checks. Each takes the dir pull_states wrote, and returns 0 pass, 1 fail.
+# Checks. Each takes the dir pull_states wrote. Returns on a pass, exits
+# STATE_CHECK_FAILED (lib.sh) on a fail.
 # ---------------------------------------------------------------------------
 
 check_empty() {
@@ -67,31 +70,37 @@ check_empty() {
       failed=1
     fi
   done
-  ((failed == 0)) || return 1
+  ((failed == 0)) || exit "$STATE_CHECK_FAILED"
   info "$DSV_ENV has no resources in any stack's state"
 }
 
 check_gone() {
-  local dir=$1 group=rg-dsv-$DSV_ENV
-  check_empty "$dir" || return 1
+  local dir=$1 group=rg-dsv-$DSV_ENV exists
+  check_empty "$dir"
   az_login
-  if [[ $(az group exists -n "$group") != false ]]; then
+  # On its own line, so a failed az call stops the script as an error.
+  exists=$(az group exists -n "$group")
+  if [[ $exists != false ]]; then
     info "$group still exists"
-    return 1
+    exit "$STATE_CHECK_FAILED"
   fi
   info "$group is gone"
 }
 
 # grep -f reads each secret from a pipe, so no value is on a command line.
 check_secrets() {
-  local dir=$1 name value keys leaks=0
+  local dir=$1 name value keys rc leaks=0
   az_login
   for name in "${SECRET_NAMES[@]}"; do
     value=$(az keyvault secret show --vault-name "kv-dsv-$DSV_ENV" -n "$name" --query value -o tsv)
     # An empty pattern would match every line: a false LEAK.
     # So an empty secret is an error, and blank lines inside one are dropped.
     [[ -n $value ]] || die "$name is empty in kv-dsv-$DSV_ENV"
-    if grep -qFf <(printf '%s\n' "$value" | grep -v '^$') "$dir"/*.json; then
+    # grep exits 0 found, 1 not found, 2 error. An error must not read as clean.
+    rc=0
+    grep -qFf <(printf '%s\n' "$value" | grep -v '^$') "$dir"/*.json || rc=$?
+    ((rc <= 1)) || die "couldn't search the state for $name"
+    if ((rc == 0)); then
       info "LEAK: $name"
       leaks=1
     else
@@ -101,7 +110,7 @@ check_secrets() {
   keys=$(jq -s '[.[] | .. | objects | (.primary_access_key?, .secondary_access_key?)
                  | select(. != null and . != "")] | length' "$dir"/*.json)
   info "storage keys in state: $keys"
-  ((leaks == 0 && keys == 0))
+  ((leaks == 0 && keys == 0)) || exit "$STATE_CHECK_FAILED"
 }
 
 # ---------------------------------------------------------------------------

@@ -122,7 +122,7 @@ Controls that keep running after a release.
 | New CVEs in dependencies   | Dependabot alerts and security updates             |
 | Dependency freshness       | Dependabot version updates, 7-day cooldown         |
 | Recurring SAST, IaC        | `code-scanning.yml`, weekly                        |
-| OS patches                 | unattended-upgrades, Azure Update Manager          |
+| OS patches                 | Azure Update Manager                               |
 
 **Gaps:**
 

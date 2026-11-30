@@ -1,23 +1,18 @@
 """infra/make/dsv.mk, checked with make -n (prints the commands, runs nothing)."""
-import subprocess
+import os
 
 import pytest
 
-from helpers import ROOT
+from helpers import ROOT, at, run
 
 # Targets that take env=; they must run the same steps for every env.
 ENV_TARGETS = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-infra"]
 
 
 def make_n(*args):
-    result = subprocess.run(["make", "-n", "--no-print-directory", "-C", str(ROOT), *args],
-                            capture_output=True, text=True, timeout=60)
+    result = run(["make", "-n", "--no-print-directory", "-C", ROOT, *args], os.environ)
     assert result.returncode == 0, result.stderr
     return result.stdout.splitlines()
-
-
-def at(lines, text):
-    return next(i for i, line in enumerate(lines) if text in line)
 
 
 def test_dsv_infra_applies_the_stacks_then_copies_the_tunnel_token():
@@ -93,6 +88,5 @@ def test_dsv_iac_e2e_clean_runs_clean():
 
 def test_help_lists_the_iac_e2e_targets():
     # make -n would print help's grep, not its output. help only greps, so run it.
-    out = subprocess.run(["make", "-C", str(ROOT), "help"],
-                         capture_output=True, text=True, timeout=60).stdout
+    out = run(["make", "-C", ROOT, "help"], os.environ).stdout
     assert "dsv-iac-e2e\t" in out and "dsv-iac-e2e-clean\t" in out

@@ -29,9 +29,12 @@ into git.
 
    The script gives the service principal `dsv Terraform Contributor`, plus
    Role Based Access Control Administrator limited to the roles that
-   `10-infra` assigns. `dsv Terraform Contributor` is Contributor without
-   storage account listKeys, so the storage keys stay out of Terraform state.
-   The script removes any old Contributor assignment. The
+   `10-infra` assigns, and only to groups and service principals.
+   `dsv Terraform Contributor` is Contributor without storage account
+   listKeys and regeneratekey, so the storage keys stay out of Terraform state.
+   The script removes any old Contributor assignment. It doesn't change the
+   condition on an RBAC Administrator assignment that already exists: delete
+   that assignment first, then rerun the script. The
    service principal also needs Storage Blob Data Contributor on the
    environment's state storage account. For that step, see
    [Create Azure storage for Terraform state](../terraform-state/create-state-storage.md).

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from helpers import MIGRATE, ROOT, calls, first, run
+from helpers import MIGRATE, ROOT, calls, first, run, write_fake_venv_python
 
 
 @pytest.fixture
@@ -22,15 +22,8 @@ def e2e_repo(vm_repo):
     for name in ("compose.e2e.yml", "e2e.env-test"):
         shutil.copy(ROOT / "tests" / "e2e" / name, repo / "tests" / "e2e" / name)
     cache = repo.parent / ".cache" / "dsv-e2e"  # HOME is tmp_path
-    (cache / "venv" / "bin").mkdir(parents=True)
+    write_fake_venv_python(cache / "venv")
     (cache / "dinesafe.dump").write_text("fake dump")
-    python = cache / "venv" / "bin" / "python"
-    python.write_text(
-        '#!/usr/bin/env bash\n'
-        'echo "python $* [url=$DSV_E2E_URL]" >> "$FAKE_LOG"\n'
-        'exit "${FAKE_PYTEST_EXIT:-0}"\n'
-    )
-    python.chmod(0o755)
     return repo, env, log, cache, project_for(repo)
 
 
@@ -75,6 +68,17 @@ def test_run_order_cleanup_start_restore_migrate_test_teardown(e2e_repo):
     assert order == sorted(order)
     assert lines[-1].startswith(down)
     assert "--output tests/e2e/.artifacts" in lines[first(lines, "python")]
+    assert "[artifacts=tests/e2e/.artifacts]" in lines[first(lines, "python")]
+
+
+def test_run_uses_the_venv_make_sets(e2e_repo, tmp_path):
+    repo, env, log, _, _ = e2e_repo
+    other = tmp_path / "other-venv"
+    write_fake_venv_python(other)
+    env["E2E_VENV"] = str(other)
+    (other / "bin" / "python").write_text('#!/usr/bin/env bash\necho "other python" >> "$FAKE_LOG"\n')
+    assert e2e_sh(repo, env, "run").returncode == 0
+    assert "other python" in calls(log)
 
 
 def test_run_tests_the_port_docker_picked(e2e_repo):

@@ -1,7 +1,8 @@
-"""Shared setup for the browser tests, run only by scripts/e2e.sh: the
-site's address, a blank stand-in for map tiles, and a check that fails a
-test on console errors (CSP violations included), page errors or broken
-page assets. On a failure it saves the console log and page HTML."""
+"""Shared setup for the browser tests, run by scripts/e2e.sh and
+infra/scripts/iac-e2e.sh: the site's address, a blank stand-in for map
+tiles and Cloudflare's analytics beacon, and a check that fails a test on console errors (CSP violations
+included), page errors or broken page assets. On a failure it saves the
+console log and page HTML to $DSV_E2E_ARTIFACTS, next to the screenshots."""
 import base64
 import os
 from pathlib import Path
@@ -9,7 +10,8 @@ from pathlib import Path
 import pytest
 
 BASE_URL = os.environ["DSV_E2E_URL"]
-ARTIFACTS = Path(__file__).parent / ".artifacts"
+# Both scripts set this to the dir they pass to pytest's --output.
+ARTIFACTS = Path(os.environ.get("DSV_E2E_ARTIFACTS", Path(__file__).parent / ".artifacts"))
 
 # A 1x1 PNG served instead of OpenStreetMap tiles, so the tests don't load
 # OSM's servers (their usage policy) or need the internet.
@@ -60,6 +62,12 @@ def page_problems(page, request):
 
     page.route("https://tile.openstreetmap.org/**",
                lambda route: route.fulfill(status=200, content_type="image/png", body=BLANK_PNG))
+    # Cloudflare Web Analytics (stg and prod only): an empty beacon script, and
+    # no reports, so test runs don't count as visits. CSP still has to allow
+    # the script, or the browser blocks it before it gets here.
+    page.route("https://static.cloudflareinsights.com/**",
+               lambda route: route.fulfill(status=200, content_type="text/javascript", body=""))
+    page.route("**/cdn-cgi/rum*", lambda route: route.fulfill(status=204))
     page.on("console", on_console)
     page.on("pageerror", lambda error: problems.append(f"page error: {error}"))
     page.on("response", on_response)
