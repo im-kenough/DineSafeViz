@@ -1,0 +1,36 @@
+# Start or deallocate a VM
+
+Workflow: `.github/workflows/vm-power.yml` (manual only, no schedule).
+
+## Run it
+
+- GitHub repo > **Actions** tab > **VM power** > **Run workflow**
+- Pick:
+  - **environment**: `stg01`, `stg02` or `prod01`
+  - **action**: `start` or `deallocate`
+- Click **Run workflow**
+
+## prod01 needs approval
+
+- The job runs in the chosen GitHub environment
+- `prod01` has a required reviewer, so the run waits until they approve it
+  - Approve: open the run > **Review deployments** > tick `prod01` > **Approve and deploy**
+
+## Why deallocate, not stop
+
+- `deallocate` releases the VM's compute, so compute billing ends
+  - Disks and the public IP are still billed
+- `az vm stop` only powers off the OS; Azure keeps billing compute
+  - The workflow never runs it
+
+## Check the result
+
+- Open the run > the job's last step prints the power state
+  - `VM running` after start, `VM deallocated` after deallocate
+- Or from a shell with `az` logged in:
+  - `az vm get-instance-view -n vm01-dsv-<env> -g rg-dsv-<env> --query "instanceView.statuses[1].displayStatus" -o tsv`
+- After start, the site can take a few minutes to answer while containers come up
+
+## Prerequisites
+
+- The environment's vars `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the OIDC identity's role on the VM (set up by the IaC work, not here)
