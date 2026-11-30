@@ -49,12 +49,11 @@ def test_page_has_title_and_sections():
 
 
 def test_what_it_does_lists_the_run_steps_in_order():
-    steps = RUN_STEPS
     script = SCRIPT.read_text()
-    for name in steps:
+    for name in RUN_STEPS:
         assert f"step {name} " in script, name
     text = section("What it does")
-    positions = [text.index(f"`{s}`") for s in steps]
+    positions = [text.index(f"`{s}`") for s in RUN_STEPS]
     assert positions == sorted(positions)
     assert "passed run always destroys stg02" in text
     assert "failed or stopped run never destroys" in text
