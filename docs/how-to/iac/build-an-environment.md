@@ -6,6 +6,7 @@ Cloudflare tunnel. `make dsv-vms` builds the VMs and sets them up with
 Ansible. `make deploy-dsv-app` deploys the app. Every environment runs the
 same steps; only its settings differ. The examples use `stg02`. For another
 environment, change `stg02` in every command.
+stg02 is also the IaC e2e env: to build, test and destroy it in one go, use `make dsv-iac-e2e` ([how](../test/iac-e2e.md)).
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]

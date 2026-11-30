@@ -86,3 +86,4 @@ workstation. Most failures show up here in minutes, not later in a PR.
 ## Not covered
 
 - Cloudflare, Azure (except `make dsv-iac-e2e`), the live site. Tests use `localhost:8080` or throwaway stacks only. Never test against `https://dinesafeviz.com`.
+- `make dsv-iac-e2e` on stg02: see [Run the IaC end-to-end test on stg02](iac-e2e.md).

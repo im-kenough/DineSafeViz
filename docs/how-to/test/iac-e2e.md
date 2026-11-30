@@ -1,0 +1,99 @@
+# Run the IaC end-to-end test on stg02
+
+`make dsv-iac-e2e` builds stg02 from nothing on real Azure, deploys the app,
+checks it, then destroys it. It proves an IaC change works before it reaches
+stg01 or prod.
+
+## What it does
+
+Each step is one log file. In order:
+
+1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first.
+2. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
+3. `dsv-vms`: builds the VMs and sets them up with Ansible.
+4. `deploy-dsv-app`: deploys the app.
+5. `rerun-dsv-vms`: runs `dsv-vms` again. Must report `changed=0`.
+6. `rerun-deploy-dsv-app`: runs `deploy-dsv-app` again. Must report `changed=0`.
+7. `secrets`: checks no Terraform state holds a secret value.
+8. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`.
+9. `destroy-dsv-vms`, then `destroy-dsv-infra`: destroys stg02.
+10. `confirm-gone`: checks nothing is left.
+
+- A passed run always destroys stg02.
+- A failed or stopped run never destroys stg02: the half-built env is the evidence.
+
+## When it runs
+
+- Only when one of these is true:
+  - the issue or PR has the `iac-e2e` label
+  - the user asks for it
+- Every other IaC change gets `make dsv-check` (free, no Azure).
+
+## Cost
+
+- About $0.10–0.25 CAD a run (billed in CAD).
+- A kept env (after a failed or stopped run) costs about $0.30 CAD a day until you clean it.
+
+## Before the first run
+
+Once per workstation, in this order:
+
+1. `~/.config/dsv/stg02.env`: the settings file. See [Build a DineSafeViz environment](../iac/build-an-environment.md).
+2. `infra/terraform/dsv/envs/stg02/backend.hcl`: the backend file, from `infra/terraform/dsv/envs/backend.hcl.example`. Same guide.
+   - Both files are gitignored. Never commit them.
+3. `make dsv-tools`: installs Ansible and its collections.
+4. `make ~/.cache/dsv-e2e/venv/.installed`: installs the browser test tools (not listed by `make help`).
+
+## Run it
+
+```bash
+make dsv-iac-e2e
+```
+
+- One run at a time: a lock file (`~/.cache/dsv-iac-e2e/lock`) makes a second run wait.
+  - It waits up to 90 min, then gives up with exit 4.
+
+| Exit | Means |
+|---|---|
+| `0` | Passed. stg02 built, tested and destroyed |
+| `1` | A step failed. stg02 is kept |
+| `2` | Bad arguments to `infra/scripts/iac-e2e.sh` |
+| `4` | Lock timeout: another run still holds the lock |
+| `130` | Stopped (Ctrl-C). stg02 is kept |
+
+## A failed run
+
+- The run names the failed step and its log folder.
+- Logs: `~/.cache/dsv-iac-e2e/logs/<UTC time>/NN-<step>.log`
+  - `<UTC time>` looks like `20261130T052400Z`. `NN` is the step number.
+  - Browser test screenshots: `<log folder>/browser`
+  - Logs are for your user only (`umask 077`).
+- stg02 is kept, and costs money until it's gone. When you're done debugging:
+
+  ```bash
+  make dsv-iac-e2e-clean
+  ```
+
+  - It destroys whatever stg02 has, then checks it's gone.
+
+## Safety
+
+- stg02 only. Nothing can change the env, not even `env=stg01` in your shell.
+- Don't change stg02 by hand. The next run wipes it.
+- A Claude guard hook for this test is planned in #440.
+- Never test against `https://dinesafeviz.com`.
+- The `secrets` check names a leaked secret, never its value.
+
+## Checks on any env
+
+The read-only checks the test uses work on any env. They change nothing.
+
+```bash
+infra/scripts/dsv-env.sh <env> infra/scripts/dsv-state-check.sh empty|gone|secrets
+```
+
+| Check | Passes when |
+|---|---|
+| `empty` | No stack's state holds a resource |
+| `gone` | `empty` passes and the env's resource group doesn't exist |
+| `secrets` | No stack's state holds a Key Vault secret value or a storage account key |
