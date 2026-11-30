@@ -31,6 +31,12 @@ CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv-iac-e2e
 LOCK_FILE=$CACHE_DIR/lock
 # Seconds to wait for another run to finish. Tests set it lower.
 LOCK_WAIT=${DSV_IAC_E2E_LOCK_WAIT:-5400}
+# Seconds to wait between destroying stg02 and building it again. Azure
+# can still be deleting a resource after Terraform says it's gone, and
+# making one with the same name then fails with 409 Conflict.
+RECREATE_WAIT=${DSV_IAC_E2E_RECREATE_WAIT:-300}
+# Touched after each destroy, so the next run knows when it happened.
+DESTROYED_AT=$CACHE_DIR/last-destroy
 EXIT_LOCK_TIMEOUT=4
 
 # Set by start_logs and step.
@@ -70,8 +76,7 @@ start_logs() {
 }
 
 # Runs step $1: the command in the rest of the arguments. Its output is
-# shown and saved to NN-<step>.log. Returns the command's exit status.
-step() {
+# shown and saved to NN-<step>.log. Returns the command's exit status.step() {
   STEP_NAME=$1
   shift
   STEP_NO=$((STEP_NO + 1))
@@ -129,7 +134,20 @@ browser_tests() {
 destroy_steps() {
   step destroy-dsv-vms make_stg02 destroy-dsv-vms \
     && step destroy-dsv-infra make_stg02 destroy-dsv-infra \
+    && touch "$DESTROYED_AT" \
     && step confirm-gone state_check gone
+}
+
+# Waits until RECREATE_WAIT seconds have passed since the last destroy
+# (by any run or clean). No wait if stg02 was never destroyed here.
+wait_after_destroy() {
+  [[ -f $DESTROYED_AT ]] || return 0
+  local since left
+  since=$(($(date +%s) - $(stat -c %Y "$DESTROYED_AT")))
+  left=$((RECREATE_WAIT - since))
+  ((left > 0)) || return 0
+  info "waiting $left s for Azure to finish deleting stg02's old resources"
+  sleep "$left"
 }
 
 # ---------------------------------------------------------------------------
@@ -150,6 +168,7 @@ cmd_run() {
   elif ((rc != 0)); then
     fail
   fi
+  wait_after_destroy
   step dsv-infra make_stg02 dsv-infra || fail
   step dsv-vms make_stg02 dsv-vms || fail
   step deploy-dsv-app make_stg02 deploy-dsv-app || fail

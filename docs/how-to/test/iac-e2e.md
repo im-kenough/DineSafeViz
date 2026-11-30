@@ -20,6 +20,7 @@ Each step is one log file. In order:
 10. `confirm-gone`: checks nothing is left.
 
 - A passed run always destroys stg02.
+- A build starts at least 5 min after the last destroy (by a run or by clean), so Azure can finish deleting. Set `DSV_IAC_E2E_RECREATE_WAIT` (seconds) to change it.
 - A failed or stopped run never destroys stg02: the half-built env is the evidence.
 
 ## When it runs

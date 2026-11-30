@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from helpers import calls, make_infra_repo, run, write_fake_venv_python
+from helpers import calls, first, make_infra_repo, run, write_fake_venv_python
 
 # Writes nothing to Azure: logs the call, and answers dsv-state-check.sh
 # <check> with exit $FAKE_CHECK_<check> (default 0). For `gone`, a line
@@ -144,6 +144,55 @@ def test_leftovers_are_destroyed_before_the_build(e2e):
     gone_results(env, 10, 0, 0)
     assert iac_e2e(repo, env, "run").returncode == 0
     assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", "browser", *DESTROY]
+
+
+def sleeps(log):
+    """Seconds of each sleep the script asked for."""
+    return [int(line.split()[1]) for line in calls(log) if line.startswith("sleep ")]
+
+
+def test_waits_5_min_after_destroying_leftovers(e2e):
+    """Azure still deletes some resources after Terraform says they're gone."""
+    repo, env, log, _ = e2e
+    gone_results(env, 10, 0, 0)
+    assert iac_e2e(repo, env, "run").returncode == 0
+    lines = calls(log)
+    (wait,) = sleeps(log)
+    assert 295 <= wait <= 300
+    assert first(lines, "sleep ") < first(lines, "make dsv-infra ")
+
+
+def test_the_wait_can_be_changed(e2e):
+    repo, env, log, _ = e2e
+    gone_results(env, 10, 0, 0)
+    env["DSV_IAC_E2E_RECREATE_WAIT"] = "60"
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (wait,) = sleeps(log)
+    assert 55 <= wait <= 60
+
+
+def test_a_run_right_after_a_passed_run_waits(e2e):
+    repo, env, log, _ = e2e
+    assert iac_e2e(repo, env, "run").returncode == 0
+    log.write_text("")
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (wait,) = sleeps(log)
+    assert 295 <= wait <= 300
+
+
+def test_a_run_right_after_clean_waits(e2e):
+    repo, env, log, _ = e2e
+    gone_results(env, 10, 0)
+    assert iac_e2e(repo, env, "clean").returncode == 0
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (wait,) = sleeps(log)
+    assert 295 <= wait <= 300
+
+
+def test_no_wait_on_a_first_run(e2e):
+    repo, env, log, _ = e2e
+    assert iac_e2e(repo, env, "run").returncode == 0
+    assert sleeps(log) == []
 
 
 @pytest.mark.parametrize("command", ["run", "clean"])
