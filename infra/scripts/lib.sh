@@ -1,0 +1,102 @@
+# shellcheck shell=bash
+# Helpers shared by the scripts in infra/scripts. Source it; don't run it.
+#
+#   Messages     info, warn, die
+#   Checks       require_dsv_env
+#   Cleanup      on_exit
+#   Azure        az_login
+
+# ---------------------------------------------------------------------------
+# Globals
+# ---------------------------------------------------------------------------
+
+# Keep set -e on inside $(...), so a function whose output a script captures
+# still stops at its first failed command.
+shopt -s inherit_errexit
+
+# The repo root, however the script was called. Used by the scripts that
+# source this file.
+# shellcheck disable=SC2034
+INFRA_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+# The calling script's name without .sh. Every message starts with it.
+INFRA_SCRIPT=${0##*/}
+INFRA_SCRIPT=${INFRA_SCRIPT%.sh}
+
+# Commands to run when the script exits, in the order they were added.
+INFRA_EXIT_CMDS=()
+
+# ---------------------------------------------------------------------------
+# Messages
+# ---------------------------------------------------------------------------
+
+# Prints "<script name>: $*" to stdout.
+info() {
+  echo "$INFRA_SCRIPT: $*"
+}
+
+# Prints "<script name>: $*" to stderr.
+warn() {
+  echo "$INFRA_SCRIPT: $*" >&2
+}
+
+# Prints "<script name>: $*" to stderr and exits 1.
+die() {
+  warn "$@"
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+
+# Dies unless every variable named in $@ is set. dsv-env.sh sets them, so a
+# missing one means the script wasn't run through it.
+require_dsv_env() {
+  local var
+  for var in "$@"; do
+    [[ -n ${!var:-} ]] || die "run this through infra/scripts/dsv-env.sh"
+  done
+}
+
+# ---------------------------------------------------------------------------
+# Cleanup
+# ---------------------------------------------------------------------------
+
+# Adds command string $1 to run at exit, even when the script fails.
+on_exit() {
+  INFRA_EXIT_CMDS+=("$1")
+  trap infra_run_exit_cmds EXIT
+}
+
+infra_run_exit_cmds() {
+  local cmd
+  for cmd in "${INFRA_EXIT_CMDS[@]}"; do
+    eval "$cmd" || true
+  done
+}
+
+# ---------------------------------------------------------------------------
+# Azure
+# ---------------------------------------------------------------------------
+
+# Signs az in as the Terraform service principal, in AZURE_CONFIG_DIR (set by
+# dsv-env.sh), unless it already is. The secret reaches az through a file
+# descriptor (Azure CLI's @file convention), never the command line. az
+# saves the secret in AZURE_CONFIG_DIR, so the script signs out at exit,
+# which deletes that copy.
+az_login() {
+  require_dsv_env AZURE_CONFIG_DIR
+  mkdir -p "$AZURE_CONFIG_DIR"
+  chmod 700 "$AZURE_CONFIG_DIR"
+
+  if [[ $(az account show --query user.name -o tsv 2>/dev/null) != "$ARM_CLIENT_ID" ]]; then
+    az login --service-principal --username "$ARM_CLIENT_ID" --tenant "$ARM_TENANT_ID" \
+      --password @<(printf '%s' "$ARM_CLIENT_SECRET") -o none \
+      || die "az login as the Terraform service principal failed"
+  fi
+  on_exit 'az logout >/dev/null 2>&1'
+
+  az account set --subscription "$ARM_SUBSCRIPTION_ID" \
+    || die "can't select subscription $ARM_SUBSCRIPTION_ID"
+}

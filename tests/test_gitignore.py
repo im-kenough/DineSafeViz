@@ -13,6 +13,12 @@ from helpers import ignored
     "deploy/dev.env",
     "src/dsv-app/.env",
     "infra/some/dir/prod.env",
+    "deploy/stg02.env",
+    "infra/terraform/dsv/envs/stg02/backend.hcl",
+    "infra/terraform/modules/network/.terraform.lock.hcl",
+    "infra/terraform/dsv/10-infra/.terraform/terraform.tfstate",
+    "infra/ansible/collections/ansible_collections/azure/azcollection/README.md",
+    "infra/.venv/bin/python",
 ])
 def test_real_env_files_are_ignored(path):
     assert ignored(path)
@@ -23,6 +29,10 @@ def test_real_env_files_are_ignored(path):
     "deploy/stg.env-example",
     "deploy/prod.env-example",
     "tests/compose/local.env-test",
+    "infra/terraform/dsv/10-infra/.terraform.lock.hcl",
+    "infra/terraform/dsv/envs/stg02/10-infra.tfvars",
+    "infra/terraform/dsv/envs/backend.hcl.example",
+    "infra/scripts/dsv.env-example",
 ])
 def test_examples_and_fixtures_are_not_ignored(path):
     assert not ignored(path)

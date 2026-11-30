@@ -2,7 +2,9 @@
 import os
 import stat
 
-from helpers import calls, host_env, run
+import pytest
+
+from helpers import calls, host_env, run, write_settings
 
 
 def fetch(repo, env, *args):
@@ -211,3 +213,23 @@ def test_dev_secrets_follow_the_key_vault_rules(vm_repo):
     assert result.returncode == 1
     assert "DSV_ANALYTICS_ADMIN_PASSWORD" in result.stderr
     assert not (repo / ".env").exists()
+
+
+def test_stg02_reads_its_own_vault(vm_repo):
+    repo, env, log = vm_repo
+    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    result = fetch(repo, env, "stg02")
+    assert result.returncode == 0, result.stderr
+    text = env_text(repo)
+    assert "COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml\n" in text
+    assert "DSV_ANALYTICS_ROOT_URL=https://stg02.dinesafeviz.com/analytics/\n" in text
+    assert "https://kv-dsv-stg02.vault.azure.net/secrets/dsv-tunnel-token" in log.read_text()
+
+
+@pytest.mark.parametrize("name", ["stg2", "dev01", "qa01"])
+def test_rejects_names_that_arent_an_env(vm_repo, name):
+    repo, env, log = vm_repo
+    result = fetch(repo, env, name)
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+    assert log.read_text() == ""

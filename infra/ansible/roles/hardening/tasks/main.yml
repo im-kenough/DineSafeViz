@@ -1,0 +1,108 @@
+---
+# sshd -t needs this. 24.04's socket-activated ssh.service only makes it
+# while it runs.
+- name: Create sshd's runtime directory
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Let only the admin user log in, and only with a key
+  ansible.builtin.template:
+    src: 10-dsv-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-dsv-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+- name: Install ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+# The second layer behind the NSG. Docker-published ports bypass ufw, and
+# docker-compose.vm.yml publishes none.
+- name: Allow SSH through the host firewall
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+    comment: SSH (the NSG limits the source to your home IP)
+
+- name: Allow outgoing traffic
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+
+- name: Deny other incoming traffic and turn the firewall on
+  community.general.ufw:
+    state: enabled
+    default: deny
+    direction: incoming
+
+- name: Harden kernel and network settings
+  ansible.builtin.copy:
+    src: 90-dsv-hardening.conf
+    dest: /etc/sysctl.d/90-dsv-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply sysctl settings
+
+- name: Turn off core dumps, which can hold secrets from memory
+  ansible.builtin.copy:
+    src: 90-dsv-nocore.conf
+    dest: /etc/security/limits.d/90-dsv-nocore.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the systemd drop-in directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/coredump.conf.d
+    - /etc/systemd/journald.conf.d
+
+- name: Turn off systemd core dumps
+  ansible.builtin.copy:
+    src: coredump-90-dsv.conf
+    dest: /etc/systemd/coredump.conf.d/90-dsv.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read root's password status
+  ansible.builtin.command: passwd -S root
+  register: hardening_root_status
+  changed_when: false
+
+- name: Lock root's password
+  ansible.builtin.command: passwd -l root
+  when: hardening_root_status.stdout.split()[1] != 'L'
+  changed_when: true
+
+- name: Keep a persistent, size-capped journal
+  ansible.builtin.copy:
+    src: journald-90-dsv.conf
+    dest: /etc/systemd/journald.conf.d/90-dsv.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+- name: Log out idle shells after 30 minutes
+  ansible.builtin.copy:
+    src: 90-dsv-tmout.sh
+    dest: /etc/profile.d/90-dsv-tmout.sh
+    owner: root
+    group: root
+    mode: "0644"

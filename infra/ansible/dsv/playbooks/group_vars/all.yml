@@ -1,0 +1,11 @@
+---
+# Settings that are the same in every env. Each env's own settings are in
+# ../../inventories/<env>/group_vars/all.yml.
+dsv_repo_url: https://github.com/im-kenough/DineSafeViz.git
+dsv_repo_dir: "/home/{{ ansible_user }}/DineSafeViz"
+# This checkout, on the machine running Ansible. dsv_host copies the systemd
+# units from it.
+dsv_repo_root: "{{ playbook_dir | dirname | dirname | dirname | dirname }}"
+dsv_db_name: dinesafe
+dsv_db_user: dsv_admin
+dsv_analytics_admin_user: dsv-analytics-admin

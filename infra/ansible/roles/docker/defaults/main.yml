@@ -1,0 +1,7 @@
+---
+# Caps every container's log, on top of docker-compose.vm.yml's own caps.
+docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"

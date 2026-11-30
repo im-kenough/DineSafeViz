@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes .env from deploy/<env>.env and the environment's secrets.
 #
-# Usage: scripts/fetch-secrets.sh stg|prod   on the Azure VM
+# Usage: scripts/fetch-secrets.sh stg|prod|stgNN|prodNN   on the Azure VM
 #        scripts/fetch-secrets.sh dev        on a workstation
 #
 # Reads settings from deploy/<env>.env (gitignored; copied from
@@ -25,8 +25,8 @@ SECRETS=(
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 env_name=${1:-}
-if [[ $env_name != stg && $env_name != prod && $env_name != dev ]]; then
-  echo "usage: fetch-secrets.sh stg|prod|dev" >&2
+if ! env_type_of "$env_name" >/dev/null; then
+  echo "usage: fetch-secrets.sh stg|prod|stgNN|prodNN|dev" >&2
   exit 2
 fi
 

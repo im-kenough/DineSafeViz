@@ -1,0 +1,19 @@
+# Managed by Ansible (infra/ansible/roles/hardening). Rerun make dsv-vms; don't edit.
+# 10- sorts before cloud-init's 50-, and sshd keeps the first value it reads.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitEmptyPasswords no
+AuthenticationMethods publickey
+AllowUsers {{ ansible_user }}
+MaxAuthTries 3
+LoginGraceTime 30
+MaxStartups 10:30:60
+X11Forwarding no
+AllowAgentForwarding no
+PermitTunnel no
+# Under the public IP's 4 min TCP idle timeout, or Azure drops idle sessions
+# silently and the client hangs. Dead peers are cut after 120s x 3 = 6 min.
+ClientAliveInterval 120
+ClientAliveCountMax 3

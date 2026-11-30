@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys DineSafeViz on its Azure VM, or on your workstation.
 #
-# Usage: scripts/deploy.sh stg main
-#        scripts/deploy.sh prod vX.Y.Z
+# Usage: scripts/deploy.sh stg|stgNN main
+#        scripts/deploy.sh prod|prodNN vX.Y.Z
 #        scripts/deploy.sh dev
 #
 # stg and prod: resolves the ref to a commit, confirms that commit's images
@@ -13,12 +13,13 @@
 # builds and starts the stack on http://localhost:8080, then migrates and
 # loads from stg's raw zone (needs az login).
 # Exits non-zero, with the failing services' logs printed last, if anything
-# goes wrong. Everything runs inside main() so bash reads the whole script
+# goes wrong: 3 if the data load failed on an empty database, else 1 (2 for
+# bad usage). Everything runs inside main() so bash reads the whole script
 # before the checkout can replace this file.
 set -euo pipefail
 
 usage() {
-  echo "usage: deploy.sh stg main | deploy.sh prod vX.Y.Z | deploy.sh dev" >&2
+  echo "usage: deploy.sh stg|stgNN main | deploy.sh prod|prodNN vX.Y.Z | deploy.sh dev" >&2
   exit 2
 }
 
@@ -65,8 +66,11 @@ load_data() {
   has_rows=$(docker compose exec -T dsv-db sh -c \
     'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT EXISTS (SELECT 1 FROM inspections)"') \
     || has_rows=f
-  [[ $has_rows == t ]] \
-    || die "the data load failed and the site has an empty database. Fix the error above, then rerun."
+  # Exit 3 tells the Ansible dsv_app role to seed the raw zone and retry.
+  if [[ $has_rows != t ]]; then
+    echo "deploy: the data load failed and the site has an empty database. Fix the error above, then rerun." >&2
+    exit 3
+  fi
   echo "deploy: warning: the data load failed; serving the data already in the database" >&2
 }
 
@@ -79,8 +83,9 @@ deploy_dev() {
 }
 
 main() {
-  local env_name=${1:-} ref=${2:-}
-  case "$env_name:$ref" in
+  local env_name=${1:-} ref=${2:-} env_type
+  env_type=$(env_type_of "$env_name") || usage
+  case "$env_type:$ref" in
     dev:) ;;
     stg:main) ;;
     prod:v*) [[ $ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage ;;
@@ -103,7 +108,7 @@ main() {
   [[ -z $dirty ]] \
     || die "the checkout has local changes. Commit, stash, or discard them, then rerun:
 $dirty"
-  if [[ $env_name == stg ]]; then
+  if [[ $env_type == stg ]]; then
     commit=$(git rev-parse --verify --quiet "origin/main^{commit}") \
       || die "can't resolve origin/main"
     tag="sha-${commit:0:7}"

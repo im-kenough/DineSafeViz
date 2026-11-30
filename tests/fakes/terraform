@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
-# Test double for terraform, used through PATH by tests/test_bootstrap.py.
-# Logs its arguments to $FAKE_LOG and succeeds.
-echo "terraform $*" >> "${FAKE_LOG:-/dev/null}"
+# Test double for terraform, used through PATH by tests/test_dsv_tf.py.
+# Logs its arguments and TF_DATA_DIR to $FAKE_LOG. `plan` exits with
+# $FAKE_TF_PLAN_EXIT (default 2, which -detailed-exitcode uses for "changes to
+# apply"). Everything else succeeds.
+echo "terraform $* TF_DATA_DIR=${TF_DATA_DIR:-}" >> "${FAKE_LOG:-/dev/null}"
+for arg in "$@"; do
+  [[ $arg == plan ]] && exit "${FAKE_TF_PLAN_EXIT:-2}"
+done
+exit 0

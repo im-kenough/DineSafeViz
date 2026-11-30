@@ -1,6 +1,6 @@
 .vscode/
 .claude/
-**/CLAUDE.MD
+**/CLAUDE.md
 **/GEMINI.md
 
 **/.superpowers/
@@ -276,6 +276,14 @@ src/dsv-pipeline/**/*.zip
 **/*_override.tf.json
 **/.terraformrc
 **/terraform.rc
+**/*.lock.hcl
+# Stack lock files are committed; module test runs make their own, ignored above.
+!infra/terraform/dsv/*/.terraform.lock.hcl
+# Backend settings name the state storage accounts. Each env keeps its own copy.
+infra/terraform/**/backend.hcl
+# Installed by make dsv-tools.
+infra/ansible/collections/
+**/*.backend.hcl
 
 # Packer
 infra/packer/variables.pkrvars.hcl

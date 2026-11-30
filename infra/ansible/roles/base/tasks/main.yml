@@ -1,0 +1,90 @@
+---
+# Upgrade and reboot on first setup only. Later reruns leave patching to
+# unattended-upgrades and Azure Update Manager's window, so they never
+# reboot a running env.
+- name: Check whether first-setup upgrade already ran
+  ansible.builtin.stat:
+    path: /var/lib/dsv/base-upgraded
+  register: base_upgraded
+
+- name: Upgrade every package
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: full
+  when: not base_upgraded.stat.exists
+
+- name: Install the packages the host scripts need
+  ansible.builtin.apt:
+    name:
+      - curl
+      - jq
+      - unattended-upgrades
+    state: present
+
+# Daily security updates keep running next to Azure Update Manager's window.
+- name: Keep daily unattended security upgrades on
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check whether the upgrade needs a reboot
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: base_reboot_required
+
+- name: Reboot to finish the upgrade
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: not base_upgraded.stat.exists and base_reboot_required.stat.exists
+
+- name: Make the DSV state directory
+  ansible.builtin.file:
+    path: /var/lib/dsv
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Record that the first-setup upgrade ran
+  ansible.builtin.copy:
+    dest: /var/lib/dsv/base-upgraded
+    content: ""
+    force: false
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the swap file
+  ansible.builtin.shell:
+    cmd: fallocate -l {{ base_swap_size }} /swapfile && chmod 600 /swapfile && mkswap /swapfile
+    creates: /swapfile
+
+- name: List the active swap
+  ansible.builtin.command: swapon --show=NAME --noheadings
+  register: base_swap_active
+  changed_when: false
+
+- name: Turn the swap file on
+  ansible.builtin.command: swapon /swapfile
+  when: "'/swapfile' not in base_swap_active.stdout_lines"
+  changed_when: true
+
+- name: Turn the swap file on at boot
+  ansible.posix.mount:
+    src: /swapfile
+    path: none
+    fstype: swap
+    opts: sw
+    state: present
+
+- name: Prefer RAM to swap
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "10"
+    sysctl_file: /etc/sysctl.d/99-dsv-swap.conf

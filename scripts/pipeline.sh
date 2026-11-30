@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the data pipeline: Toronto Open Data -> Blob raw zone -> Postgres.
 #
-# Usage: scripts/pipeline.sh stg|prod run|ingest|load [--force] [--historical]
+# Usage: scripts/pipeline.sh stg|prod|stgNN|prodNN run|ingest|load [--force] [--historical]
 #        scripts/pipeline.sh dev load [--force]
 #
 #   ingest  Toronto Open Data -> Blob, only if Toronto has newer data
@@ -24,7 +24,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: pipeline.sh stg|prod run|ingest|load [--force] [--historical] | pipeline.sh dev load [--force]" >&2
+  echo "usage: pipeline.sh stg|prod|stgNN|prodNN run|ingest|load [--force] [--historical] | pipeline.sh dev load [--force]" >&2
   exit 2
 }
 
@@ -32,7 +32,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 env_name=${1:-}
 command=${2:-}
-case "$env_name:$command" in
+env_type=$(env_type_of "$env_name") || usage
+case "$env_type:$command" in
   stg:run | stg:ingest | stg:load | prod:run | prod:ingest | prod:load | dev:load) ;;
   *) usage ;;
 esac

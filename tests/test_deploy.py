@@ -1,7 +1,7 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
 import pytest
 
-from helpers import MIGRATE, calls, first, ran, run
+from helpers import MIGRATE, calls, first, ran, run, write_settings
 
 SHA = "abc1234def5678900000000000000000000000000"
 
@@ -246,7 +246,7 @@ def test_failed_load_with_data_warns_and_keeps_serving(vm_repo):
 def test_failed_load_into_an_empty_database_fails_the_deploy(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {"FAKE_PIPELINE_EXIT": "1", "FAKE_DB_HAS_ROWS": "f"}, "stg", "main")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "empty database" in result.stderr
     assert not ran(calls(log), "docker image prune")
 
@@ -264,7 +264,7 @@ def test_pipeline_image_is_pulled_again_after_prune(vm_repo):
 def test_dev_without_az_login_and_an_empty_database_fails(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {"FAKE_AZ_LOGGED_OUT": "1", "FAKE_DB_HAS_ROWS": "f"}, "dev")
-    assert result.returncode == 1
+    assert result.returncode == 3
     assert "az login" in result.stderr
 
 
@@ -273,3 +273,36 @@ def test_dev_without_az_login_keeps_existing_data(vm_repo):
     result = deploy(repo, env | {"FAKE_AZ_LOGGED_OUT": "1"}, "dev")
     assert result.returncode == 0, result.stderr
     assert "serving the data already in the database" in result.stderr
+
+
+@pytest.mark.parametrize("args", [
+    ("stg02", "v1.2.3"), ("prod01", "main"), ("dev01",), ("stg2", "main"), ("qa01", "main"),
+])
+def test_numbered_envs_follow_their_type_rules(vm_repo, args):
+    repo, env, log = vm_repo
+    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    write_settings(repo, "prod01", "kv-dsv-prod01", "stdsvprod01", "dinesafeviz.com")
+    result = deploy(repo, env, *args)
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+    assert calls(log) == []
+
+
+def test_stg02_deploys_main_from_its_own_settings(vm_repo):
+    repo, env, log = vm_repo
+    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    result = deploy(repo, env, "stg02", "main")
+    assert result.returncode == 0, result.stderr
+    lines = calls(log)
+    assert "git rev-parse --verify --quiet origin/main^{commit}" in lines
+    assert "kv-dsv-stg02" in log.read_text()
+    assert "kv-dsv-stg01" not in log.read_text()
+    assert "stg02 is running sha-abc1234" in result.stdout
+
+
+def test_prod01_deploys_a_release_tag(vm_repo):
+    repo, env, log = vm_repo
+    write_settings(repo, "prod01", "kv-dsv-prod01", "stdsvprod01", "dinesafeviz.com")
+    result = deploy(repo, env, "prod01", "v1.2.3")
+    assert result.returncode == 0, result.stderr
+    assert "git rev-parse --verify --quiet refs/tags/v1.2.3^{commit}" in calls(log)

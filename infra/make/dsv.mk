@@ -1,0 +1,84 @@
+# DineSafeViz infrastructure. Run from the repo root: make <target> env=stg02
+#
+# Every env runs the same steps. Only its settings differ:
+# infra/terraform/dsv/envs/<env>, infra/ansible/dsv/inventories/<env>, and
+# ~/.config/dsv/<env>.env. See docs/how-to/iac/build-an-environment.md.
+
+DSV_RUN := infra/scripts/dsv-env.sh $(env)
+DSV_TF := $(DSV_RUN) infra/scripts/dsv-tf.sh
+INFRA_VENV := infra/.venv
+ANSIBLE_PLAYBOOK := $(INFRA_VENV)/bin/ansible-playbook
+# Touched last, so a failed install reruns instead of leaving a half venv.
+INFRA_TOOLS := $(INFRA_VENV)/.tools-installed
+DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
+DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
+export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
+
+.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra
+
+## Build or update the env's Azure resources and Cloudflare tunnel
+## - Allow my home IP to the env's KV firewall
+## - Build AZ infra + Cloudflare tunnel with terraform
+## - Upload Cloudflare tunnel token to the env's KV
+dsv-infra:
+	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
+	$(DSV_TF) 10-infra apply
+	$(DSV_TF) 15-cloudflare apply
+	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
+
+## Build or update the env's VMs, then set them up with Ansible
+## - Build VMs with terraform
+## - Configure SSH access to the VMs
+## - Run Ansible playbook to set up the VMs
+dsv-vms: $(INFRA_TOOLS)
+	$(DSV_TF) 20-vms apply
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh add
+	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/vm-setup.yml
+
+## Deploy the app to the env's VMs
+deploy-dsv-app: $(INFRA_TOOLS)
+	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/deploy-dsv-app.yml
+
+## Plan one stack: make dsv-plan env=stg02 stack=10-infra
+dsv-plan:
+	$(if $(filter 10-infra,$(stack)),$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh)
+	$(DSV_TF) $(stack) plan
+
+## Destroy the env's VMs and forget their SSH host keys
+destroy-dsv-vms:
+	$(DSV_TF) 20-vms destroy
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh remove
+
+## Destroy the env's tunnel and Azure resources (VMs first)
+destroy-dsv-infra:
+	$(DSV_RUN) infra/scripts/dsv-vm-access.sh none
+	$(DSV_TF) 15-cloudflare destroy
+	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
+	$(DSV_TF) 10-infra destroy
+
+dsv-check: $(INFRA_TOOLS) ## Run every check that needs no Azure
+	terraform fmt -check -recursive infra/terraform
+	set -e; for dir in infra/terraform/modules/* infra/terraform/dsv/*-*; do \
+	  echo "== $$dir"; \
+	  terraform -chdir=$$dir init -backend=false -input=false >/dev/null; \
+	  terraform -chdir=$$dir validate -no-color; \
+	  terraform -chdir=$$dir test -no-color; \
+	done
+	cd infra/terraform && tflint --recursive --config "$$PWD/.tflint.hcl"
+	cd infra/ansible && ../.venv/bin/ansible-lint dsv/playbooks dsv/roles roles
+	git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck # same files as CI's Lint job
+	pytest -q tests
+
+dsv-tools: $(INFRA_TOOLS) ## Install Ansible and its collections in infra/.venv
+
+# The azure collection needs its own Python packages, so everything goes in a
+# venv. The system Python (apt) can't take pip installs.
+$(INFRA_TOOLS): infra/ansible/requirements.txt infra/ansible/requirements.yml
+	python3 -m venv $(INFRA_VENV)
+	$(INFRA_VENV)/bin/pip install --quiet --upgrade pip
+	$(INFRA_VENV)/bin/pip install --quiet -r infra/ansible/requirements.txt
+	$(INFRA_VENV)/bin/ansible-galaxy collection install --force \
+	  -r infra/ansible/requirements.yml -p infra/ansible/collections
+	$(INFRA_VENV)/bin/pip install --quiet \
+	  -r infra/ansible/collections/ansible_collections/azure/azcollection/requirements.txt
+	touch $@

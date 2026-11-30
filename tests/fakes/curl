@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test double for curl, used through PATH by tests/test_fetch_secrets.py,
-# tests/test_deploy.py and tests/test_pipeline_sh.py. Logs its arguments to
+# tests/test_deploy.py, tests/test_pipeline_sh.py, and
+# tests/test_dsv_put_tunnel_token.py. Logs its arguments to
 # $FAKE_LOG.
 #
 # IMDS token requests return a fixed token. Key Vault secret requests return
@@ -30,6 +31,24 @@ case "$url" in
       printf '{"error":{"code":"SecretNotFound","message":"A secret with (name/id) %s was not found in this key vault."}}' "$name"
       exit 22
     fi
+    ;;
+  https://api.cloudflare.com/*)
+    # The API token must arrive in a header file (-H @file), never on the
+    # command line.
+    header="" prev=""
+    for arg in "$@"; do
+      [[ $prev == -H && $arg == @* ]] && header=$(cat "${arg#@}")
+      prev=$arg
+    done
+    if [[ $header != "Authorization: Bearer ${FAKE_CF_API_TOKEN:-}" ]]; then
+      echo '{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}'
+      exit 22
+    fi
+    none='{"success":true,"result":[]}'
+    case "$url" in
+      */token) jq -n --arg t "${FAKE_CF_TUNNEL_TOKEN:-}" '{success: true, result: $t}' ;;
+      *) printf '%s\n' "${FAKE_CF_TUNNELS:-$none}" ;;
+    esac
     ;;
   *)
     echo "fake curl: unexpected URL $url" >&2
