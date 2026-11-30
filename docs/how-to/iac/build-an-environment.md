@@ -26,8 +26,11 @@ into git.
    infra/scripts/bootstrap/dsv-tf-sp-roles.sh <subscription-id> <sp-app-id>
    ```
 
-   The script gives the service principal Contributor, plus Role Based Access
-   Control Administrator limited to the roles that `10-infra` assigns. The
+   The script gives the service principal `dsv Terraform Contributor`, plus
+   Role Based Access Control Administrator limited to the roles that
+   `10-infra` assigns. `dsv Terraform Contributor` is Contributor without
+   storage account listKeys, so the storage keys stay out of Terraform state.
+   The script removes any old Contributor assignment. The
    service principal also needs Storage Blob Data Contributor on the
    environment's state storage account. For that step, see
    [Create Azure storage for Terraform state](../terraform-state/create-state-storage.md).

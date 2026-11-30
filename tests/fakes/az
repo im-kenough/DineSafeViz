@@ -12,8 +12,12 @@
 # $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
 # exists` prints $FAKE_AZ_GROUP_EXISTS (default true). `keyvault list` prints
 # $FAKE_AZ_KV_NAME, and `keyvault show` the vault's IP rules,
-# $FAKE_AZ_KV_IP_RULES. The command whose first two words are $FAKE_AZ_FAIL
-# (like "group exists") fails.
+# $FAKE_AZ_KV_IP_RULES. `role definition list` prints Contributor's
+# NotActions when asked for notActions, nothing for a role named in
+# $FAKE_AZ_MISSING_ROLE_DEF, and a fake ID otherwise. `role definition
+# create` and `update` copy their @file --role-definition into the log as
+# "role-definition: ..." lines. The command whose first two words are
+# $FAKE_AZ_FAIL (like "group exists") fails.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -69,6 +73,24 @@ case "$1 $2" in
     if [[ $role != "${FAKE_AZ_MISSING_ROLE:-}" ]]; then
       echo "$scope/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000001"
     fi
+    ;;
+  "role definition")
+    case $3 in
+      list)
+        name=$(opt --name "$@")
+        if [[ $name == "${FAKE_AZ_MISSING_ROLE_DEF:-}" ]]; then
+          :
+        elif [[ " $* " == *notActions* ]]; then
+          echo '["Microsoft.Authorization/*/Delete", "Microsoft.Authorization/*/Write"]'
+        else
+          echo "fake-user-token"
+        fi
+        ;;
+      create | update)
+        definition=$(opt --role-definition "$@")
+        sed 's/^/role-definition: /' "${definition#@}" >> "${FAKE_LOG:-/dev/null}"
+        ;;
+    esac
     ;;
   "keyvault list")
     [[ -z ${FAKE_AZ_KV_NAME:-} ]] || echo "$FAKE_AZ_KV_NAME"
