@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Read-only checks on one env's Terraform state. Changes nothing.
+#
+# Usage, through dsv-env.sh:
+#   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-state-check.sh empty|gone|secrets
+#
+#   empty    Passes when no stack's state holds a resource.
+#   gone     Passes when empty passes and rg-dsv-<env> doesn't exist.
+#   secrets  Passes when no stack's state holds a Key Vault secret's value
+#            or a storage account key. Names a leaked secret, never its value.
+#
+# make dsv-iac-e2e runs these on stg02; they work on any env.
+# Exits 0 pass, 1 fail, 2 bad arguments.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+STACKS=(10-infra 15-cloudflare 20-vms)
+
+# The env's Key Vault secrets: 10-infra makes the first four,
+# dsv-put-tunnel-token.sh the last.
+SECRET_NAMES=(
+  dsv-db-password dsv-db-migrator-password dsv-db-app-password
+  dsv-analytics-admin-password dsv-tunnel-token
+)
+
+usage() {
+  echo "usage: dsv-state-check.sh empty|gone|secrets" >&2
+  exit 2
+}
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+# Saves each stack's state to $1/<stack>.json. A stack never applied gets an
+# empty file.
+pull_states() {
+  local dir=$1 stack
+  for stack in "${STACKS[@]}"; do
+    "$INFRA_REPO/infra/scripts/dsv-tf.sh" "$stack" pull > "$dir/$stack.json"
+  done
+}
+
+# Prints how many resources state file $1 holds. An empty file holds none.
+resource_count() {
+  if [[ -s $1 ]]; then
+    jq '.resources // [] | length' "$1"
+  else
+    echo 0
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Checks. Each takes the dir pull_states wrote, and returns 0 pass, 1 fail.
+# ---------------------------------------------------------------------------
+
+check_empty() {
+  local dir=$1 stack count failed=0
+  for stack in "${STACKS[@]}"; do
+    count=$(resource_count "$dir/$stack.json")
+    if ((count > 0)); then
+      info "$stack in $DSV_ENV still has $count resources"
+      failed=1
+    fi
+  done
+  ((failed == 0)) || return 1
+  info "$DSV_ENV has no resources in any stack's state"
+}
+
+check_gone() {
+  local dir=$1 group=rg-dsv-$DSV_ENV
+  check_empty "$dir" || return 1
+  az_login
+  if [[ $(az group exists -n "$group") != false ]]; then
+    info "$group still exists"
+    return 1
+  fi
+  info "$group is gone"
+}
+
+# grep -f reads each secret from a pipe, so no value is on a command line.
+check_secrets() {
+  local dir=$1 name value keys leaks=0
+  az_login
+  for name in "${SECRET_NAMES[@]}"; do
+    value=$(az keyvault secret show --vault-name "kv-dsv-$DSV_ENV" -n "$name" --query value -o tsv)
+    # An empty pattern would match every line: a false LEAK.
+    [[ -n $value ]] || die "$name is empty in kv-dsv-$DSV_ENV"
+    if grep -qFf <(printf '%s\n' "$value") "$dir"/*.json; then
+      info "LEAK: $name"
+      leaks=1
+    else
+      info "clean: $name"
+    fi
+  done
+  keys=$(jq -s '[.[] | .. | objects | (.primary_access_key?, .secondary_access_key?)
+                 | select(. != null and . != "")] | length' "$dir"/*.json)
+  info "storage keys in state: $keys"
+  ((leaks == 0 && keys == 0))
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+main() {
+  [[ $# -eq 1 ]] || usage
+  case $1 in empty | gone | secrets) ;; *) usage ;; esac
+  require_dsv_env DSV_ENV
+
+  # mktemp -d makes the dir mode 700. State copies are deleted at exit.
+  local dir
+  dir=$(mktemp -d)
+  on_exit "rm -rf $(printf '%q' "$dir")"
+
+  pull_states "$dir"
+  "check_$1" "$dir"
+}
+
+main "$@"

@@ -2,8 +2,19 @@
 # Test double for terraform, used through PATH by tests/test_dsv_tf.py.
 # Logs its arguments and TF_DATA_DIR to $FAKE_LOG. `plan` exits with
 # $FAKE_TF_PLAN_EXIT (default 2, which -detailed-exitcode uses for "changes to
-# apply"). Everything else succeeds.
+# apply"). `state pull` prints $FAKE_TF_STATE_DIR/<stack>.json. Everything else
+# succeeds.
 echo "terraform $* TF_DATA_DIR=${TF_DATA_DIR:-}" >> "${FAKE_LOG:-/dev/null}"
+# `state pull` prints $FAKE_TF_STATE_DIR/<stack>.json, the stack being the
+# -chdir directory's name, or nothing if that file doesn't exist.
+if [[ " $* " == *" state pull "* ]]; then
+  for arg in "$@"; do
+    [[ $arg == -chdir=* ]] && stack=${arg##*/}
+  done
+  state=${FAKE_TF_STATE_DIR:-/nonexistent}/${stack:-}.json
+  [[ ! -f $state ]] || cat "$state"
+  exit 0
+fi
 for arg in "$@"; do
   [[ $arg == plan ]] && exit "${FAKE_TF_PLAN_EXIT:-2}"
 done
