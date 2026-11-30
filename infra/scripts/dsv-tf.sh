@@ -12,7 +12,8 @@
 # (AUTO_APPROVE=1 skips the question, for CI), then apply exactly that plan.
 # A plan with no changes applies nothing and asks nothing.
 # pull prints the stack's state as JSON and changes nothing
-# (infra/scripts/dsv-state-check.sh uses it).
+# (infra/scripts/dsv-state-check.sh uses it). The state holds secrets, so
+# send pull's output to a file, never to a terminal or a CI log.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
