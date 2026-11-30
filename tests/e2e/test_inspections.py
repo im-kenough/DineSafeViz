@@ -1,32 +1,24 @@
-"""Browser tests for the quarterly inspections timeline: the open month, lazy-loaded months and quarter links."""
-import re
-
+"""UC-USR-01: browse the inspections page: expand every month, then step to
+the previous quarter and back (docs/ref/1-use-cases.md)."""
 from playwright.sync_api import expect
 
 
-def test_inspections_shows_quarter_with_first_month_open(page):
+def test_expand_all_opens_and_loads_every_month(page):
     page.goto("/inspections")
-    expect(page.locator("h2.page-heading")).to_contain_text(re.compile(r"^DineSafe Inspections \| Q"))
-    first_month = page.locator("details.month-box").first
-    expect(first_month).to_have_attribute("open", "")
-    expect(first_month.locator("div.est-card").first).to_be_visible()
+    page.locator("#toggle-all").click()
+    for box in page.locator("details.month-box").all():
+        expect(box).to_have_attribute("open", "")
+    expect(page.locator("#toggle-all")).to_have_attribute("aria-label", "Collapse all")
+    # Closed months load when opened; a "Load ..." or "Could not load" link
+    # left behind means a month's fetch never finished or failed.
+    expect(page.locator(".month-body p.no-data a")).to_have_count(0)
 
 
-def test_opening_a_closed_month_loads_it(page):
+def test_previous_then_next_quarter_comes_back(page):
     page.goto("/inspections")
-    # The second month starts closed. Picked by position, so it stays the same box once open.
-    month = page.locator("details.month-box").nth(1)
-    month.locator("summary").click()
-    # timeline.js swaps the "Load" link for the month's inspections. A full
-    # month is a big page, so allow longer than the 5 s default.
-    loaded = month.locator("div.est-card, p.no-data:not(:has-text('Load'))").first
-    expect(loaded).to_be_visible(timeout=20_000)
-
-
-def test_previous_quarter_link_changes_heading(page):
-    page.goto("/inspections")
-    heading = page.locator("h2.page-heading")
-    before = heading.inner_text()
-    page.click("a.quarter-link[rel=prev]")
-    expect(heading).not_to_have_text(before)
-    expect(heading).to_contain_text("DineSafe Inspections | Q")
+    heading = page.locator(".page-heading")
+    start = heading.text_content()
+    page.locator("a.quarter-link[rel=prev]").click()
+    expect(heading).not_to_have_text(start)
+    page.locator("a.quarter-link[rel=next]").click()
+    expect(heading).to_have_text(start)
