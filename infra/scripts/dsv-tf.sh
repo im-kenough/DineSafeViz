@@ -11,6 +11,8 @@
 # stg02's backend. apply and destroy save a plan, show it, wait for "yes"
 # (AUTO_APPROVE=1 skips the question, for CI), then apply exactly that plan.
 # A plan with no changes applies nothing and asks nothing.
+# pull prints the stack's state as JSON and changes nothing
+# (infra/scripts/dsv-state-check.sh uses it).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -22,14 +24,14 @@ PLAN_NO_CHANGES=0
 PLAN_HAS_CHANGES=2
 
 usage() {
-  echo "usage: dsv-tf.sh 10-infra|15-cloudflare|20-vms plan|apply|destroy" >&2
+  echo "usage: dsv-tf.sh 10-infra|15-cloudflare|20-vms plan|apply|destroy|pull" >&2
   exit 2
 }
 
 # Dies with usage unless $1 is a stack and $2 an action.
 check_args() {
   case ${1:-} in 10-infra | 15-cloudflare | 20-vms) ;; *) usage ;; esac
-  case ${2:-} in plan | apply | destroy) ;; *) usage ;; esac
+  case ${2:-} in plan | apply | destroy | pull) ;; *) usage ;; esac
 }
 
 # Runs terraform in stack $1's directory, with the rest of the arguments.
@@ -91,6 +93,10 @@ main() {
   on_exit "rm -f $(printf '%q' "$plan")"
 
   tf_init "$stack" "$backend"
+  if [[ $action == pull ]]; then
+    tf "$stack" state pull
+    return
+  fi
   local rc=0
   tf_plan "$stack" "$action" "$vars" "$plan" || rc=$?
   if ((rc == PLAN_NO_CHANGES)); then
