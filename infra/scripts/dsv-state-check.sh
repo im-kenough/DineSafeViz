@@ -89,8 +89,9 @@ check_secrets() {
   for name in "${SECRET_NAMES[@]}"; do
     value=$(az keyvault secret show --vault-name "kv-dsv-$DSV_ENV" -n "$name" --query value -o tsv)
     # An empty pattern would match every line: a false LEAK.
+    # So an empty secret is an error, and blank lines inside one are dropped.
     [[ -n $value ]] || die "$name is empty in kv-dsv-$DSV_ENV"
-    if grep -qFf <(printf '%s\n' "$value") "$dir"/*.json; then
+    if grep -qFf <(printf '%s\n' "$value" | grep -v '^$') "$dir"/*.json; then
       info "LEAK: $name"
       leaks=1
     else
