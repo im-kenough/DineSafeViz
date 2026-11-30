@@ -1,8 +1,10 @@
 import datetime
+import http.server
 import io
 import json
 import shutil
 import struct
+import threading
 import zipfile as _zipfile
 from email.message import Message
 from urllib.error import HTTPError, URLError
@@ -34,6 +36,13 @@ def listing(blobs, next_marker=""):
         f'<EnumerationResults ContainerName="dinesafe"><Blobs>{items}</Blobs>'
         f"<NextMarker>{next_marker}</NextMarker></EnumerationResults>"
     ).encode())
+
+
+class StallingResponse(FakeResponse):
+    """A response whose body read times out, like a stalled Blob transfer."""
+
+    def read(self, *args):
+        raise TimeoutError("timed out")
 
 
 class TestMd5:
@@ -89,16 +98,36 @@ class TestHttpDownload:
         with pytest.raises(DataError, match="example.test"):
             http_download("https://example.test/f.csv", str(tmp_path / "f"), opener=opener)
 
+    def test_redirects_are_refused(self, tmp_path):
+        """A redirect could send the download to a host resolve_resources never checked."""
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://169.254.169.254/metadata")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        try:
+            with pytest.raises(DataError, match="302"):
+                http_download(f"http://127.0.0.1:{server.server_port}/f.csv", str(tmp_path / "f"))
+        finally:
+            server.server_close()
+
 
 def package(*resources):
     return FakeResponse(json.dumps({"success": True, "result": {"resources": list(resources)}}).encode())
 
 
-RECENT_RES = {"name": "Dinesafe.csv", "format": "CSV", "url": "https://t.test/recent.csv",
+CKAN = "https://ckan0.cf.opendata.inter.prod-toronto.ca"
+RECENT_RES = {"name": "Dinesafe.csv", "format": "CSV", "url": f"{CKAN}/recent.csv",
               "last_modified": "2026-10-11T08:18:39.697474"}
-HIST_RES = {"name": "Dinesafe Historical Data", "format": "ZIP", "url": "https://t.test/hist.zip",
+HIST_RES = {"name": "Dinesafe Historical Data", "format": "ZIP", "url": f"{CKAN}/hist.zip",
             "last_modified": "2026-07-06T13:07:17.168414"}
-TM_RES = {"name": "Dinesafe™.csv", "format": "CSV", "url": "https://t.test/old.csv",
+TM_RES = {"name": "Dinesafe™.csv", "format": "CSV", "url": f"{CKAN}/old.csv",
           "last_modified": "2026-07-08T21:00:32.773986"}
 
 
@@ -106,14 +135,14 @@ class TestResolveResources:
     def test_picks_recent_and_historical_by_name(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(RECENT_RES, HIST_RES))
         assert found == {
-            "recent": {"url": "https://t.test/recent.csv", "last_modified": "2026-10-11T08:18:39.697474"},
-            "historical": {"url": "https://t.test/hist.zip", "last_modified": "2026-07-06T13:07:17.168414"},
+            "recent": {"url": f"{CKAN}/recent.csv", "last_modified": "2026-10-11T08:18:39.697474"},
+            "historical": {"url": f"{CKAN}/hist.zip", "last_modified": "2026-07-06T13:07:17.168414"},
         }
 
     # Review focus 2: the package still lists the old-schema Dinesafe™.csv.
     def test_ignores_the_trademark_variant(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(TM_RES, RECENT_RES, HIST_RES))
-        assert found["recent"]["url"] == "https://t.test/recent.csv"
+        assert found["recent"]["url"] == f"{CKAN}/recent.csv"
 
     def test_missing_resource_names_it(self):
         with pytest.raises(DataError, match="Dinesafe Historical Data"):
@@ -129,6 +158,19 @@ class TestResolveResources:
     def test_non_json_is_a_data_error(self):
         with pytest.raises(DataError, match="JSON"):
             resolve_resources(opener=lambda url, timeout=None: FakeResponse(b"<html>"))
+
+    # A bad or spoofed CKAN answer must not point the download at local
+    # files or internal hosts, such as the storage token or Azure IMDS.
+    @pytest.mark.parametrize("url", [
+        "file:///run/secrets/storage-token",
+        "http://169.254.169.254/metadata/identity/oauth2/token",
+        f"{CKAN.replace('https', 'http')}/recent.csv",
+        "https://example.test/recent.csv",
+    ])
+    def test_unexpected_download_url_is_a_data_error(self, url):
+        bad = {**RECENT_RES, "url": url}
+        with pytest.raises(DataError, match="unexpected download URL"):
+            resolve_resources(opener=lambda u, timeout=None: package(bad, HIST_RES))
 
 
 class TestBlobStore:
@@ -200,6 +242,24 @@ class TestBlobStore:
         store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): FakeResponse(b"csv")})
         store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
         assert (tmp_path / "out").read_bytes() == b"csv"
+
+    def test_download_that_stalls_mid_body_is_a_data_error(self, tmp_path):
+        store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): StallingResponse()})
+        with pytest.raises(DataError, match="Dinesafe.csv"):
+            store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
+
+    def test_list_that_stalls_mid_body_is_a_data_error(self):
+        store, _ = self.store({("GET", LIST): StallingResponse()})
+        with pytest.raises(DataError, match="timed out"):
+            store.list("recent/")
+
+    def test_upload_that_times_out_is_a_data_error(self):
+        def opener(req, timeout=None):
+            raise TimeoutError("timed out")
+
+        store = BlobStore("a", "dinesafe", "tok", opener=opener)
+        with pytest.raises(DataError, match="PUT"):
+            store.upload("historical/t/2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
 
     def test_download_of_missing_blob_is_an_error(self, tmp_path):
         store, _ = self.store({})
@@ -547,6 +607,10 @@ class TestCheckFresh:
         store.put("recent/20261012T113012Z/Dinesafe.csv", b"x")
         with pytest.raises(DataError, match="source_last_modified"):
             check_fresh(store, now=NOW)
+
+    def test_unparseable_metadata_is_an_error(self):
+        with pytest.raises(DataError, match="not-a-date"):
+            check_fresh(self.store("not-a-date"), now=NOW)
 
     def test_empty_zone_is_an_error(self):
         with pytest.raises(DataError, match="recent/ is empty"):

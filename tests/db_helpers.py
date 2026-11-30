@@ -1,6 +1,5 @@
 """Start the real Postgres image with this repo's init scripts, for tests."""
 import functools
-import re
 import subprocess
 import time
 import uuid
@@ -8,7 +7,7 @@ from contextlib import closing, contextmanager
 
 import psycopg2
 
-from helpers import ROOT, compose_image, docker
+from helpers import DB_PSQL, ROOT, compose_image, docker
 
 IMAGE = compose_image("postgres")
 DB_DIR = ROOT / "src" / "dsv-db"
@@ -18,8 +17,8 @@ INIT_FILES = {
     "set-passwords.sh": DB_DIR / "set-passwords.sh",
 }
 MIGRATIONS = sorted((DB_DIR / "migrations").glob("*.sql"))
-# Read from apply_migrations, so these tests run the real command line.
-MIGRATE_PSQL = re.search(r"'(psql [^']*)'", (ROOT / "scripts" / "lib.sh").read_text())[1]
+# The extra psql options apply_migrations in scripts/lib.sh passes to db_psql.
+MIGRATE_ARGS = ["-1", "-c", "SELECT pg_advisory_xact_lock(293455937613)", "-f", "-"]
 # The role passwords for start_db. The quote and the dollar sign prove the psql
 # quoting in set-passwords.sh.
 APP_PW = "app'pw$x"
@@ -68,7 +67,7 @@ def wait_ready(name, timeout=90):
 def run_migration(name, sql):
     """Run sql through apply_migrations' own psql command line."""
     return subprocess.run(
-        ["docker", "exec", "-i", name, "sh", "-c", MIGRATE_PSQL],
+        ["docker", "exec", "-i", name, "sh", "-c", DB_PSQL, "psql", *MIGRATE_ARGS],
         input=sql, capture_output=True, text=True, timeout=60,
     )
 

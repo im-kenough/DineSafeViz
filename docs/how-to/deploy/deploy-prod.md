@@ -39,7 +39,7 @@ gh run watch                 # wait for ci.yml on v0.5.0
 On your workstation as `dsv-ops01`:
 
 ```bash
-SUB_ID=a3c53ab4-7208-4b24-bddb-2118dd7b2206   # sub-dsv-prod01
+SUB_ID=<prod-subscription-id>   # sub-dsv-prod01; find it with: az account list -o table
 VERSION=v0.5.0
 DISK=$(az vm show -g rg-dsv-prod01 -n vm01-dsv-prod01 --subscription "$SUB_ID" \
   --query storageProfile.osDisk.managedDisk.id -o tsv)

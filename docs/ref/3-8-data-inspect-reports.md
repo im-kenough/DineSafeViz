@@ -57,4 +57,4 @@ inspection dates. Every page reads it.
   falls back to January 1, 2001 → today, and the next request retries.
 
 Because of the cache, the home totals and the quarter picker range can lag a
-refresh by up to 5 days. See [Guarantees](datapipe-refresh.md#guarantees).
+refresh by up to 1 hour. See [Guarantees](datapipe-refresh.md#guarantees).

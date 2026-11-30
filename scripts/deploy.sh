@@ -66,9 +66,10 @@ load_data() {
   if scripts/pipeline.sh "$env_name" load; then
     return
   fi
-  has_rows=$(docker compose exec -T dsv-db sh -c \
-    'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT EXISTS (SELECT 1 FROM inspections)"') \
-    || has_rows=f
+  has_rows=$(db_psql -tA <<'SQL'
+SELECT EXISTS (SELECT 1 FROM inspections)
+SQL
+  ) || fail dsv-db
   # Exit 3 tells the Ansible dsv_app role to seed the raw zone and retry.
   if [[ $has_rows != t ]]; then
     echo "deploy: the data load failed and the site has an empty database. Fix the error above, then rerun." >&2
@@ -82,11 +83,14 @@ load_data() {
 # own cache ('buffer'); the table, bigger than that cache, into the OS's
 # ('read'). A failure only warns: the site works, just slower at first.
 warm_search_cache() {
-  docker compose exec -T dsv-db sh -c 'psql -q -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
-    SELECT pg_prewarm('\''inspections_establishment_name_trgm_idx'\''),
-           pg_prewarm('\''inspections_establishment_address_trgm_idx'\''),
-           pg_prewarm('\''inspections'\'', '\''read'\'')"' >/dev/null \
-    || echo "deploy: warning: couldn't warm the search cache; the first searches may be slow" >&2
+  if ! db_psql -tA >/dev/null <<'SQL'
+SELECT pg_prewarm('inspections_establishment_name_trgm_idx'),
+       pg_prewarm('inspections_establishment_address_trgm_idx'),
+       pg_prewarm('inspections', 'read')
+SQL
+  then
+    echo "deploy: warning: couldn't warm the search cache; the first searches may be slow" >&2
+  fi
 }
 
 # Writes .env, builds and starts the stack, then loads stg's raw zone.

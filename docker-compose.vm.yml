@@ -97,6 +97,9 @@ services:
       GF_SERVER_ROOT_URL: ${DSV_ANALYTICS_ROOT_URL:?}
       GF_SECURITY_ADMIN_PASSWORD: ${DSV_ANALYTICS_ADMIN_PASSWORD:?}
       GF_SECURITY_COOKIE_SECURE: "true"
+      # No HTTP Basic auth on the API, so the admin password can't be guessed
+      # there (nginx also 404s any public request with an Authorization header).
+      GF_AUTH_BASIC_ENABLED: "false"
       GF_USERS_VIEWERS_CAN_EDIT: "false"
       GF_AUTH_ANONYMOUS_HIDE_VERSION: "true"
       GF_ANALYTICS_REPORTING_ENABLED: "false"

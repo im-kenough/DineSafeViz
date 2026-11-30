@@ -45,10 +45,10 @@ def recent_row(est_id, date, **extra):
             "latitude": "43.6", "longitude": "-79.4", **extra}
 
 
-def historical_row(est_id, date):
+def historical_row(est_id, date, **extra):
     return {"Establishment ID": est_id, "Establishment Name": f"Place {est_id}",
             "Establishment Address": "1 Main St", "Inspection Date": date,
-            "Latitude": "43.6", "Longitude": "-79.4"}
+            "Latitude": "43.6", "Longitude": "-79.4", **extra}
 
 
 def recent_csv(path, rows):
