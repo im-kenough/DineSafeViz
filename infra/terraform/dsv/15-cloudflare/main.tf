@@ -4,6 +4,9 @@ data "cloudflare_zone" "this" {
   }
 }
 
+# Creates:
+# - a Cloudflare Tunnel for the DSV environment.
+# - a DNS record for the tunnel in the Cloudflare zone.
 module "tunnel" {
   source     = "../../modules/cf-tunnel"
   account_id = var.cloudflare_account_id
