@@ -25,8 +25,10 @@
       - docker-buildx-plugin
       - docker-compose-plugin
     state: present
+    # Always refresh, with no cache_valid_time. The base role refreshed the
+    # cache minutes ago, before Docker's repository existed, so a "fresh
+    # cache" skip would leave apt without Docker's package list.
     update_cache: true
-    cache_valid_time: 3600
 
 - name: Cap container log size
   ansible.builtin.copy:
