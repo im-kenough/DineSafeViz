@@ -222,6 +222,7 @@ This table lists the problems you're most likely to hit and how to fix them.
 | `VaultAlreadyExists`, or the vault name is in use | A soft-deleted vault holds the name. Run `az keyvault list-deleted`, then `az keyvault purge -n kv-dsv-stg02`. |
 | `StorageAccountAlreadyTaken` | Storage account names are global. Change the name. |
 | SSH or Key Vault times out after your IP address changed | Update `TF_VAR_home_ip` and run `make dsv-infra env=stg02`. |
+| 409 `The maintenance configuration is being deleted` right after `make destroy-dsv-infra` | Azure is still cleaning up the old one, even though the delete said it succeeded. Wait 5 minutes, then run `make dsv-infra env=stg02` again. |
 
 ## Next steps
 
