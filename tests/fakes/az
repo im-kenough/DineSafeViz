@@ -17,7 +17,8 @@
 # $FAKE_AZ_MISSING_ROLE_DEF, and a fake ID otherwise. `role definition
 # create` and `update` copy their @file --role-definition into the log as
 # "role-definition: ..." lines. The command whose first two words are
-# $FAKE_AZ_FAIL (like "group exists") fails.
+# $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
+# set, keyvault secret show prints the file named after -n in that dir.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -103,6 +104,11 @@ case "$1 $2" in
   "keyvault secret")
     case $3 in
       show)
+        if [[ -n ${FAKE_AZ_KV_SECRETS_DIR:-} ]]; then
+          cat "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")"
+          echo
+          exit 0
+        fi
         if [[ ! -s ${FAKE_AZ_KV_SECRET:-} ]]; then
           echo "ERROR: (SecretNotFound) A secret with (name/id) dsv-tunnel-token was not found in this key vault." >&2
           exit 3

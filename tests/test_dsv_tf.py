@@ -37,7 +37,7 @@ def dsv_tf(repo, env, *args, answer=None):
     )
 
 
-@pytest.mark.parametrize("args", [(), ("10-infra",), ("30-db", "apply"), ("10-infra", "import"), ("../x", "plan")])
+@pytest.mark.parametrize("args", [(), ("10-infra",), ("30-db", "apply"), ("10-infra", "import"), ("10-infra", "state"), ("../x", "plan")])
 def test_rejects_bad_arguments(tf_repo, args):
     repo, env, log = tf_repo
     result = dsv_tf(repo, env, *args)
@@ -149,3 +149,17 @@ def test_plan_only_plans(tf_repo):
     assert dsv_tf(repo, env, "10-infra", "plan").returncode == 0
     assert ran(calls(log), "terraform")
     assert not any(" apply " in line for line in calls(log))
+
+
+def test_pull_prints_the_state_and_changes_nothing(tf_repo, tmp_path):
+    repo, env, log = tf_repo
+    states = tmp_path / "states"
+    states.mkdir()
+    (states / "20-vms.json").write_text('{"resources": []}\n')
+    env["FAKE_TF_STATE_DIR"] = str(states)
+    result = dsv_tf(repo, env, "20-vms", "pull")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == '{"resources": []}\n'
+    lines = calls(log)
+    assert " state pull " in lines[-1]
+    assert not any(" plan " in line or " apply " in line for line in lines)
