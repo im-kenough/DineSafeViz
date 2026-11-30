@@ -251,6 +251,22 @@ def test_failed_load_into_an_empty_database_fails_the_deploy(vm_repo):
     assert not ran(calls(log), "docker image prune")
 
 
+def test_search_cache_is_warmed_after_the_load(vm_repo):
+    """A fresh load leaves search cold on a small VM: the first searches
+    timed out with HTTP 500 on stg02."""
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    assert first(lines, LOAD) < next(i for i, line in enumerate(lines) if "pg_prewarm(" in line)
+
+
+def test_failed_warm_up_only_warns(vm_repo):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"FAKE_PREWARM_EXIT": "1"}, "stg", "main")
+    assert result.returncode == 0, result.stderr
+    assert "warm" in result.stderr
+
+
 # Review focus 5: compose run --rm leaves no container using the pipeline
 # image, so prune -a deletes it.
 def test_pipeline_image_is_pulled_again_after_prune(vm_repo):
