@@ -15,7 +15,7 @@ Each step is one log file. In order:
 5. `rerun-dsv-vms`: runs `dsv-vms` again. Must report `changed=0`.
 6. `rerun-deploy-dsv-app`: runs `deploy-dsv-app` again. Must report `changed=0`.
 7. `secrets`: checks no Terraform state holds a secret value.
-8. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`.
+8. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`. The search and establishment tests are skipped for now: search times out on stg02's 1 GiB VM right after a deploy. They still run locally (`make dsv-e2e`).
 9. `destroy-dsv-vms`, then `destroy-dsv-infra`: destroys stg02.
 10. `confirm-gone`: checks nothing is left.
 
