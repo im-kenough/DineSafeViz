@@ -76,12 +76,15 @@ start_logs() {
 }
 
 # Runs step $1: the command in the rest of the arguments. Its output is
-# shown and saved to NN-<step>.log. Returns the command's exit status.step() {
+# shown and saved to NN-<step>.log. Returns the command's exit status.
+# The step doesn't get the lock (fd 9): a process it leaves running, like a
+# stray Terraform provider, would otherwise block every later run.
+step() {
   STEP_NAME=$1
   shift
   STEP_NO=$((STEP_NO + 1))
   info "step $STEP_NO: $STEP_NAME"
-  "$@" 2>&1 | tee "$LOG_DIR/$(printf '%02d' "$STEP_NO")-$STEP_NAME.log"
+  { "$@" 2>&1 | tee "$LOG_DIR/$(printf '%02d' "$STEP_NO")-$STEP_NAME.log"; } 9>&-
 }
 
 # Says which step failed, where its log is, and how to clean up. Exits 1.

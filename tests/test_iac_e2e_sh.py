@@ -263,6 +263,22 @@ def test_a_held_lock_runs_nothing(e2e):
     assert calls(log) == []
 
 
+def test_a_stray_process_does_not_keep_the_lock(e2e, tmp_path):
+    """A process left running by a step (like a stray Terraform provider)
+    must not hold the lock and block the next run."""
+    repo, env, log, _ = e2e
+    pid_file = tmp_path / "orphan.pid"
+    env.update({"FAKE_MAKE_ORPHAN": "dsv-infra", "FAKE_MAKE_FAIL": "dsv-infra",
+                "FAKE_MAKE_ORPHAN_PID": str(pid_file)})
+    try:
+        assert iac_e2e(repo, env, "run").returncode == 1
+        env.pop("FAKE_MAKE_FAIL")
+        result = iac_e2e(repo, env, "clean")
+        assert result.returncode == 0, result.stderr
+    finally:
+        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
 def test_ctrl_c_keeps_stg02(e2e, tmp_path):
     """Review focus 2: Ctrl-C mid-build exits 130 and destroys nothing."""
     repo, env, log, _ = e2e
