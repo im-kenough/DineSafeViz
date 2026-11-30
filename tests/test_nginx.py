@@ -194,7 +194,9 @@ def test_app_pages_get_strict_csp(local_nginx):
     _, url = local_nginx
     _, headers = get(url + "/")
     directives = dict(d.strip().split(" ", 1) for d in headers["Content-Security-Policy"].split(";"))
-    assert directives["script-src"] == "'self'"
+    # Cloudflare Web Analytics injects its beacon script from this host.
+    assert directives["script-src"] == "'self' https://static.cloudflareinsights.com"
+    assert directives["connect-src"] == "'self'"
     assert directives["frame-ancestors"] == "'self'"
     assert directives["object-src"] == "'none'"
 

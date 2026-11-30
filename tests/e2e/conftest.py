@@ -1,6 +1,6 @@
 """Shared setup for the browser tests, run by scripts/e2e.sh and
 infra/scripts/iac-e2e.sh: the site's address, a blank stand-in for map
-tiles, and a check that fails a test on console errors (CSP violations
+tiles and Cloudflare's analytics beacon, and a check that fails a test on console errors (CSP violations
 included), page errors or broken page assets. On a failure it saves the
 console log and page HTML to $DSV_E2E_ARTIFACTS, next to the screenshots."""
 import base64
@@ -62,6 +62,12 @@ def page_problems(page, request):
 
     page.route("https://tile.openstreetmap.org/**",
                lambda route: route.fulfill(status=200, content_type="image/png", body=BLANK_PNG))
+    # Cloudflare Web Analytics (stg and prod only): an empty beacon script, and
+    # no reports, so test runs don't count as visits. CSP still has to allow
+    # the script, or the browser blocks it before it gets here.
+    page.route("https://static.cloudflareinsights.com/**",
+               lambda route: route.fulfill(status=200, content_type="text/javascript", body=""))
+    page.route("**/cdn-cgi/rum*", lambda route: route.fulfill(status=204))
     page.on("console", on_console)
     page.on("pageerror", lambda error: problems.append(f"page error: {error}"))
     page.on("response", on_response)
