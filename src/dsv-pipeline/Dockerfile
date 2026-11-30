@@ -9,13 +9,16 @@ WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-# Security remediation: pip isn't used at runtime, and the packages it
-# vendors (urllib3, msgpack, setuptools) carried HIGH CVEs in image scans.
+
+# Security remediation: Uninstall pip since its bundled packeges had CVEs.
+# Not used during runtime anyways.
 RUN python -m pip uninstall -y pip
 
 COPY --chown=nonroot:nonroot dinesafe_csv.py loader.py data.py pipeline.py ./
 
 USER nonroot:nonroot
+
+# Entrypoint is the script that runs the pipeline, and it takes a subcommand as an argument.
 # scripts/pipeline.sh passes the subcommand: ingest, load, or run.
 ENTRYPOINT ["python3", "pipeline.py"]
 CMD ["--help"]
