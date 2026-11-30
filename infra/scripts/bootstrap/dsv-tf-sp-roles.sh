@@ -4,7 +4,10 @@
 # Usage, signed in as dsv-admin01 (Owner), once per subscription:
 #   infra/scripts/bootstrap/dsv-tf-sp-roles.sh <subscription-id> <sp-app-id>
 #
-# Contributor, plus Role Based Access Control Administrator with a condition:
+# dsv Terraform Contributor, a custom role that is Contributor without
+# storage account listKeys, so the storage keys stay out of Terraform state.
+# It replaces any Contributor assignment the SP had before.
+# Plus Role Based Access Control Administrator with a condition:
 # the SP can add and remove assignments of only the roles in ALLOWED_ROLES,
 # the ones 10-infra assigns. It can't make itself or anyone else Owner.
 # A role the SP already has is skipped without comparing its condition, so
@@ -20,6 +23,10 @@ ALLOWED_ROLES=(
   "Storage Blob Data Reader"
   "Virtual Machine Contributor"
 )
+
+# The custom role that replaces Contributor, and the action it takes away.
+TF_ROLE="dsv Terraform Contributor"
+LIST_KEYS="Microsoft.Storage/storageAccounts/listKeys/action"
 
 GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
 
@@ -55,18 +62,55 @@ rbac_admin_condition() {
   printf '%s\n' "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$list})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$list}))"
 }
 
+# Creates or updates TF_ROLE at scope $1: Contributor's NotActions, read at
+# run time, plus LIST_KEYS. Updating on every run keeps the NotActions in sync.
+ensure_tf_role() {
+  local scope=$1 not_actions
+  not_actions=$(az role definition list --name Contributor --query '[0].permissions[0].notActions' -o json)
+  ROLE_FILE=$(mktemp)
+  trap 'rm -f "$ROLE_FILE"' EXIT
+  jq -n --arg name "$TF_ROLE" --arg scope "$scope" --arg listkeys "$LIST_KEYS" \
+    --argjson not "$not_actions" '{
+      Name: $name,
+      Description: "Contributor without storage account listKeys.",
+      Actions: ["*"],
+      NotActions: ($not + [$listkeys]),
+      AssignableScopes: [$scope]
+    }' > "$ROLE_FILE"
+  if [[ -n $(az role definition list --name "$TF_ROLE" --scope "$scope" --query '[0].name' -o tsv) ]]; then
+    az role definition update --role-definition "@$ROLE_FILE" -o none
+    info "updated $TF_ROLE"
+  else
+    az role definition create --role-definition "@$ROLE_FILE" -o none
+    info "created $TF_ROLE (if the next assign fails, wait a minute and rerun)"
+  fi
+}
+
+# Succeeds if SP object $1 has role $3 at scope $2.
+has_role() {
+  [[ -n $(az role assignment list --assignee "$1" --role "$3" --scope "$2" --query '[0].id' -o tsv) ]]
+}
+
 # Assigns role $3 to SP object $1 at scope $2, with any extra az arguments,
 # unless the SP already has it there.
 assign() {
   local sp=$1 scope=$2 role=$3
   shift 3
-  if [[ -n $(az role assignment list --assignee "$sp" --role "$role" --scope "$scope" --query '[0].id' -o tsv) ]]; then
+  if has_role "$sp" "$scope" "$role"; then
     info "already has $role"
     return
   fi
   az role assignment create --assignee-object-id "$sp" --assignee-principal-type ServicePrincipal \
     --role "$role" --scope "$scope" "$@" -o none
   info "assigned $role"
+}
+
+# Removes Contributor from SP object $1 at scope $2, if it has it.
+remove_contributor() {
+  if has_role "$1" "$2" Contributor; then
+    az role assignment delete --assignee "$1" --role Contributor --scope "$2"
+    info "removed Contributor"
+  fi
 }
 
 # Prints SP object $1's role assignments at scope $2, for you to check.
@@ -85,9 +129,11 @@ main() {
   role_ids=$(allowed_role_ids)
   condition=$(rbac_admin_condition "$role_ids")
 
-  assign "$sp" "$scope" Contributor
+  ensure_tf_role "$scope"
+  assign "$sp" "$scope" "$TF_ROLE"
   assign "$sp" "$scope" "Role Based Access Control Administrator" \
     --condition "$condition" --condition-version 2.0
+  remove_contributor "$sp" "$scope"
   show_assignments "$sp" "$scope"
 }
 
