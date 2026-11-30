@@ -66,3 +66,24 @@ def test_every_env_runs_the_same_steps(target):
     stg = [line.replace("stg02", "ENV") for line in make_n(target, "env=stg02")]
     prod = [line.replace("prod01", "ENV") for line in make_n(target, "env=prod01")]
     assert stg == prod
+
+
+def test_dsv_iac_e2e_runs_the_script_with_no_env():
+    out = make_n("dsv-iac-e2e")
+    assert at(out, "infra/scripts/iac-e2e.sh run") >= 0
+
+
+def test_dsv_iac_e2e_ignores_an_env_argument():
+    out = make_n("dsv-iac-e2e", "env=stg01")
+    assert not any("stg01" in line for line in out)
+
+
+def test_dsv_iac_e2e_clean_runs_clean():
+    assert at(make_n("dsv-iac-e2e-clean"), "infra/scripts/iac-e2e.sh clean") >= 0
+
+
+def test_help_lists_the_iac_e2e_targets():
+    # make -n would print help's grep, not its output. help only greps, so run it.
+    out = subprocess.run(["make", "-C", str(ROOT), "help"],
+                         capture_output=True, text=True, timeout=60).stdout
+    assert "dsv-iac-e2e\t" in out and "dsv-iac-e2e-clean\t" in out

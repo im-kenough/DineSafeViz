@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Test double for make, used through PATH by tests/test_iac_e2e_sh.py.
+# Logs "make <target> [<args>] AUTO_APPROVE=<value>" to $FAKE_LOG. The
+# playbook targets (dsv-vms, deploy-dsv-app) print an Ansible PLAY RECAP
+# with changed=$FAKE_MAKE_CHANGED (default 0). Target $FAKE_MAKE_FAIL fails;
+# target $FAKE_MAKE_HANG sleeps 30 s, so a test can interrupt it.
+target="" skip=0
+for arg in "$@"; do
+  if ((skip)); then
+    skip=0
+    continue
+  fi
+  case $arg in
+    -C) skip=1 ;;
+    -* | *=*) ;;
+    *) target=$arg ;;
+  esac
+done
+echo "make $target [$*] AUTO_APPROVE=${AUTO_APPROVE:-}" >> "${FAKE_LOG:-/dev/null}"
+
+if [[ $target == "${FAKE_MAKE_HANG:-}" ]]; then
+  command -p sleep 30 # the real sleep: tests/fakes/sleep returns at once
+fi
+if [[ $target == "${FAKE_MAKE_FAIL:-}" ]]; then
+  echo "make: *** [$target] Error 1" >&2
+  exit 2
+fi
+case $target in
+  dsv-vms | deploy-dsv-app)
+    echo "PLAY RECAP *********************************************************"
+    echo "vm01-dsv-stg02 : ok=12 changed=${FAKE_MAKE_CHANGED:-0} unreachable=0 failed=0"
+    ;;
+esac
+exit 0

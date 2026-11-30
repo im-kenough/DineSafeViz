@@ -14,7 +14,7 @@ DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
 DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 
-.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra
+.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra dsv-iac-e2e dsv-iac-e2e-clean
 
 ## Build or update the env's Azure resources and Cloudflare tunnel
 ## - Allow my home IP to the env's KV firewall
@@ -55,6 +55,13 @@ destroy-dsv-infra:
 	$(DSV_TF) 15-cloudflare destroy
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra destroy
+
+# Opt-in: issues labelled iac-e2e, or when asked.
+dsv-iac-e2e: $(INFRA_TOOLS) ## Build stg02 on Azure, deploy, test, destroy (about $0.25 CAD)
+	infra/scripts/iac-e2e.sh run
+
+dsv-iac-e2e-clean: $(INFRA_TOOLS) ## Destroy what a failed dsv-iac-e2e kept in stg02
+	infra/scripts/iac-e2e.sh clean
 
 dsv-check: $(INFRA_TOOLS) ## Run every check that needs no Azure
 	terraform fmt -check -recursive infra/terraform
