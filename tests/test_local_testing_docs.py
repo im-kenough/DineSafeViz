@@ -33,8 +33,7 @@ def test_page_compares_local_and_github_checks():
     for check in ("Lint", "Test", "Dependency review", "Build and scan", "CodeQL"):
         assert any(f"`{check}" in row for row in rows), check
     for local_only in ("Browser tests", "dsv-iac-e2e"):
-        row = next(r for r in rows if local_only in r and "Local only" in r)
-        assert row
+        assert any(local_only in r and "Local only" in r for r in rows), local_only
 
 
 def test_page_states_cost_and_targets():
