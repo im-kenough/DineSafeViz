@@ -100,6 +100,17 @@ done
 pytest tests && pytest src/dsv-app/tests && pytest src/dsv-pipeline/tests
 ```
 
+## Local checks before a push
+
+- `scripts/local-ci.sh` runs the Lint and Test jobs' main commands on the workstation (`make dsv-local-ci`, or the pre-push hook).
+  - Lint: Ruff, shellcheck, yamllint, actionlint, zizmor. gitleaks, Trivy config and hadolint aren't in it; run them by hand with the commands above.
+  - Test: the three pytest suites.
+  - `--no-e2e` skips the browser tests.
+- Adds browser tests on real data (`scripts/e2e.sh run`) when a change touches `src/dsv-app/`.
+  - Local only: they need the dev DB snapshot, which never leaves the workstation.
+- Why: faster feedback. The repo is public, so its Actions minutes are free; the gain is minutes, not money.
+- How to use it: [Test locally before you push](../how-to/test/local-testing.md).
+
 ## Images
 
 `ci.yml` builds two images. Upstream images (nginx, Postgres, Grafana, and
