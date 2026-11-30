@@ -4,6 +4,9 @@ from datetime import date, datetime
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+# app.py reads it when a page builds the DB pool; the DB host isn't reachable
+# in tests, so the pages fall back to their no-data views.
+os.environ.setdefault("DSV_DB_PASSWORD", "test-password")
 import app as app_module
 
 

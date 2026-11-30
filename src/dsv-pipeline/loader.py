@@ -16,19 +16,29 @@ from typing import NamedTuple
 
 import psycopg2
 
+from data import DataError
 from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, csv_encoding, open_csv
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
-DB_CONFIG = {
-    "host": os.environ.get("DSV_DB_HOST", "dsv-db"),
-    "port": os.environ.get("DSV_DB_PORT", "5432"),
-    "dbname": os.environ.get("DSV_DB_NAME", "dinesafe"),
-    "user": os.environ.get("DSV_DB_USER", "dinesafe"),
-    "password": os.environ.get("DSV_DB_PASSWORD", "dinesafe"),
-}
+def db_config() -> dict:
+    """Return the Postgres connection settings from the environment.
+
+    Keep in sync with db_config() in src/dsv-app/app.py.
+
+    Read when the pipeline connects, not at import, so tests that never connect
+    need no DB settings. DSV_DB_PASSWORD has no default: if it is missing, the
+    first connection fails with KeyError instead of using a known password.
+    """
+    return {
+        "host": os.environ.get("DSV_DB_HOST", "dsv-db"),
+        "port": os.environ.get("DSV_DB_PORT", "5432"),
+        "dbname": os.environ.get("DSV_DB_NAME", "dinesafe"),
+        "user": os.environ.get("DSV_DB_USER", "dinesafe"),
+        "password": os.environ["DSV_DB_PASSWORD"],
+    }
 
 # Rows per COPY. Bounds memory; the whole load is still one transaction.
 COPY_BATCH = 10000
@@ -143,8 +153,12 @@ def map_row(row, column_map):
 
 
 def get_connection():
-    """Return a psycopg2 connection using DB_CONFIG."""
-    return psycopg2.connect(**DB_CONFIG)
+    """Return a psycopg2 connection using db_config()."""
+    try:
+        config = db_config()
+    except KeyError as e:
+        raise DataError(f"{e.args[0]} isn't set") from e
+    return psycopg2.connect(**config)
 
 
 def is_empty(conn):
@@ -244,7 +258,7 @@ def scan_recent(csv_path):
             address = normalize(r.get(address_col))
             unparsed += bool(address) and not _POSTAL_RE.match(address)
     if cutoff is None:
-        raise ValueError(f"{csv_path} has no inspection dates")
+        raise DataError(f"{csv_path} has no inspection dates")
     # Non-zero means the upstream address format changed; the raw address is kept in street.
     print(f"  Unparsed recent addresses: {unparsed}")
     return RecentScan(encoding, cutoff, keys, total)
@@ -278,13 +292,20 @@ def seed(conn, recent_csv, historical_csvs):
 def refresh(conn, recent_csv):
     """Replace all recent data: delete every row on or after the earliest
     date in the fresh CSV, then insert the CSV. The cutoff tracks the
-    upstream data window automatically. Doesn't commit, so the caller's
+    upstream data window automatically. Recent rows with no date are deleted
+    too, since the insert adds them again. Recent rows never have an
+    inspection_id (the recent feed has no such column), and historical rows
+    always do, so that tells them apart. Doesn't commit, so the caller's
     single transaction covers the delete, the insert, and the log row.
     Returns (rows deleted, rows inserted).
     """
     scan = scan_recent(recent_csv)
     with conn.cursor() as cur:
-        cur.execute("DELETE FROM inspections WHERE inspection_date >= %s", (scan.cutoff,))
+        cur.execute(
+            "DELETE FROM inspections WHERE inspection_date >= %s "
+            "OR (inspection_date IS NULL AND inspection_id IS NULL)",
+            (scan.cutoff,),
+        )
         deleted = cur.rowcount
     return deleted, _insert_recent(conn, recent_csv, scan)
 

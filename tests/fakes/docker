@@ -24,19 +24,25 @@ case "$1 $2" in
     echo "fake logs for ${*: -1}"
     ;;
   "compose exec")
-    # deploy.sh: warm the search cache.
-    if [[ $* == *"pg_prewarm("* ]]; then
-      exit "${FAKE_PREWARM_EXIT:-0}"
-    fi
-    # deploy.sh: does inspections have rows?
-    if [[ $* == *"FROM inspections"* ]]; then
-      echo "${FAKE_DB_HAS_ROWS:-t}"
-      exit 0
-    fi
-    # lib.sh's apply_migrations (deploy.sh, pipeline.sh): a migration piped into psql
+    # lib.sh's db_psql: the SQL comes on stdin, read here as one line.
     if [[ $* == *"ON_ERROR_STOP"* ]]; then
-      cat >/dev/null
-      exit "${FAKE_MIGRATE_EXIT:-0}"
+      sql=$(tr '\n' ' ')
+      # lib.sh's apply_migrations (deploy.sh, pipeline.sh): a migration piped into psql
+      if [[ $* == *"pg_advisory_xact_lock"* ]]; then
+        exit "${FAKE_MIGRATE_EXIT:-0}"
+      fi
+      # Log the SQL so tests can check it ran (test_deploy looks for pg_prewarm).
+      echo "psql stdin: $sql" >> "${FAKE_LOG:-/dev/null}"
+      # deploy.sh: warm the search cache.
+      if [[ $sql == *"pg_prewarm("* ]]; then
+        exit "${FAKE_PREWARM_EXIT:-0}"
+      fi
+      # deploy.sh: does inspections have rows?
+      if [[ $sql == *"FROM inspections"* ]]; then
+        [[ -n ${FAKE_DB_DOWN:-} ]] && exit 2
+        echo "${FAKE_DB_HAS_ROWS:-t}"
+        exit 0
+      fi
     fi
     if [[ $* == *"dsv-tunnel:2000/ready"* && -n ${FAKE_TUNNEL_NOT_READY:-} ]]; then
       echo "wget: server returned error: HTTP/1.1 503 Service Unavailable" >&2

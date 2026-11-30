@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs CI's lint and test checks on this machine before a push, so breakage
-# shows up here instead of in the PR. Runs the browser tests too when the app
-# (src/dsv-app/) changed since origin/main.
+# shows up here instead of in the PR. Runs the browser tests too when anything
+# they build from (src/, docker-compose*.yml, tests/e2e/) changed since
+# origin/main, committed or not.
 #
-# Usage: scripts/local-ci.sh            every check, browser tests if the app changed
+# Usage: scripts/local-ci.sh            every check, browser tests if their stack changed
 #        scripts/local-ci.sh --no-e2e   every check, never the browser tests
 #
 # Called by `make dsv-local-ci` and the pre-commit pre-push hook. The lint
@@ -42,15 +43,18 @@ unit_tests() {
   check pytest src/dsv-pipeline/tests
 }
 
-# True when the app changed since origin/main, or when we can't tell
-# (no origin/main), so the browser tests run rather than skip silently.
+# True when the browser tests' stack changed since origin/main, or when we
+# can't tell (no origin/main), so they run rather than skip silently.
+# --merge-base diffs the working tree, so uncommitted changes count too;
+# ls-files adds new files that haven't been git added yet.
 app_changed() {
   local changed
-  if ! changed=$(git diff --name-only origin/main...HEAD 2>/dev/null); then
+  if ! changed=$(git diff --name-only --merge-base origin/main 2>/dev/null); then
     echo "local-ci: can't diff against origin/main, running the browser tests anyway"
     return 0
   fi
-  grep -q '^src/dsv-app/' <<<"$changed"
+  changed+=$'\n'$(git ls-files --others --exclude-standard)
+  grep -qE '^(src/|scripts/|deploy/|docker-compose|tests/e2e/)' <<<"$changed"
 }
 
 # ---- Main ---------------------------------------------------------------------

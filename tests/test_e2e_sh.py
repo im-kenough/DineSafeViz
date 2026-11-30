@@ -4,6 +4,7 @@ always removes it."""
 import hashlib
 import os
 import shutil
+import sys
 import time
 
 import pytest
@@ -177,6 +178,9 @@ def test_snapshot_needs_the_dev_database(e2e_repo):
 
 def test_plain_pytest_skips_the_browser_tests():
     env = {k: v for k, v in os.environ.items() if k != "DSV_E2E_URL"}
-    result = run(["python3", "-m", "pytest", "--collect-only", "-q", "tests"], env, cwd=ROOT)
+    result = run([sys.executable, "-m", "pytest", "--collect-only", "-q", "tests"], env, cwd=ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    node_ids = [line for line in result.stdout.splitlines() if line.startswith("tests/")]
+    assert node_ids, "collected no tests"
     # Match node ids only: test_gitignore.py has a parameter naming tests/e2e/.
-    assert not [line for line in result.stdout.splitlines() if line.startswith("tests/e2e/")]
+    assert not [line for line in node_ids if line.startswith("tests/e2e/")]

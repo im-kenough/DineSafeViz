@@ -98,6 +98,23 @@ def test_new_historical_folder_reseeds(conn, store, tmp_path):
     assert pipeline.load(store, conn) == "skip"
 
 
+# A refresh inserts the recent CSV's undated rows again, so it must delete the
+# previous copies, even with a blank unique_id, and keep undated historical rows.
+def test_refresh_twice_keeps_one_copy_of_undated_rows(conn, store, tmp_path):
+    store.put(HIST + "dinesafe_hist_2021.csv",
+              csv_bytes(historical_csv, [historical_row("5", "", **{"Inspection ID": "i5"})],
+                        tmp_path, "h21.csv"))
+    store.put(OLD, csv_bytes(recent_csv, [recent_row("1", "2023-05-01"), recent_row("2", "")],
+                             tmp_path, "old.csv"),
+              source_last_modified="2026-10-09T08:00:00")
+    pipeline.load(store, conn)
+    assert count(conn, "SELECT count(*) FROM inspections") == 5  # 3 historical + 2 recent
+    pipeline.load(store, conn, force=True)
+    pipeline.load(store, conn, force=True)
+    assert count(conn, "SELECT count(*) FROM inspections") == 5
+    assert count(conn, "SELECT count(*) FROM inspections WHERE inspection_date IS NULL") == 2
+
+
 def test_force_reloads_the_current_file(conn, store):
     pipeline.load(store, conn)
     assert pipeline.load(store, conn, force=True) == "refresh"

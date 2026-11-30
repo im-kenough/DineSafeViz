@@ -31,6 +31,15 @@ require_settings() {
     || die "$1 is missing. Copy deploy/$2.env-example to deploy/$2.env first."
 }
 
+# Runs psql as the database superuser inside the running dsv-db, reading the
+# SQL from stdin. Any arguments are extra psql options. ON_ERROR_STOP makes a
+# failed statement fail the call.
+db_psql() {
+  # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
+  docker compose exec -T dsv-db sh -c \
+    'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
+}
+
 # Applies every migration in src/dsv-db/migrations/, in name order, as the
 # database superuser inside the running dsv-db. Each one is idempotent, so
 # rerunning them is a no-op. Returns 1 on the first failure.
@@ -43,8 +52,7 @@ require_settings() {
 apply_migrations() {
   local migration
   for migration in "$REPO_DIR"/src/dsv-db/migrations/*.sql; do
-    docker compose exec -T dsv-db sh -c \
-      'psql -q -v ON_ERROR_STOP=1 -1 -c "SELECT pg_advisory_xact_lock(293455937613)" -f - -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <"$migration" \
+    db_psql -1 -c "SELECT pg_advisory_xact_lock(293455937613)" -f - <"$migration" \
       || return 1
   done
 }
