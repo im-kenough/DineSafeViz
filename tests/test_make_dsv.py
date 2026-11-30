@@ -5,6 +5,9 @@ import pytest
 
 from helpers import ROOT
 
+# Targets that take env=; they must run the same steps for every env.
+ENV_TARGETS = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-infra"]
+
 
 def make_n(*args):
     result = subprocess.run(["make", "-n", "--no-print-directory", "-C", str(ROOT), *args],
@@ -61,14 +64,14 @@ def test_destroy_dsv_infra_checks_for_vms_first():
             < at(out, "dsv-tf.sh 10-infra destroy"))
 
 
-@pytest.mark.parametrize("target", ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-infra"])
+@pytest.mark.parametrize("target", ENV_TARGETS)
 def test_every_env_runs_the_same_steps(target):
     stg = [line.replace("stg02", "ENV") for line in make_n(target, "env=stg02")]
     prod = [line.replace("prod01", "ENV") for line in make_n(target, "env=prod01")]
     assert stg == prod
 
 
-@pytest.mark.parametrize("target", ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-infra"])
+@pytest.mark.parametrize("target", ENV_TARGETS)
 def test_make_output_does_not_include_the_checkout_path(target):
     """A checkout path with an env name in it must not change the env comparison above."""
     assert not any(str(ROOT) in line for line in make_n(target, "env=stg02"))
