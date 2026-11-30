@@ -1,0 +1,11 @@
+# Compose override for the throwaway browser-test stacks (scripts/e2e.sh,
+# projects dsv-e2e-<id>). No fixed host ports, so many can run side by side
+# and beside the dev stack.
+services:
+  dsv-nginx:
+    # Any free port, on this machine only. e2e.sh asks Docker which one.
+    ports: !override
+      - "127.0.0.1::80"
+  # Grafana is reached through nginx (/analytics/); dev already holds 3000.
+  dsv-analytics:
+    ports: !reset []

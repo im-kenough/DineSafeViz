@@ -19,6 +19,7 @@ from helpers import ignored
     "infra/terraform/dsv/10-infra/.terraform/terraform.tfstate",
     "infra/ansible/collections/ansible_collections/azure/azcollection/README.md",
     "infra/.venv/bin/python",
+    "tests/e2e/.artifacts/x.png",
 ])
 def test_real_env_files_are_ignored(path):
     assert ignored(path)
@@ -33,6 +34,7 @@ def test_real_env_files_are_ignored(path):
     "infra/terraform/dsv/envs/stg02/10-infra.tfvars",
     "infra/terraform/dsv/envs/backend.hcl.example",
     "infra/scripts/dsv.env-example",
+    "tests/e2e/e2e.env-test",
 ])
 def test_examples_and_fixtures_are_not_ignored(path):
     assert not ignored(path)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test double for docker, used through PATH by tests/test_deploy.py and
-# tests/test_pipeline_sh.py.
-echo "docker $*" >> "${FAKE_LOG:-/dev/null}"
+# tests/test_pipeline_sh.py and tests/test_e2e_sh.py.
+echo "docker $*${COMPOSE_PROJECT_NAME:+ [project=$COMPOSE_PROJECT_NAME]}" >> "${FAKE_LOG:-/dev/null}"
 case "$1 $2" in
   "manifest inspect")
     if [[ " ${FAKE_MISSING_IMAGES:-} " == *" ${3##*/} "* ]]; then
@@ -52,6 +52,30 @@ case "$1 $2" in
     fi
     ;;
   "compose pull" | "image prune")
+    ;;
+  "compose -p")
+    # e2e.sh: docker compose -p dsv-e2e-<id> <command> ...
+    case $4 in
+      up) exit "${FAKE_UP_EXIT:-0}" ;;
+      port) echo "127.0.0.1:${FAKE_PORT:-49153}" ;;
+      exec) cat >/dev/null; exit "${FAKE_RESTORE_EXIT:-0}" ;;
+      down | logs) ;;
+      *) echo "fake docker: unexpected: $*" >&2; exit 99 ;;
+    esac
+    ;;
+  "compose ls")
+    # e2e.sh clean: the Compose projects that exist
+    # shellcheck disable=SC2086
+    printf '%s\n' ${FAKE_PROJECTS:-}
+    ;;
+  "inspect -f")
+    # e2e.sh snapshot: is the dev database container running?
+    echo "${FAKE_DEV_DB_RUNNING:-true}"
+    ;;
+  "exec dsv-dsv-db-1")
+    # e2e.sh snapshot: pg_dump inside the dev database
+    echo "fake dump"
+    exit "${FAKE_DUMP_EXIT:-0}"
     ;;
   *)
     echo "fake docker: unexpected: $*" >&2
