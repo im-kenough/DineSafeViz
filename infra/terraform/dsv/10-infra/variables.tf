@@ -61,3 +61,13 @@ variable "maintenance_recur" {
   type        = string
   default     = "1Week Saturday"
 }
+
+variable "github_repository" {
+  description = "The GitHub repo whose Actions may power the VMs, like <owner>/DineSafeViz."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^/]+/[^/]+$", var.github_repository))
+    error_message = "github_repository must be <owner>/<repo>."
+  }
+}

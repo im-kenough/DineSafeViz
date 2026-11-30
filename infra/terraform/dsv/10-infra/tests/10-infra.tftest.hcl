@@ -44,6 +44,19 @@ mock_provider "azurerm" {
   }
 }
 mock_provider "random" {}
+mock_provider "azuread" {
+  mock_resource "azuread_application" {
+    defaults = {
+      id        = "/applications/44444444-4444-4444-4444-444444444444"
+      client_id = "55555555-5555-5555-5555-555555555555"
+    }
+  }
+  mock_resource "azuread_service_principal" {
+    defaults = {
+      object_id = "66666666-6666-6666-6666-666666666666"
+    }
+  }
+}
 mock_provider "time" {
   # 10-infra stamps the first maintenance window from this time.
   mock_resource "time_static" {
@@ -62,6 +75,7 @@ variables {
   rg_lock                       = false
   kv_purge_protection           = false
   kv_soft_delete_retention_days = 7
+  github_repository             = "example-owner/DineSafeViz"
 }
 
 run "names_and_tags_come_from_env" {
@@ -140,6 +154,23 @@ run "operators_manage_the_vms" {
       azurerm_role_assignment.operators_vm_contributor.principal_type == "Group"
     )
     error_message = "The operator group gets Virtual Machine Contributor on the RG"
+  }
+}
+
+run "github_actions_power_the_vms_in_this_rg_only" {
+  command = plan
+
+  assert {
+    condition     = azuread_application_federated_identity_credential.github_vm_power.subject == "repo:example-owner/DineSafeViz:environment:stg02"
+    error_message = "The OIDC subject is this repo's GitHub Environment named after the env"
+  }
+  assert {
+    condition     = endswith(azurerm_role_assignment.github_vm_power.scope, "/resourceGroups/rg-dsv-stg02")
+    error_message = "GitHub Actions gets the role on the env's RG, never the subscription"
+  }
+  assert {
+    condition     = azurerm_role_assignment.github_vm_power.role_definition_name == "Virtual Machine Contributor"
+    error_message = "GitHub Actions gets Virtual Machine Contributor"
   }
 }
 

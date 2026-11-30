@@ -6,3 +6,4 @@ rg_lock                       = false
 kv_purge_protection           = false
 kv_soft_delete_retention_days = 7
 maintenance_recur             = "1Week Saturday"
+github_repository             = "im-kenough/DineSafeViz"

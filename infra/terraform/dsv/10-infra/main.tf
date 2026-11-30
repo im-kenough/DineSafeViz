@@ -164,3 +164,40 @@ resource "azurerm_role_assignment" "operators_vm_contributor" {
   principal_id         = var.operator_group_object_id
   principal_type       = "Group"
 }
+
+# ---------------------------------------------------------------------------
+# GitHub Actions VM power: an Entra app that GitHub Actions logs in as with
+# OIDC (no stored secret). It may only start and stop VMs in this env's RG.
+#
+# Each env's stack makes its own app, trusted only from the GitHub Environment
+# named after the env. A token stolen from env X's GitHub Environment can then
+# only touch rg-dsv-X.
+# ---------------------------------------------------------------------------
+
+# Owners let the Terraform SP manage the app with Application.ReadWrite.OwnedBy.
+resource "azuread_application" "github_vm_power" {
+  display_name = "app-${local.name}-gh-vm-power"
+  owners       = [data.azurerm_client_config.current.object_id]
+}
+
+resource "azuread_service_principal" "github_vm_power" {
+  client_id = azuread_application.github_vm_power.client_id
+  owners    = [data.azurerm_client_config.current.object_id]
+}
+
+# Trust GitHub's OIDC tokens from this repo's GitHub Environment for this env.
+resource "azuread_application_federated_identity_credential" "github_vm_power" {
+  application_id = azuread_application.github_vm_power.id
+  display_name   = "github-${var.env}"
+  issuer         = "https://token.actions.githubusercontent.com"
+  audiences      = ["api://AzureADTokenExchange"]
+  subject        = "repo:${var.github_repository}:environment:${var.env}"
+}
+
+# Virtual Machine Contributor on this env's RG only, never the subscription.
+resource "azurerm_role_assignment" "github_vm_power" {
+  scope                = azurerm_resource_group.this.id
+  role_definition_name = "Virtual Machine Contributor"
+  principal_id         = azuread_service_principal.github_vm_power.object_id
+  principal_type       = "ServicePrincipal"
+}
