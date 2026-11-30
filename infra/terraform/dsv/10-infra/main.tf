@@ -17,12 +17,14 @@ locals {
   ]
 }
 
+# Create a resource group for the DSV environment. All other resources are created in this group.
 resource "azurerm_resource_group" "this" {
   name     = "rg-${local.name}"
   location = var.location
   tags     = local.tags
 }
 
+# Create a Lock on the resource group to prevent accidental deletion.
 resource "azurerm_management_lock" "rg" {
   count      = var.rg_lock ? 1 : 0
   name       = "lock-rg-${local.name}"
@@ -31,6 +33,10 @@ resource "azurerm_management_lock" "rg" {
   notes      = "Managed by Terraform (10-infra). Set rg_lock = false to remove it."
 }
 
+# Creates:
+# - virtual network
+# - subnet: also creates service endpoints for Key Vault and Storage, so their firewalls can allow the subnet instead of a public IP. 
+# - network security group: The VM's own public IP gives it outbound access, so default outbound access stays off.
 module "network" {
   source              = "../../modules/network"
   name                = local.name
@@ -42,6 +48,9 @@ module "network" {
   tags                = local.tags
 }
 
+
+# Creates a user-assigned managed identity for the DSV VM.
+# The identity is used to access Key Vault and Storage without storing secrets in the VM.
 resource "azurerm_user_assigned_identity" "vm" {
   name                = "id-${local.name}-vm"
   location            = var.location
@@ -49,7 +58,8 @@ resource "azurerm_user_assigned_identity" "vm" {
   tags                = local.tags
 }
 
-# The principals the Key Vault and storage role assignments grant to.
+# Defines the service principals that will be granted access to Key Vault and Storage.
+# The operators group and the VM's managed identity are included.
 locals {
   operators = {
     principal_id   = var.operator_group_object_id
@@ -61,6 +71,8 @@ locals {
   }
 }
 
+# Creates a Key Vault for the DSV environment.
+# Stores secrets for the DSV application, such as database passwords.
 module "key_vault" {
   source                     = "../../modules/key-vault"
   name                       = "kv-${local.name}"
@@ -86,6 +98,8 @@ module "key_vault" {
   tags = local.tags
 }
 
+# Creates a Storage Account for the DSV environment, stores raw data from the City of Toronto data portal.
+# Note: the Terraform backend lives in a separate isolated storage account, not this one.
 module "storage" {
   source              = "../../modules/storage"
   name                = "st${replace(local.name, "-", "")}"
@@ -103,6 +117,9 @@ module "storage" {
   tags = local.tags
 }
 
+
+# Creates a static time resource to define the maintenance window for the DSV VM. 
+
 # Azure rejects a first window in the past, so it starts at 00:00 on the day
 # after the build. time_static keeps that date fixed in state; a rebuild
 # after destroy gets a new one.
@@ -112,8 +129,8 @@ locals {
   maintenance_start = "${formatdate("YYYY-MM-DD", timeadd(time_static.maintenance.rfc3339, "24h"))} 00:00"
 }
 
-# Azure Update Manager patches the VMs in this window. Matches stg01's
-# mc-dsv-stg01-vms01 (Saturdays 00:00 Eastern, 3 h 55 min).
+# Create a maintenance configuration for the DSV VM.
+# Defines a maintenance window and patching rules.
 resource "azurerm_maintenance_configuration" "vms" {
   name                     = "mc-${local.name}-vms01"
   resource_group_name      = azurerm_resource_group.this.name
@@ -139,6 +156,8 @@ resource "azurerm_maintenance_configuration" "vms" {
   }
 }
 
+# Creates a role assignment for the operators group to have Virtual Machine Contributor access to the DSV resource group.
+# This allows the operators group to manage the DSV VM without giving them full access to the subscription.
 resource "azurerm_role_assignment" "operators_vm_contributor" {
   scope                = azurerm_resource_group.this.id
   role_definition_name = "Virtual Machine Contributor"
