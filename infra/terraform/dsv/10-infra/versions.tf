@@ -10,6 +10,10 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.14"
     }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
   }
 
   # dsv-tf.sh passes the rest: the account from envs/<env>/backend.hcl, and
@@ -37,3 +41,6 @@ provider "azurerm" {
     }
   }
 }
+
+# Entra ID (the GitHub Actions app) uses the same ARM_* service principal login.
+provider "azuread" {}
