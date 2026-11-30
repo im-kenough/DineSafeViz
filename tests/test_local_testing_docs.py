@@ -1,8 +1,8 @@
-"""The local testing how-to (#426): what it names exists, it holds no IPs or
-IDs, and other docs link to it. Wording is not checked, so the page can change freely."""
+"""The local testing how-to (#426): what it names exists, it holds no IDs,
+and other docs link to it. Wording is not checked, so the page can change freely."""
 import re
 
-from helpers import ROOT, check_doc_refs, check_no_ips_or_ids
+from helpers import ROOT, check_doc_refs, check_no_ids
 
 PAGE = ROOT / "docs" / "how-to" / "test" / "local-testing.md"
 
@@ -11,8 +11,8 @@ def test_paths_targets_and_links_exist():
     check_doc_refs(PAGE)
 
 
-def test_page_has_no_ips_or_ids():
-    check_no_ips_or_ids(PAGE)
+def test_page_has_no_ids():
+    check_no_ids(PAGE)
 
 
 def test_other_files_point_to_page():

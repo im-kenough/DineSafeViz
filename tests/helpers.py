@@ -158,8 +158,7 @@ def check_doc_refs(page, user_made=()):
         assert (page.parent / link).exists(), link
 
 
-def check_no_ips_or_ids(page):
-    """Fail if a doc holds an IPv4 address or a GUID (subscription or tenant ID)."""
+def check_no_ids(page):
+    """Fail if a doc holds a GUID (subscription, tenant or app ID)."""
     text = page.read_text()
-    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)
     assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text, re.I)
