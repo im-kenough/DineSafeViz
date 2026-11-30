@@ -39,3 +39,60 @@ def test_condition_lists_every_allowed_role(fake_env):
     for role in ["Key Vault Secrets User", "Key Vault Secrets Officer", "Storage Blob Data Contributor",
                  "Storage Blob Data Reader", "Virtual Machine Contributor"]:
         assert any(f"--name {role} " in line for line in looked_up), role
+
+
+ROLE = "dsv Terraform Contributor"
+
+
+def role_def_json(log):
+    """The role JSON the fake az logged for role definition create or update."""
+    return "\n".join(line for line in log.read_text().splitlines() if line.startswith("role-definition: "))
+
+
+def test_creates_the_custom_role_when_missing(fake_env):
+    env, log = fake_env
+    env["FAKE_AZ_MISSING_ROLE_DEF"] = ROLE
+    assert run([SCRIPT, SUB, APP], env).returncode == 0
+    lines = calls(log)
+    assert any(line.startswith("az role definition list --name Contributor") for line in lines)
+    assert any(line.startswith("az role definition create") for line in lines)
+    assert not any(line.startswith("az role definition update") for line in lines)
+    role_json = role_def_json(log)
+    assert "Microsoft.Storage/storageAccounts/listKeys/action" in role_json
+    assert "Microsoft.Authorization/*/Delete" in role_json
+    assert ROLE in role_json and f"/subscriptions/{SUB}" in role_json
+
+
+def test_updates_the_custom_role_when_present(fake_env):
+    env, log = fake_env
+    assert run([SCRIPT, SUB, APP], env).returncode == 0
+    lines = calls(log)
+    assert any(line.startswith("az role definition update") for line in lines)
+    assert not any(line.startswith("az role definition create") for line in lines)
+    assert "Microsoft.Storage/storageAccounts/listKeys/action" in role_def_json(log)
+
+
+def test_assigns_the_custom_role_not_contributor(fake_env):
+    env, log = fake_env
+    env["FAKE_AZ_MISSING_ROLE"] = ROLE
+    assert run([SCRIPT, SUB, APP], env).returncode == 0
+    creates = [line for line in calls(log) if line.startswith("az role assignment create")]
+    assert len(creates) == 1
+    assert f"--role {ROLE} --scope /subscriptions/{SUB}" in creates[0]
+
+
+def test_removes_contributor_when_present(fake_env):
+    env, log = fake_env
+    assert run([SCRIPT, SUB, APP], env).returncode == 0
+    deletes = [line for line in calls(log) if line.startswith("az role assignment delete")]
+    assert len(deletes) == 1
+    assert "--role Contributor " in deletes[0] and f"--scope /subscriptions/{SUB}" in deletes[0]
+    assert "--assignee " in deletes[0]
+
+
+def test_rerun_changes_no_assignments(fake_env):
+    env, log = fake_env
+    env["FAKE_AZ_MISSING_ROLE"] = "Contributor"
+    assert run([SCRIPT, SUB, APP], env).returncode == 0
+    lines = calls(log)
+    assert not any(line.startswith(("az role assignment create", "az role assignment delete")) for line in lines)
