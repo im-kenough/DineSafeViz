@@ -1,6 +1,9 @@
 output "subnet_id" {
   description = "ID of the app subnet."
-  value       = azurerm_subnet.app.id
+  # Read from the NSG association, not the subnet, so anything using this ID
+  # (Key Vault and Storage network rules) waits until the NSG is attached.
+  # Azure rejects them while the attach has the subnet in "Updating" state.
+  value = azurerm_subnet_network_security_group_association.app.subnet_id
 }
 
 output "ssh_source" {
