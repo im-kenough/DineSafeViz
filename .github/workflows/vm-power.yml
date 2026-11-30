@@ -1,0 +1,54 @@
+# Manually starts or deallocates one DineSafeViz VM (stg01, stg02, prod01)
+# from the Actions tab. Logs in to Azure with OIDC using the chosen GitHub
+# environment's vars, so prod01 waits for that environment's required reviewer.
+# Deallocate (not stop) releases the compute, so the VM stops being billed.
+name: VM power
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: VM to act on
+        type: choice
+        options: [stg01, stg02, prod01]
+        required: true
+      action:
+        description: start, or deallocate to end compute billing
+        type: choice
+        options: [start, deallocate]
+        required: true
+
+permissions: {}
+
+# Two runs on the same VM wait for each other instead of overlapping.
+concurrency: vm-power-${{ inputs.environment }}
+
+jobs:
+  vm-power:
+    name: ${{ inputs.action }} vm01-dsv-${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Inputs arrive as env vars, never inlined into the script.
+      - name: Start or deallocate the VM
+        env:
+          DSV_ENV: ${{ inputs.environment }}
+          VM_ACTION: ${{ inputs.action }}
+        run: |
+          case "${VM_ACTION}" in
+            start|deallocate) ;;
+            *) echo "Unknown action: ${VM_ACTION}" >&2; exit 1 ;;
+          esac
+          az vm "${VM_ACTION}" --name "vm01-dsv-${DSV_ENV}" --resource-group "rg-dsv-${DSV_ENV}"
+          az vm get-instance-view --name "vm01-dsv-${DSV_ENV}" --resource-group "rg-dsv-${DSV_ENV}" \
+            --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" --output tsv
