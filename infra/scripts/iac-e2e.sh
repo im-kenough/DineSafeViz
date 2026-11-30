@@ -139,12 +139,16 @@ destroy_steps() {
 cmd_run() {
   # make dsv-iac-e2e installs the browser test venv first and sets its path
   # (infra/make/test.mk). Check it before building anything on Azure.
-  [[ -x $E2E_VENV/bin/python ]] || die "no browser test tools. Run: make dsv-iac-e2e"
+  [[ -n $E2E_VENV && -x $E2E_VENV/bin/python ]] || die "no browser test tools. Run: make dsv-iac-e2e"
   take_lock
   start_logs
-  if ! step check-gone state_check gone; then
+  local rc=0
+  step check-gone state_check gone || rc=$?
+  if ((rc == STATE_CHECK_FAILED)); then
     info "stg02 has leftovers from an earlier run; destroying them first"
     destroy_steps || fail
+  elif ((rc != 0)); then
+    fail
   fi
   step dsv-infra make_stg02 dsv-infra || fail
   step dsv-vms make_stg02 dsv-vms || fail
@@ -160,10 +164,13 @@ cmd_run() {
 cmd_clean() {
   take_lock
   start_logs
-  if step check-gone state_check gone; then
+  local rc=0
+  step check-gone state_check gone || rc=$?
+  if ((rc == 0)); then
     info "stg02 is already gone"
     return
   fi
+  ((rc == STATE_CHECK_FAILED)) || fail
   destroy_steps || fail
   info "stg02 destroyed"
 }

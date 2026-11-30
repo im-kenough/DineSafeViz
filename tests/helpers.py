@@ -126,3 +126,40 @@ def write_settings(repo, env_name, vault, account, host):
         "DSV_ANALYTICS_ADMIN_USER=dsv-analytics-admin\n"
         f"DSV_ANALYTICS_ROOT_URL=https://{host}/analytics/\n"
     )
+
+
+def check_doc_refs(page, user_made=()):
+    """Fail if a doc names a repo path, make target or relative link that
+    doesn't exist. Paths in user_made are gitignored files the operator makes
+    from an example, so only their folder has to exist. Paths with a <...>
+    placeholder are skipped."""
+    text = page.read_text()
+    paths = {
+        word.split(":")[0]
+        for span in re.findall(r"`([^`]+)`", text)
+        for word in span.split()
+        if re.match(r"(infra|docs|tests|src|scripts)/", word) and "<" not in word
+    }
+    assert paths
+    for path in paths:
+        if path in user_made:
+            assert (ROOT / path).parent.is_dir(), path
+        else:
+            assert (ROOT / path).exists(), path
+
+    make_text = (ROOT / "Makefile").read_text() + "".join(
+        p.read_text() for p in (ROOT / "infra" / "make").glob("*.mk")
+    )
+    targets = set(re.findall(r"^([a-z][a-z0-9-]*):", make_text, re.M))
+    for target in re.findall(r"make ([a-z][a-z0-9-]*)", text):
+        assert target in targets, target
+
+    for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", text):
+        assert (page.parent / link).exists(), link
+
+
+def check_no_ips_or_ids(page):
+    """Fail if a doc holds an IPv4 address or a GUID (subscription or tenant ID)."""
+    text = page.read_text()
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text, re.I)

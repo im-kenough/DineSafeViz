@@ -8,7 +8,7 @@ stg01 or prod.
 
 Each step is one log file. In order:
 
-1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first.
+1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first. If the check itself fails (missing settings, failed sign-in), the run stops and destroys nothing.
 2. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
 3. `dsv-vms`: builds the VMs and sets them up with Ansible.
 4. `deploy-dsv-app`: deploys the app.
@@ -92,6 +92,8 @@ The read-only checks the test uses work on any env. They change nothing.
 ```bash
 infra/scripts/dsv-env.sh <env> infra/scripts/dsv-state-check.sh empty|gone|secrets
 ```
+
+- Exit codes: `0` clean, `10` found something (leftovers or a leak), anything else means the check couldn't run.
 
 | Check | Passes when |
 |---|---|

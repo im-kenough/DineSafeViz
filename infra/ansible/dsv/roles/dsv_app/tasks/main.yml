@@ -23,6 +23,8 @@
     src: "{{ dsv_repo_dir }}/.env"
   register: dsv_app_dotenv
   failed_when: false
+  # .env holds the DB passwords and the tunnel token: never print it, even with -v.
+  no_log: true
 
 - name: Deploy with scripts/deploy.sh
   vars:

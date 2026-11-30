@@ -65,7 +65,7 @@ def test_empty_names_the_stack_that_still_has_resources(check_repo):
     repo, env, _, states = check_repo
     write_states(states, **{"10_infra": RG, "15_cloudflare": EMPTY})
     result = check(repo, env, "empty")
-    assert result.returncode == 1
+    assert result.returncode == 10
     assert "10-infra in stg02 still has 1 resources" in result.stdout
     assert "15-cloudflare" not in result.stdout
 
@@ -74,7 +74,7 @@ def test_gone_fails_while_the_resource_group_exists(check_repo):
     repo, env, log, _ = check_repo
     env["FAKE_AZ_GROUP_EXISTS"] = "true"
     result = check(repo, env, "gone")
-    assert result.returncode == 1
+    assert result.returncode == 10
     assert "rg-dsv-stg02 still exists" in result.stdout
     assert any(line.startswith("az group exists -n rg-dsv-stg02") for line in calls(log))
 
@@ -89,8 +89,17 @@ def test_gone_passes_when_state_and_group_are_gone(check_repo):
 def test_gone_with_resources_left_fails_before_asking_azure(check_repo):
     repo, env, log, states = check_repo
     write_states(states, **{"20_vms": RG})
-    assert check(repo, env, "gone").returncode == 1
+    assert check(repo, env, "gone").returncode == 10
     assert not any(line.startswith("az group exists") for line in calls(log))
+
+
+def test_gone_is_an_error_not_a_fail_when_azure_cannot_answer(check_repo):
+    """A failed az call must not look like leftovers to iac-e2e.sh."""
+    repo, env, _, _ = check_repo
+    env["FAKE_AZ_FAIL"] = "group exists"
+    result = check(repo, env, "gone")
+    assert result.returncode not in (0, 10)
+    assert "still exists" not in result.stdout
 
 
 def test_secrets_passes_on_clean_state(check_repo):
@@ -110,7 +119,7 @@ def test_secrets_names_a_leak_without_printing_it(check_repo):
     leaked = SECRETS["dsv-db-app-password"]
     write_states(states, **{"10_infra": {"resources": [{"instances": [{"attributes": {"value": leaked}}]}]}})
     result = check(repo, env, "secrets")
-    assert result.returncode == 1
+    assert result.returncode == 10
     assert "LEAK: dsv-db-app-password" in result.stdout
     assert leaked not in result.stdout + result.stderr
     assert leaked not in log.read_text()
@@ -120,7 +129,7 @@ def test_secrets_counts_storage_keys(check_repo):
     repo, env, _, states = check_repo
     write_states(states, **{"10_infra": {"resources": [{"instances": [{"attributes": {"primary_access_key": "k1"}}]}]}})
     result = check(repo, env, "secrets")
-    assert result.returncode == 1
+    assert result.returncode == 10
     assert "storage keys in state: 1" in result.stdout
 
 

@@ -78,7 +78,7 @@ def test_rejects_bad_arguments(e2e, args):
 def test_run_needs_the_venv_from_make_before_building(e2e):
     """Without make's E2E_VENV, run stops before it touches stg02."""
     repo, env, log, _ = e2e
-    del env["E2E_VENV"]
+    env["E2E_VENV"] = ""  # empty must not fall back to /bin/python
     result = iac_e2e(repo, env, "run")
     assert result.returncode != 0
     assert "make dsv-iac-e2e" in result.stderr
@@ -134,16 +134,25 @@ def test_changes_on_the_second_run_fail(e2e):
 
 def test_a_secret_in_state_fails_and_keeps_stg02(e2e):
     repo, env, log, _ = e2e
-    env["FAKE_CHECK_secrets"] = "1"
+    env["FAKE_CHECK_secrets"] = "10"
     assert iac_e2e(repo, env, "run").returncode == 1
     assert events(log)[-1] == "check:secrets"
 
 
 def test_leftovers_are_destroyed_before_the_build(e2e):
     repo, env, log, _ = e2e
-    gone_results(env, 1, 0, 0)
+    gone_results(env, 10, 0, 0)
     assert iac_e2e(repo, env, "run").returncode == 0
     assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", "browser", *DESTROY]
+
+
+@pytest.mark.parametrize("command", ["run", "clean"])
+def test_a_check_error_stops_without_destroying(e2e, command):
+    """A setup error (exit 1) in the first check is not leftovers."""
+    repo, env, log, _ = e2e
+    gone_results(env, 1)
+    assert iac_e2e(repo, env, command).returncode == 1
+    assert events(log) == ["check:gone"]
 
 
 def test_browser_tests_run_against_stg02(e2e):
@@ -178,14 +187,14 @@ def test_clean_on_a_gone_env_does_nothing(e2e):
 
 def test_clean_destroys_a_kept_env(e2e):
     repo, env, log, _ = e2e
-    gone_results(env, 1, 0)
+    gone_results(env, 10, 0)
     assert iac_e2e(repo, env, "clean").returncode == 0
     assert events(log) == ["check:gone", *DESTROY]
 
 
 def test_clean_fails_if_stg02_is_still_there_after(e2e):
     repo, env, _, _ = e2e
-    gone_results(env, 1, 1)
+    gone_results(env, 10, 10)
     result = iac_e2e(repo, env, "clean")
     assert result.returncode == 1
     assert "make dsv-iac-e2e-clean" in result.stderr
