@@ -288,3 +288,6 @@ infra/ansible/collections/
 # Packer
 infra/packer/variables.pkrvars.hcl
 infra/packer/.packer/
+
+# Browser test failures: screenshots, console logs, page HTML (scripts/e2e.sh)
+tests/e2e/.artifacts/
