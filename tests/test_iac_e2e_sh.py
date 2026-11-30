@@ -25,6 +25,13 @@ var=FAKE_CHECK_$check
 exit "${!var:-0}"
 """
 
+# Stands in for the browser-test venv's python: logs the call and the URL
+# it was given, and exits $FAKE_PYTEST_EXIT (default 0).
+FAKE_PYTHON = """#!/usr/bin/env bash
+echo "python $* [url=$DSV_E2E_URL]" >> "$FAKE_LOG"
+exit "${FAKE_PYTEST_EXIT:-0}"
+"""
+
 BUILD = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms", "deploy-dsv-app"]
 DESTROY = ["destroy-dsv-vms", "destroy-dsv-infra", "check:gone"]
 
@@ -37,6 +44,12 @@ def e2e(tmp_path, fake_env):
     stand_in.write_text(DSV_ENV_STAND_IN)
     stand_in.chmod(0o755)
     env, log = fake_env
+    venv = tmp_path / ".cache" / "dsv-e2e" / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / ".installed").touch()
+    python = venv / "bin" / "python"
+    python.write_text(FAKE_PYTHON)
+    python.chmod(0o755)
     cache = tmp_path / "cache"
     env.update({"XDG_CACHE_HOME": str(cache), "DSV_IAC_E2E_LOCK_WAIT": "1",
                 "FAKE_GONE_RESULTS": str(tmp_path / "gone")})
@@ -54,11 +67,15 @@ def iac_e2e(repo, env, *args):
 
 
 def events(log):
-    """make targets and state checks, in the order they ran."""
+    """make targets, state checks and browser tests, in the order they ran."""
     out = []
     for line in calls(log):
         if line.startswith("make "):
-            out.append(line.split()[1])
+            target = line.split()[1]
+            if not target.endswith(".installed"):
+                out.append(target)
+        elif line.startswith("python "):
+            out.append("browser")
         elif line.startswith("dsv-env.sh "):
             out.append("check:" + line.split()[-1])
     return out
@@ -77,7 +94,7 @@ def test_run_builds_checks_and_destroys_in_order(e2e):
     repo, env, log, _ = e2e
     result = iac_e2e(repo, env, "run")
     assert result.returncode == 0, result.stderr
-    assert events(log) == ["check:gone", *BUILD, "check:secrets", *DESTROY]
+    assert events(log) == ["check:gone", *BUILD, "check:secrets", "browser", *DESTROY]
     assert result.stdout.rstrip().endswith("iac e2e: stg02 built, tested and destroyed")
 
 
@@ -87,7 +104,11 @@ def test_only_ever_stg02(e2e):
     env.update({"env": "stg01", "DSV_ENV": "prod01"})
     assert iac_e2e(repo, env, "run").returncode == 0
     for line in calls(log):
-        if line.startswith("make "):
+        if line.startswith("python "):
+            pass
+        elif ".installed" in line:
+            assert "env=" not in line
+        elif line.startswith("make "):
             assert "env=stg02" in line and line.endswith("AUTO_APPROVE=1")
         else:
             assert line.startswith("dsv-env.sh stg02 ")
@@ -129,7 +150,28 @@ def test_leftovers_are_destroyed_before_the_build(e2e):
     repo, env, log, _ = e2e
     gone_results(env, 1, 0, 0)
     assert iac_e2e(repo, env, "run").returncode == 0
-    assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", *DESTROY]
+    assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", "browser", *DESTROY]
+
+
+def test_browser_tests_run_against_stg02(e2e):
+    """Review focus 1: the URL is always stg02, never prod."""
+    repo, env, log, cache = e2e
+    env["DSV_E2E_URL"] = "https://dinesafeviz.com"
+    assert iac_e2e(repo, env, "run").returncode == 0
+    (log_dir,) = (cache / "dsv-iac-e2e" / "logs").iterdir()
+    (line,) = [c for c in calls(log) if c.startswith("python ")]
+    assert "-m pytest tests/e2e --browser chromium" in line
+    assert "[url=https://stg02.dinesafeviz.com]" in line
+    assert f"--output {log_dir}/browser" in line
+    assert "[url=https://dinesafeviz.com]" not in line
+
+
+def test_failed_browser_tests_keep_stg02(e2e):
+    repo, env, log, _ = e2e
+    env["FAKE_PYTEST_EXIT"] = "1"
+    assert iac_e2e(repo, env, "run").returncode == 1
+    assert events(log)[-1] == "browser"
+    assert not any(e.startswith("destroy-") for e in events(log))
 
 
 def test_clean_on_a_gone_env_does_nothing(e2e):
