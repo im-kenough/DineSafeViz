@@ -109,13 +109,15 @@ def test_rejects_bad_arguments(ci, args):
 
 
 def test_pre_push_hook_runs_local_ci():
-    import yaml
-
+    # Plain text, not YAML: PyYAML isn't installed in CI.
     text = (ROOT / ".pre-commit-config.yaml").read_text()
-    hooks = [h for r in yaml.safe_load(text)["repos"] for h in r["hooks"]]
-    hook = next(h for h in hooks if h["id"] == "local-ci")
-    assert hook["entry"] == "scripts/local-ci.sh"
-    assert hook["stages"] == ["pre-push"]
-    assert hook["language"] == "system"
-    assert hook["pass_filenames"] is False and hook["always_run"] is True
+    hook = text.split("- id: local-ci\n", 1)[1].split("- repo:", 1)[0]
+    for line in (
+        "entry: scripts/local-ci.sh",
+        "stages: [pre-push]",
+        "language: system",
+        "pass_filenames: false",
+        "always_run: true",
+    ):
+        assert line in hook
     assert "pre-commit install --hook-type pre-push" in text
