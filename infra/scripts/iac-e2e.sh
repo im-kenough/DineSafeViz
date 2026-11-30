@@ -24,7 +24,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 readonly E2E_ENV=stg02
 # The browser tests (tests/e2e) always target stg02's site, never prod's.
 readonly E2E_URL=https://stg02.dinesafeviz.com
-E2E_VENV=$HOME/.cache/dsv-e2e/venv
+# The browser-test venv. make dsv-iac-e2e sets it; cmd_run checks it.
+E2E_VENV=${E2E_VENV:-}
 
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv-iac-e2e
 LOCK_FILE=$CACHE_DIR/lock
@@ -113,14 +114,14 @@ rerun_unchanged() {
   fi
 }
 
-# Runs the tests/e2e browser tests against stg02's site. Screenshots of
-# failures land in the run's log dir.
+# Runs the tests/e2e browser tests against stg02's site. Screenshots and
+# failure files (tests/e2e/conftest.py) land in the run's log dir.
 browser_tests() {
-  make -C "$INFRA_REPO" --no-print-directory "$E2E_VENV/.installed"
+  local artifacts=$LOG_DIR/browser
   (
     cd "$INFRA_REPO"
-    DSV_E2E_URL=$E2E_URL "$E2E_VENV/bin/python" -m pytest tests/e2e \
-      --browser chromium --output "$LOG_DIR/browser" --screenshot only-on-failure
+    DSV_E2E_URL=$E2E_URL DSV_E2E_ARTIFACTS=$artifacts "$E2E_VENV/bin/python" -m pytest tests/e2e \
+      --browser chromium --output "$artifacts" --screenshot only-on-failure
   )
 }
 
@@ -136,6 +137,9 @@ destroy_steps() {
 # ---------------------------------------------------------------------------
 
 cmd_run() {
+  # make dsv-iac-e2e installs the browser test venv first and sets its path
+  # (infra/make/test.mk). Check it before building anything on Azure.
+  [[ -x $E2E_VENV/bin/python ]] || die "no browser test tools. Run: make dsv-iac-e2e"
   take_lock
   start_logs
   if ! step check-gone state_check gone; then

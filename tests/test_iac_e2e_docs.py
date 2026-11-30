@@ -108,8 +108,6 @@ def test_paths_targets_and_links_exist():
     assert named
     for target in named:
         assert target in targets, target
-    if "make ~/.cache/dsv-e2e/venv/.installed" in text:
-        assert "E2E_READY := $(E2E_VENV)/.installed" in make_text
 
     for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", text):
         assert (PAGE.parent / link).exists(), link

@@ -3,7 +3,9 @@
 # Logs "make <target> [<args>] AUTO_APPROVE=<value>" to $FAKE_LOG. The
 # playbook targets (dsv-vms, deploy-dsv-app) print an Ansible PLAY RECAP
 # with changed=$FAKE_MAKE_CHANGED (default 0). Target $FAKE_MAKE_FAIL fails;
-# target $FAKE_MAKE_HANG sleeps 30 s, so a test can interrupt it.
+# target $FAKE_MAKE_HANG creates the file $FAKE_MAKE_STARTED, then blocks
+# until it is killed (60 s at most), so a test can wait for that file and
+# interrupt it.
 target="" skip=0
 for arg in "$@"; do
   if ((skip)); then
@@ -19,7 +21,8 @@ done
 echo "make $target [$*] AUTO_APPROVE=${AUTO_APPROVE:-}" >> "${FAKE_LOG:-/dev/null}"
 
 if [[ $target == "${FAKE_MAKE_HANG:-}" ]]; then
-  command -p sleep 30 # the real sleep: tests/fakes/sleep returns at once
+  touch "${FAKE_MAKE_STARTED:?FAKE_MAKE_HANG needs FAKE_MAKE_STARTED}"
+  command -p sleep 60 # the real sleep, not tests/fakes/sleep
 fi
 if [[ $target == "${FAKE_MAKE_FAIL:-}" ]]; then
   echo "make: *** [$target] Error 1" >&2

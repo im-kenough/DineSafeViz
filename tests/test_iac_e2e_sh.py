@@ -1,14 +1,14 @@
 """infra/scripts/iac-e2e.sh with fake make (tests/fakes) and a stand-in
 dsv-env.sh, so nothing reaches Azure."""
+import fcntl
 import os
-import shutil
 import signal
 import subprocess
 import time
 
 import pytest
 
-from helpers import ROOT, calls
+from helpers import calls, make_infra_repo, run, write_fake_venv_python
 
 # Writes nothing to Azure: logs the call, and answers dsv-state-check.sh
 # <check> with exit $FAKE_CHECK_<check> (default 0). For `gone`, a line
@@ -25,33 +25,21 @@ var=FAKE_CHECK_$check
 exit "${!var:-0}"
 """
 
-# Stands in for the browser-test venv's python: logs the call and the URL
-# it was given, and exits $FAKE_PYTEST_EXIT (default 0).
-FAKE_PYTHON = """#!/usr/bin/env bash
-echo "python $* [url=$DSV_E2E_URL]" >> "$FAKE_LOG"
-exit "${FAKE_PYTEST_EXIT:-0}"
-"""
-
 BUILD = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms", "deploy-dsv-app"]
 DESTROY = ["destroy-dsv-vms", "destroy-dsv-infra", "check:gone"]
 
 
 @pytest.fixture
 def e2e(tmp_path, fake_env):
-    repo = tmp_path / "repo"
-    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
+    repo = make_infra_repo(tmp_path)
     stand_in = repo / "infra" / "scripts" / "dsv-env.sh"
     stand_in.write_text(DSV_ENV_STAND_IN)
     stand_in.chmod(0o755)
     env, log = fake_env
     venv = tmp_path / ".cache" / "dsv-e2e" / "venv"
-    (venv / "bin").mkdir(parents=True)
-    (venv / ".installed").touch()
-    python = venv / "bin" / "python"
-    python.write_text(FAKE_PYTHON)
-    python.chmod(0o755)
+    write_fake_venv_python(venv)
     cache = tmp_path / "cache"
-    env.update({"XDG_CACHE_HOME": str(cache), "DSV_IAC_E2E_LOCK_WAIT": "1",
+    env.update({"E2E_VENV": str(venv), "XDG_CACHE_HOME": str(cache), "DSV_IAC_E2E_LOCK_WAIT": "1",
                 "FAKE_GONE_RESULTS": str(tmp_path / "gone")})
     return repo, env, log, cache
 
@@ -62,8 +50,7 @@ def gone_results(env, *codes):
 
 
 def iac_e2e(repo, env, *args):
-    return subprocess.run([str(repo / "infra" / "scripts" / "iac-e2e.sh"), *args],
-                          env=env, capture_output=True, text=True, timeout=60)
+    return run([repo / "infra" / "scripts" / "iac-e2e.sh", *args], env)
 
 
 def events(log):
@@ -71,9 +58,7 @@ def events(log):
     out = []
     for line in calls(log):
         if line.startswith("make "):
-            target = line.split()[1]
-            if not target.endswith(".installed"):
-                out.append(target)
+            out.append(line.split()[1])
         elif line.startswith("python "):
             out.append("browser")
         elif line.startswith("dsv-env.sh "):
@@ -87,6 +72,16 @@ def test_rejects_bad_arguments(e2e, args):
     result = iac_e2e(repo, env, *args)
     assert result.returncode == 2
     assert "usage" in result.stderr
+    assert calls(log) == []
+
+
+def test_run_needs_the_venv_from_make_before_building(e2e):
+    """Without make's E2E_VENV, run stops before it touches stg02."""
+    repo, env, log, _ = e2e
+    del env["E2E_VENV"]
+    result = iac_e2e(repo, env, "run")
+    assert result.returncode != 0
+    assert "make dsv-iac-e2e" in result.stderr
     assert calls(log) == []
 
 
@@ -106,8 +101,6 @@ def test_only_ever_stg02(e2e):
     for line in calls(log):
         if line.startswith("python "):
             pass
-        elif ".installed" in line:
-            assert "env=" not in line
         elif line.startswith("make "):
             assert "env=stg02" in line and line.endswith("AUTO_APPROVE=1")
         else:
@@ -163,6 +156,7 @@ def test_browser_tests_run_against_stg02(e2e):
     assert "-m pytest tests/e2e --browser chromium" in line
     assert "[url=https://stg02.dinesafeviz.com]" in line
     assert f"--output {log_dir}/browser" in line
+    assert f"[artifacts={log_dir}/browser]" in line
     assert "[url=https://dinesafeviz.com]" not in line
 
 
@@ -202,31 +196,38 @@ def test_a_held_lock_runs_nothing(e2e):
     repo, env, log, cache = e2e
     lock = cache / "dsv-iac-e2e" / "lock"
     lock.parent.mkdir(parents=True)
-    holder = subprocess.Popen(["flock", str(lock), "sleep", "30"])
-    try:
-        time.sleep(0.5)
+    # Hold the lock from this test, as another run would: no timing involved.
+    with open(lock, "w") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX)
         result = iac_e2e(repo, env, "run")
-    finally:
-        holder.kill()
-        holder.wait()
     assert result.returncode == 4
     assert "another stg02 run" in result.stderr
     assert calls(log) == []
 
 
-def test_ctrl_c_keeps_stg02(e2e):
+def test_ctrl_c_keeps_stg02(e2e, tmp_path):
     """Review focus 2: Ctrl-C mid-build exits 130 and destroys nothing."""
     repo, env, log, _ = e2e
-    env["FAKE_MAKE_HANG"] = "dsv-vms"
+    started = tmp_path / "make-started"
+    env.update({"FAKE_MAKE_HANG": "dsv-vms", "FAKE_MAKE_STARTED": str(started)})
     proc = subprocess.Popen([str(repo / "infra" / "scripts" / "iac-e2e.sh"), "run"],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, start_new_session=True)
-    for _ in range(100):
-        if "dsv-vms" in events(log):
-            break
-        time.sleep(0.1)
-    os.killpg(proc.pid, signal.SIGINT)  # what Ctrl-C sends: the whole group
-    _, stderr = proc.communicate(timeout=30)
+    try:
+        # Wait for the fake make to say it is blocked, then interrupt it.
+        deadline = time.monotonic() + 30
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert started.exists(), "the fake make never reached dsv-vms"
+        os.killpg(proc.pid, signal.SIGINT)  # what Ctrl-C sends: the whole group
+        _, stderr = proc.communicate(timeout=30)
+    finally:
+        # Never leave the script or the fake make running if the test fails.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()  # reap it and close its pipes
     assert proc.returncode == 130
     assert "make dsv-iac-e2e-clean" in stderr
     assert not any(e.startswith("destroy-") for e in events(log))

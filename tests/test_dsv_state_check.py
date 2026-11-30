@@ -1,42 +1,27 @@
 """infra/scripts/dsv-state-check.sh with fake terraform and az (tests/fakes)."""
 import json
-import shutil
-import subprocess
 
 import pytest
 
-from helpers import ROOT, SECRETS, calls
+from helpers import SECRETS, calls, make_infra_repo, run
 
-STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 RG = {"resources": [{"type": "azurerm_resource_group", "name": "this",
                      "instances": [{"attributes": {"name": "rg-dsv-stg02"}}]}]}
 EMPTY = {"resources": []}
 
 
 @pytest.fixture
-def check_repo(tmp_path, fake_env):
+def check_repo(tmp_path, sp_env):
     """infra/scripts, empty stacks and stg02 settings in a temp repo, with a
     fake Key Vault holding SECRETS and a state dir for the fake terraform."""
-    repo = tmp_path / "repo"
-    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
-    dsv = repo / "infra" / "terraform" / "dsv"
-    envs = dsv / "envs" / "stg02"
-    envs.mkdir(parents=True)
-    (envs / "backend.hcl").write_text('resource_group_name = "rg-dsv-tf-x"\n')
-    for stack in STACKS:
-        (dsv / stack).mkdir()
-        (envs / f"{stack}.tfvars").write_text("")
+    repo = make_infra_repo(tmp_path)
     states, vault, tmp = tmp_path / "states", tmp_path / "kv", tmp_path / "tmp"
     for d in (states, vault, tmp):
         d.mkdir()
     for name, value in SECRETS.items():
         (vault / name).write_text(value)
-    env, log = fake_env
+    env, log = sp_env
     env.update({
-        "DSV_ENV": "stg02", "ARM_CLIENT_ID": "sp-app-id", "ARM_TENANT_ID": "tenant",
-        "ARM_CLIENT_SECRET": "sp-secret", "ARM_SUBSCRIPTION_ID": "sub",
-        "FAKE_AZ_USER": "sp-app-id",  # already signed in, so az_login skips login
-        "AZURE_CONFIG_DIR": str(tmp_path / "az"),
         "FAKE_TF_STATE_DIR": str(states), "FAKE_AZ_KV_SECRETS_DIR": str(vault),
         "FAKE_AZ_GROUP_EXISTS": "false", "TMPDIR": str(tmp),
     })
@@ -49,8 +34,7 @@ def write_states(states, **by_stack):
 
 
 def check(repo, env, *args):
-    return subprocess.run([str(repo / "infra" / "scripts" / "dsv-state-check.sh"), *args],
-                          env=env, capture_output=True, text=True, timeout=60)
+    return run([repo / "infra" / "scripts" / "dsv-state-check.sh", *args], env)
 
 
 @pytest.mark.parametrize("args", [(), ("full",), ("empty", "extra")])

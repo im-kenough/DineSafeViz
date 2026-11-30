@@ -42,7 +42,8 @@ Once per workstation, in this order:
 2. `infra/terraform/dsv/envs/stg02/backend.hcl`: the backend file, from `infra/terraform/dsv/envs/backend.hcl.example`. Same guide.
    - Both files are gitignored. Never commit them.
 3. `make dsv-tools`: installs Ansible and its collections.
-4. `make ~/.cache/dsv-e2e/venv/.installed`: installs the browser test tools (not listed by `make help`).
+
+- `make dsv-iac-e2e` installs the browser test tools itself, before it builds anything.
 
 ## Run it
 

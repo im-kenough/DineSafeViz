@@ -6,6 +6,7 @@ data-loader unit tests stay in src/dsv-app/tests and src/dsv-pipeline/tests.
 """
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,13 +28,35 @@ SECRETS = {
     "dsv-tunnel-token": "eyJhIjoiZmFrZSJ9",
 }
 
+# The Terraform stacks in infra/terraform/dsv.
+STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 
-def run(cmd, env, cwd=None):
-    """Run a command with an explicit environment and capture its output."""
+
+def make_infra_repo(tmp_path, env_names=("stg02",)):
+    """A temp repo with a copy of infra/scripts, empty STACKS and, for each
+    env, a backend.hcl and an empty .tfvars per stack. Returns the repo dir."""
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
+    dsv = repo / "infra" / "terraform" / "dsv"
+    for stack in STACKS:
+        (dsv / stack).mkdir(parents=True)
+    for env_name in env_names:
+        envs = dsv / "envs" / env_name
+        envs.mkdir(parents=True)
+        (envs / "backend.hcl").write_text('resource_group_name = "rg-dsv-tf-x"\n')
+        for stack in STACKS:
+            (envs / f"{stack}.tfvars").write_text("")
+    return repo
+
+
+def run(cmd, env, cwd=None, input=None):
+    """Run a command with an explicit environment and capture its output.
+    input, if given, is sent to the command's stdin."""
     return subprocess.run(
         [str(c) for c in cmd],
         env=env,
         cwd=cwd,
+        input=input,
         capture_output=True,
         text=True,
         timeout=120,
@@ -73,6 +96,24 @@ def first(lines, prefix):
 
 def ran(lines, prefix):
     return any(line.startswith(prefix) for line in lines)
+
+
+def at(lines, text):
+    """Index of the first line containing text (for make -n output)."""
+    return next(i for i, line in enumerate(lines) if text in line)
+
+
+def write_fake_venv_python(venv_dir):
+    """Stands in for the browser-test venv's python: logs the call, the URL
+    and the artifacts dir it was given, and exits $FAKE_PYTEST_EXIT (default 0)."""
+    python = venv_dir / "bin" / "python"
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_text(
+        '#!/usr/bin/env bash\n'
+        'echo "python $* [url=$DSV_E2E_URL] [artifacts=${DSV_E2E_ARTIFACTS:-}]" >> "$FAKE_LOG"\n'
+        'exit "${FAKE_PYTEST_EXIT:-0}"\n'
+    )
+    python.chmod(0o755)
 
 
 def write_settings(repo, env_name, vault, account, host):
