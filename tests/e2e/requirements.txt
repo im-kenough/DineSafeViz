@@ -1,0 +1,5 @@
+# Browser test tools for tests/e2e. make dsv-e2e installs them into
+# ~/.cache/dsv-e2e/venv, outside the repo.
+pytest==9.2.0
+pytest-playwright==0.10.0
+playwright==1.65.2
