@@ -9,11 +9,13 @@ grouped by primary actors.
 
 - The end user goes to the website.
 - The end user navigates to the inspection page.
+- Test: `tests/e2e/test_inspections.py`
 
 ### UC-USR-02: View inspections dashboard
 
 - The end user goes to the website.
 - The end user navigates to the inspections dashboard (Grafana) page.
+- Test: `tests/e2e/test_dashboard.py`
 
 ### UC-USR-03: Search for a restaurant
 
@@ -24,6 +26,7 @@ grouped by primary actors.
 - The end user can zoom the map and tap a pin to see that restaurant's card.
 - The end user selects one, from the list or a pin's card, to see its
   inspection history (UC-USR-04).
+- Test: `tests/e2e/test_search.py`
 
 ### UC-USR-04: View a restaurant's inspection history
 
@@ -32,6 +35,7 @@ grouped by primary actors.
 - Above the history, a small map shows where the restaurant is.
 - A restaurant open before and after 2023 has two histories, one per
   establishment ID, because the city changed its IDs in 2023.
+- Test: `tests/e2e/test_establishment.py`
 
 ## Sysadmin use cases
 
