@@ -23,7 +23,8 @@ PROJECT="dsv-e2e-$(printf '%s' "$REPO_DIR" | sha256sum | cut -c1-8)"
 DEV_DB_CONTAINER=dsv-dsv-db-1
 CACHE_DIR="$HOME/.cache/dsv-e2e"
 SNAPSHOT="$CACHE_DIR/dinesafe.dump"
-E2E_PYTHON="$CACHE_DIR/venv/bin/python"
+# make sets E2E_VENV (infra/make/test.mk); the default is for runs outside make.
+E2E_PYTHON="${E2E_VENV:-$CACHE_DIR/venv}/bin/python"
 MAX_SNAPSHOT_AGE_DAYS=30
 PORT= # set by find_port once the stack is up
 
@@ -103,10 +104,12 @@ migrate() {
   apply_migrations || die "a migration failed on the real data"
 }
 
+# Screenshots and the failure files (tests/e2e/conftest.py) go to one dir.
 run_browser_tests() {
+  local artifacts=tests/e2e/.artifacts
   echo "e2e: running the browser tests"
-  DSV_E2E_URL="http://localhost:$PORT" "$E2E_PYTHON" -m pytest tests/e2e \
-    --browser chromium --output tests/e2e/.artifacts --screenshot only-on-failure
+  DSV_E2E_URL="http://localhost:$PORT" DSV_E2E_ARTIFACTS=$artifacts "$E2E_PYTHON" -m pytest tests/e2e \
+    --browser chromium --output "$artifacts" --screenshot only-on-failure
 }
 
 # --rmi local also deletes the images this run built; the build cache stays,

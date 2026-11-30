@@ -1,23 +1,16 @@
 """infra/make/test.mk, checked with make -n (prints the commands, runs nothing)."""
 import os
-import subprocess
 
 import pytest
 
-from helpers import ROOT
+from helpers import ROOT, at, run
 
 
 def make(*args, home):
     """Run make in the repo root with HOME pointed at an empty tmp dir."""
-    result = subprocess.run(["make", "-C", str(ROOT), *args],
-                            capture_output=True, text=True, timeout=60,
-                            env={**os.environ, "HOME": str(home)})
+    result = run(["make", "-C", ROOT, *args], {**os.environ, "HOME": str(home)})
     assert result.returncode == 0, result.stderr
     return result.stdout.splitlines()
-
-
-def at(lines, text):
-    return next(i for i, line in enumerate(lines) if text in line)
 
 
 @pytest.mark.parametrize("target", ["dsv-snapshot", "dsv-e2e", "dsv-e2e-clean", "dsv-local-ci"])
@@ -27,7 +20,8 @@ def test_help_lists_the_target_with_its_help_text(tmp_path, target):
 
 
 @pytest.mark.parametrize("target, command", [("dsv-e2e", "scripts/e2e.sh run"),
-                                             ("dsv-local-ci", "scripts/local-ci.sh")])
+                                             ("dsv-local-ci", "scripts/local-ci.sh"),
+                                             ("dsv-iac-e2e", "infra/scripts/iac-e2e.sh run")])
 def test_target_installs_the_browser_venv_first(tmp_path, target, command):
     out = make("-n", target, home=tmp_path)
     venv = f"{tmp_path}/.cache/dsv-e2e/venv"

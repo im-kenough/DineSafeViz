@@ -1,40 +1,23 @@
 """infra/scripts/dsv-tf.sh with a fake terraform (tests/fakes)."""
-import shutil
 import stat
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from helpers import ROOT, calls, first, ran
-
-STACKS = ["10-infra", "15-cloudflare", "20-vms"]
+from helpers import calls, first, make_infra_repo, ran, run
 
 
 @pytest.fixture
 def tf_repo(tmp_path, fake_env):
     """infra/scripts plus empty stacks and stg02/stg01 settings, in a temp repo."""
-    repo = tmp_path / "repo"
-    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
-    dsv = repo / "infra" / "terraform" / "dsv"
-    for stack in STACKS:
-        (dsv / stack).mkdir(parents=True)
-    for env_name in ("stg02", "stg01"):
-        envs = dsv / "envs" / env_name
-        envs.mkdir(parents=True)
-        (envs / "backend.hcl").write_text('resource_group_name = "rg-dsv-tf-x"\n')
-        for stack in STACKS:
-            (envs / f"{stack}.tfvars").write_text("")
+    repo = make_infra_repo(tmp_path, ("stg02", "stg01"))
     env, log = fake_env
     env["DSV_ENV"] = "stg02"
     return repo, env, log
 
 
 def dsv_tf(repo, env, *args, answer=None):
-    return subprocess.run(
-        [str(repo / "infra" / "scripts" / "dsv-tf.sh"), *args],
-        env=env, input=answer, capture_output=True, text=True, timeout=60,
-    )
+    return run([repo / "infra" / "scripts" / "dsv-tf.sh", *args], env, input=answer)
 
 
 @pytest.mark.parametrize("args", [(), ("10-infra",), ("30-db", "apply"), ("10-infra", "import"), ("10-infra", "state"), ("../x", "plan")])

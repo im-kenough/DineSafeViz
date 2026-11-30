@@ -8,7 +8,7 @@ stg01 or prod.
 
 Each step is one log file. In order:
 
-1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first.
+1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first. If the check itself fails (missing settings, failed sign-in), the run stops and destroys nothing.
 2. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
 3. `dsv-vms`: builds the VMs and sets them up with Ansible.
 4. `deploy-dsv-app`: deploys the app.
@@ -20,6 +20,7 @@ Each step is one log file. In order:
 10. `confirm-gone`: checks nothing is left.
 
 - A passed run always destroys stg02.
+- A build starts at least 5 min after the last destroy (by a run or by clean), so Azure can finish deleting. Set `DSV_IAC_E2E_RECREATE_WAIT` (seconds) to change it.
 - A failed or stopped run never destroys stg02: the half-built env is the evidence.
 
 ## When it runs
@@ -42,7 +43,8 @@ Once per workstation, in this order:
 2. `infra/terraform/dsv/envs/stg02/backend.hcl`: the backend file, from `infra/terraform/dsv/envs/backend.hcl.example`. Same guide.
    - Both files are gitignored. Never commit them.
 3. `make dsv-tools`: installs Ansible and its collections.
-4. `make ~/.cache/dsv-e2e/venv/.installed`: installs the browser test tools (not listed by `make help`).
+
+- `make dsv-iac-e2e` installs the browser test tools itself, before it builds anything.
 
 ## Run it
 
@@ -91,6 +93,8 @@ The read-only checks the test uses work on any env. They change nothing.
 ```bash
 infra/scripts/dsv-env.sh <env> infra/scripts/dsv-state-check.sh empty|gone|secrets
 ```
+
+- Exit codes: `0` clean, `10` found something (leftovers or a leak), anything else means the check couldn't run.
 
 | Check | Passes when |
 |---|---|

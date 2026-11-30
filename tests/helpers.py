@@ -6,6 +6,7 @@ data-loader unit tests stay in src/dsv-app/tests and src/dsv-pipeline/tests.
 """
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,13 +28,35 @@ SECRETS = {
     "dsv-tunnel-token": "eyJhIjoiZmFrZSJ9",
 }
 
+# The Terraform stacks in infra/terraform/dsv.
+STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 
-def run(cmd, env, cwd=None):
-    """Run a command with an explicit environment and capture its output."""
+
+def make_infra_repo(tmp_path, env_names=("stg02",)):
+    """A temp repo with a copy of infra/scripts, empty STACKS and, for each
+    env, a backend.hcl and an empty .tfvars per stack. Returns the repo dir."""
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
+    dsv = repo / "infra" / "terraform" / "dsv"
+    for stack in STACKS:
+        (dsv / stack).mkdir(parents=True)
+    for env_name in env_names:
+        envs = dsv / "envs" / env_name
+        envs.mkdir(parents=True)
+        (envs / "backend.hcl").write_text('resource_group_name = "rg-dsv-tf-x"\n')
+        for stack in STACKS:
+            (envs / f"{stack}.tfvars").write_text("")
+    return repo
+
+
+def run(cmd, env, cwd=None, input=None):
+    """Run a command with an explicit environment and capture its output.
+    input, if given, is sent to the command's stdin."""
     return subprocess.run(
         [str(c) for c in cmd],
         env=env,
         cwd=cwd,
+        input=input,
         capture_output=True,
         text=True,
         timeout=120,
@@ -75,6 +98,24 @@ def ran(lines, prefix):
     return any(line.startswith(prefix) for line in lines)
 
 
+def at(lines, text):
+    """Index of the first line containing text (for make -n output)."""
+    return next(i for i, line in enumerate(lines) if text in line)
+
+
+def write_fake_venv_python(venv_dir):
+    """Stands in for the browser-test venv's python: logs the call, the URL
+    and the artifacts dir it was given, and exits $FAKE_PYTEST_EXIT (default 0)."""
+    python = venv_dir / "bin" / "python"
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_text(
+        '#!/usr/bin/env bash\n'
+        'echo "python $* [url=$DSV_E2E_URL] [artifacts=${DSV_E2E_ARTIFACTS:-}]" >> "$FAKE_LOG"\n'
+        'exit "${FAKE_PYTEST_EXIT:-0}"\n'
+    )
+    python.chmod(0o755)
+
+
 def write_settings(repo, env_name, vault, account, host):
     """deploy/<env_name>.env as Ansible's dsv_app role writes it (Task 16)."""
     (repo / "deploy" / f"{env_name}.env").write_text(
@@ -85,3 +126,39 @@ def write_settings(repo, env_name, vault, account, host):
         "DSV_ANALYTICS_ADMIN_USER=dsv-analytics-admin\n"
         f"DSV_ANALYTICS_ROOT_URL=https://{host}/analytics/\n"
     )
+
+
+def check_doc_refs(page, user_made=()):
+    """Fail if a doc names a repo path, make target or relative link that
+    doesn't exist. Paths in user_made are gitignored files the operator makes
+    from an example, so only their folder has to exist. Paths with a <...>
+    placeholder are skipped."""
+    text = page.read_text()
+    paths = {
+        word.split(":")[0]
+        for span in re.findall(r"`([^`]+)`", text)
+        for word in span.split()
+        if re.match(r"(infra|docs|tests|src|scripts)/", word) and "<" not in word
+    }
+    assert paths
+    for path in paths:
+        if path in user_made:
+            assert (ROOT / path).parent.is_dir(), path
+        else:
+            assert (ROOT / path).exists(), path
+
+    make_text = (ROOT / "Makefile").read_text() + "".join(
+        p.read_text() for p in (ROOT / "infra" / "make").glob("*.mk")
+    )
+    targets = set(re.findall(r"^([a-z][a-z0-9-]*):", make_text, re.M))
+    for target in re.findall(r"make ([a-z][a-z0-9-]*)", text):
+        assert target in targets, target
+
+    for link in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", text):
+        assert (page.parent / link).exists(), link
+
+
+def check_no_ids(page):
+    """Fail if a doc holds a GUID (subscription, tenant or app ID)."""
+    text = page.read_text()
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text, re.I)

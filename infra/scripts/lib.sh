@@ -26,6 +26,12 @@ INFRA_SCRIPT=${INFRA_SCRIPT%.sh}
 # Commands to run when the script exits, in the order they were added.
 INFRA_EXIT_CMDS=()
 
+# dsv-state-check.sh's exit code for "the check ran and found something"
+# (leftovers, a leak). It differs from error codes, so iac-e2e.sh destroys
+# stg02 only on this code, never on a setup error.
+# shellcheck disable=SC2034
+readonly STATE_CHECK_FAILED=10
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------

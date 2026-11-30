@@ -12,17 +12,10 @@ SCRIPT = ROOT / "infra" / "scripts" / "dsv-kv-allow-home-ip.sh"
 
 
 @pytest.fixture
-def kv_env(tmp_path, fake_env):
-    env, log = fake_env
+def kv_env(sp_env):
+    env, log = sp_env
     env |= {
-        "DSV_ENV": "stg02",
         "TF_VAR_home_ip": "198.51.100.23",
-        "ARM_CLIENT_ID": "app-id-1",
-        "ARM_CLIENT_SECRET": "sp-secret",
-        "ARM_TENANT_ID": "tenant-1",
-        "ARM_SUBSCRIPTION_ID": "sub-1",
-        "AZURE_CONFIG_DIR": str(tmp_path / "az"),
-        "FAKE_AZ_USER": "app-id-1",
         "FAKE_AZ_KV_NAME": "kv-dsv-stg02",
         "FAKE_AZ_KV_IP_RULES": "203.0.113.7/32",
     }

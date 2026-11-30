@@ -30,6 +30,10 @@ def test_adds_only_the_missing_role_with_its_condition(fake_env):
     # The condition covers both adding and removing assignments.
     assert "roleAssignments/write" in line and "@Request[" in line
     assert "roleAssignments/delete" in line and "@Resource[" in line
+    # Only groups and service principals may get the roles, never a user.
+    for source in ("Request", "Resource"):
+        assert (f"@{source}[Microsoft.Authorization/roleAssignments:PrincipalType] "
+                "ForAnyOfAnyValues:StringEqualsIgnoreCase {'Group', 'ServicePrincipal'}") in line
 
 
 def test_condition_lists_every_allowed_role(fake_env):
@@ -59,6 +63,7 @@ def test_creates_the_custom_role_when_missing(fake_env):
     assert not any(line.startswith("az role definition update") for line in lines)
     role_json = role_def_json(log)
     assert "Microsoft.Storage/storageAccounts/listKeys/action" in role_json
+    assert "Microsoft.Storage/storageAccounts/regeneratekey/action" in role_json
     assert "Microsoft.Authorization/*/Delete" in role_json
     assert ROLE in role_json and f"/subscriptions/{SUB}" in role_json
 

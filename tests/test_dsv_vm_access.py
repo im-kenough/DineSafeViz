@@ -16,19 +16,13 @@ def vms(*entries):
 
 
 @pytest.fixture
-def access_env(tmp_path, fake_env):
-    env, log = fake_env
+def access_env(tmp_path, sp_env):
+    env, log = sp_env
     home = tmp_path  # fake_env sets HOME to tmp_path
     env |= {
-        "DSV_ENV": "stg02",
         "DSV_KNOWN_HOSTS": str(home / ".config" / "dsv" / "stg02.known_hosts"),
         "DSV_SSH_KEY": str(home / "id_test"),
-        "ARM_CLIENT_ID": "app-id-1",
-        "ARM_CLIENT_SECRET": "sp-secret",
-        "ARM_TENANT_ID": "tenant-1",
-        "ARM_SUBSCRIPTION_ID": "sub-1",
         "AZURE_CONFIG_DIR": str(home / ".config" / "dsv" / "az" / "stg02"),
-        "FAKE_AZ_USER": "app-id-1",
         "FAKE_AZ_VMS": vms(("vm01-dsv-stg02", "198.51.100.10")),
     }
     return env, log, home

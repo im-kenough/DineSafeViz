@@ -16,17 +16,13 @@ def tunnels(*ids):
 
 
 @pytest.fixture
-def cf_env(tmp_path, fake_env):
-    env, log = fake_env
+def cf_env(tmp_path, sp_env):
+    env, log = sp_env
+    del env["FAKE_AZ_USER"]  # signed out, so the script signs in
     env |= {
-        "DSV_ENV": "stg02",
         "CLOUDFLARE_API_TOKEN": API_TOKEN,
         "TF_VAR_cloudflare_account_id": "acct123",
-        "ARM_CLIENT_ID": "app-id-1",
         "ARM_CLIENT_SECRET": SP_SECRET,
-        "ARM_TENANT_ID": "tenant-1",
-        "ARM_SUBSCRIPTION_ID": "sub-1",
-        "AZURE_CONFIG_DIR": str(tmp_path / "az"),
         "FAKE_CF_API_TOKEN": API_TOKEN,
         "FAKE_CF_TUNNELS": tunnels("tun-1"),
         "FAKE_CF_TUNNEL_TOKEN": TUNNEL_TOKEN,

@@ -24,12 +24,19 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 readonly E2E_ENV=stg02
 # The browser tests (tests/e2e) always target stg02's site, never prod's.
 readonly E2E_URL=https://stg02.dinesafeviz.com
-E2E_VENV=$HOME/.cache/dsv-e2e/venv
+# The browser-test venv. make dsv-iac-e2e sets it; cmd_run checks it.
+E2E_VENV=${E2E_VENV:-}
 
 CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv-iac-e2e
 LOCK_FILE=$CACHE_DIR/lock
 # Seconds to wait for another run to finish. Tests set it lower.
 LOCK_WAIT=${DSV_IAC_E2E_LOCK_WAIT:-5400}
+# Seconds to wait between destroying stg02 and building it again. Azure
+# can still be deleting a resource after Terraform says it's gone, and
+# making one with the same name then fails with 409 Conflict.
+RECREATE_WAIT=${DSV_IAC_E2E_RECREATE_WAIT:-300}
+# Touched after each destroy, so the next run knows when it happened.
+DESTROYED_AT=$CACHE_DIR/last-destroy
 EXIT_LOCK_TIMEOUT=4
 
 # Set by start_logs and step.
@@ -70,12 +77,14 @@ start_logs() {
 
 # Runs step $1: the command in the rest of the arguments. Its output is
 # shown and saved to NN-<step>.log. Returns the command's exit status.
+# The step doesn't get the lock (fd 9): a process it leaves running, like a
+# stray Terraform provider, would otherwise block every later run.
 step() {
   STEP_NAME=$1
   shift
   STEP_NO=$((STEP_NO + 1))
   info "step $STEP_NO: $STEP_NAME"
-  "$@" 2>&1 | tee "$LOG_DIR/$(printf '%02d' "$STEP_NO")-$STEP_NAME.log"
+  { "$@" 2>&1 | tee "$LOG_DIR/$(printf '%02d' "$STEP_NO")-$STEP_NAME.log"; } 9>&-
 }
 
 # Says which step failed, where its log is, and how to clean up. Exits 1.
@@ -113,14 +122,14 @@ rerun_unchanged() {
   fi
 }
 
-# Runs the tests/e2e browser tests against stg02's site. Screenshots of
-# failures land in the run's log dir.
+# Runs the tests/e2e browser tests against stg02's site. Screenshots and
+# failure files (tests/e2e/conftest.py) land in the run's log dir.
 browser_tests() {
-  make -C "$INFRA_REPO" --no-print-directory "$E2E_VENV/.installed"
+  local artifacts=$LOG_DIR/browser
   (
     cd "$INFRA_REPO"
-    DSV_E2E_URL=$E2E_URL "$E2E_VENV/bin/python" -m pytest tests/e2e \
-      --browser chromium --output "$LOG_DIR/browser" --screenshot only-on-failure
+    DSV_E2E_URL=$E2E_URL DSV_E2E_ARTIFACTS=$artifacts "$E2E_VENV/bin/python" -m pytest tests/e2e \
+      --browser chromium --output "$artifacts" --screenshot only-on-failure
   )
 }
 
@@ -128,7 +137,20 @@ browser_tests() {
 destroy_steps() {
   step destroy-dsv-vms make_stg02 destroy-dsv-vms \
     && step destroy-dsv-infra make_stg02 destroy-dsv-infra \
+    && touch "$DESTROYED_AT" \
     && step confirm-gone state_check gone
+}
+
+# Waits until RECREATE_WAIT seconds have passed since the last destroy
+# (by any run or clean). No wait if stg02 was never destroyed here.
+wait_after_destroy() {
+  [[ -f $DESTROYED_AT ]] || return 0
+  local since left
+  since=$(($(date +%s) - $(stat -c %Y "$DESTROYED_AT")))
+  left=$((RECREATE_WAIT - since))
+  ((left > 0)) || return 0
+  info "waiting $left s for Azure to finish deleting stg02's old resources"
+  sleep "$left"
 }
 
 # ---------------------------------------------------------------------------
@@ -136,12 +158,20 @@ destroy_steps() {
 # ---------------------------------------------------------------------------
 
 cmd_run() {
+  # make dsv-iac-e2e installs the browser test venv first and sets its path
+  # (infra/make/test.mk). Check it before building anything on Azure.
+  [[ -n $E2E_VENV && -x $E2E_VENV/bin/python ]] || die "no browser test tools. Run: make dsv-iac-e2e"
   take_lock
   start_logs
-  if ! step check-gone state_check gone; then
+  local rc=0
+  step check-gone state_check gone || rc=$?
+  if ((rc == STATE_CHECK_FAILED)); then
     info "stg02 has leftovers from an earlier run; destroying them first"
     destroy_steps || fail
+  elif ((rc != 0)); then
+    fail
   fi
+  wait_after_destroy
   step dsv-infra make_stg02 dsv-infra || fail
   step dsv-vms make_stg02 dsv-vms || fail
   step deploy-dsv-app make_stg02 deploy-dsv-app || fail
@@ -156,10 +186,13 @@ cmd_run() {
 cmd_clean() {
   take_lock
   start_logs
-  if step check-gone state_check gone; then
+  local rc=0
+  step check-gone state_check gone || rc=$?
+  if ((rc == 0)); then
     info "stg02 is already gone"
     return
   fi
+  ((rc == STATE_CHECK_FAILED)) || fail
   destroy_steps || fail
   info "stg02 destroyed"
 }

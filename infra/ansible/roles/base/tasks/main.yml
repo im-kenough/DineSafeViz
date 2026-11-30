@@ -1,7 +1,8 @@
 ---
 # Upgrade and reboot on first setup only. Later reruns leave patching to
-# unattended-upgrades and Azure Update Manager's window, so they never
-# reboot a running env.
+# Azure Update Manager's window, so they never reboot a running env.
+# Azure owns the auto-update settings (patch_mode AutomaticByPlatform turns
+# unattended-upgrades off), so this role doesn't touch them.
 - name: Check whether first-setup upgrade already ran
   ansible.builtin.stat:
     path: /var/lib/dsv/base-upgraded
@@ -19,19 +20,7 @@
     name:
       - curl
       - jq
-      - unattended-upgrades
     state: present
-
-# Daily security updates keep running next to Azure Update Manager's window.
-- name: Keep daily unattended security upgrades on
-  ansible.builtin.copy:
-    dest: /etc/apt/apt.conf.d/20auto-upgrades
-    content: |
-      APT::Periodic::Update-Package-Lists "1";
-      APT::Periodic::Unattended-Upgrade "1";
-    owner: root
-    group: root
-    mode: "0644"
 
 - name: Check whether the upgrade needs a reboot
   ansible.builtin.stat:

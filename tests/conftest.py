@@ -30,6 +30,26 @@ def fake_env(tmp_path):
 
 
 @pytest.fixture
+def sp_env(tmp_path, fake_env):
+    """fake_env plus what dsv-env.sh sets for stg02: DSV_ENV and the service
+    principal's ARM_* keys, already signed in to the fake az.
+
+    Returns (env, log_path).
+    """
+    env, log = fake_env
+    env |= {
+        "DSV_ENV": "stg02",
+        "ARM_CLIENT_ID": "app-id-1",
+        "ARM_CLIENT_SECRET": "sp-secret",
+        "ARM_TENANT_ID": "tenant-1",
+        "ARM_SUBSCRIPTION_ID": "sub-1",
+        "AZURE_CONFIG_DIR": str(tmp_path / "az"),
+        "FAKE_AZ_USER": "app-id-1",  # already signed in, so az_login skips login
+    }
+    return env, log
+
+
+@pytest.fixture
 def vm_repo(tmp_path, fake_env):
     """A copy of scripts/, deploy/ (examples copied to the real names) and the
     migrations, run with fake_env and a fake Key Vault holding SECRETS.

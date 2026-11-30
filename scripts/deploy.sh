@@ -74,6 +74,18 @@ load_data() {
   echo "deploy: warning: the data load failed; serving the data already in the database" >&2
 }
 
+# Reads the search table and its indexes into memory, so the first searches
+# after a load don't time out on a small VM. The indexes go into Postgres's
+# own cache ('buffer'); the table, bigger than that cache, into the OS's
+# ('read'). A failure only warns: the site works, just slower at first.
+warm_search_cache() {
+  docker compose exec -T dsv-db sh -c 'psql -q -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
+    SELECT pg_prewarm('\''inspections_establishment_name_trgm_idx'\''),
+           pg_prewarm('\''inspections_establishment_address_trgm_idx'\''),
+           pg_prewarm('\''inspections'\'', '\''read'\'')"' >/dev/null \
+    || echo "deploy: warning: couldn't warm the search cache; the first searches may be slow" >&2
+}
+
 # Writes .env, builds and starts the stack, then loads stg's raw zone.
 deploy_dev() {
   scripts/fetch-secrets.sh dev
@@ -137,6 +149,7 @@ $dirty"
   docker compose --profile pipeline pull --quiet
   start_stack --no-build
   load_data "$env_name"
+  warm_search_cache
 
   # 6. Smoke test: start_stack checked nginx reaches the app; check the VM's
   # network isolation and that the tunnel is connected.
