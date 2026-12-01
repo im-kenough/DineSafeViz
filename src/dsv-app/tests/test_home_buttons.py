@@ -49,9 +49,9 @@ def test_hero_button_hover_left_to_nav_btn_rule():
 def test_explore_cards_have_call_to_action(client):
     explore = _home_explore(client)
     cards = re.findall(r'<a href="([^"]+)" class="day-box nav-card">(.*?)</a>', explore, flags=re.S)
-    assert [href for href, _ in cards] == ["/inspections", "/dashboard"]
-    assert '<span class="nav-cta">View inspections <span aria-hidden="true">→</span></span>' in cards[0][1]
-    assert '<span class="nav-cta">Open dashboard <span aria-hidden="true">→</span></span>' in cards[1][1]
+    assert [href for href, _ in cards] == ["/dashboard", "/inspections"]
+    assert '<span class="nav-cta">View inspections <span aria-hidden="true">→</span></span>' in cards[1][1]
+    assert '<span class="nav-cta">Open dashboard <span aria-hidden="true">→</span></span>' in cards[0][1]
 
 
 def test_nav_cta_style():
