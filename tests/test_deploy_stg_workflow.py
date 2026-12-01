@@ -80,6 +80,15 @@ def test_deploy_runs_command_and_fails_unless_exit_zero():
     assert re.search(r"Deploy .*GITHUB_STEP_SUMMARY", JOB)
 
 
+def test_missing_app_fails_with_install_hint():
+    assert "if [ -d /home/dsv-vm-admin/DineSafeViz ]; then" in JOB
+    assert "else echo DSV_APP_NOT_INSTALLED; fi" in JOB
+    assert '[[ "${message}" == *DSV_APP_NOT_INSTALLED* ]]' in JOB
+    assert "make deploy-dsv-app env=${DSV_ENV}" in JOB
+    assert re.search(r'echo "::error::\$\{hint\}"', JOB)
+    assert re.search(r"hint.*GITHUB_STEP_SUMMARY", JOB)
+
+
 def test_run_blocks_use_env_not_expressions():
     blocks = run_blocks()
     assert len(blocks) == 4
