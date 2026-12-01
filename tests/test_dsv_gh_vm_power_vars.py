@@ -20,9 +20,9 @@ def test_sets_the_three_vars_on_the_env_github_environment(gh_env):
     lines = calls(log)
     assert ran(lines, "az ad app list --display-name app-dsv-stg02-gh-vm-power")
     assert ran(lines, "gh api -X PUT repos/{owner}/{repo}/environments/stg02")
-    assert "gh variable set AZURE_CLIENT_ID --env stg02 --body client-9" in lines
-    assert "gh variable set AZURE_TENANT_ID --env stg02 --body tenant-1" in lines
-    assert "gh variable set AZURE_SUBSCRIPTION_ID --env stg02 --body sub-1" in lines
+    assert "gh secret set AZURE_CLIENT_ID --env stg02 --body client-9" in lines
+    assert "gh secret set AZURE_TENANT_ID --env stg02 --body tenant-1" in lines
+    assert "gh secret set AZURE_SUBSCRIPTION_ID --env stg02 --body sub-1" in lines
 
 
 def test_no_app_sets_nothing(gh_env):

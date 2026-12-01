@@ -34,4 +34,4 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
 
 ## Prerequisites
 
-- The environment's vars `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the OIDC identity's role on the VM. `make dsv-infra` sets all of these (`infra/scripts/dsv-gh-vm-power-vars.sh`), so `gh` must be logged in with admin rights on the repo
+- The environment's secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the OIDC identity's role on the VM. `make dsv-infra` sets all of these (`infra/scripts/dsv-gh-vm-power-vars.sh`), so `gh` must be logged in with admin rights on the repo
