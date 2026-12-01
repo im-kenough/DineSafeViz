@@ -196,9 +196,8 @@ h2.page-heading {
 .search-form button { font-family: inherit; cursor: pointer; }
 /* hero: filled as the page's main action; hover falls through to .nav-btn:hover */
 .hero-search button { background: var(--accent); color: var(--bg); }
-/* nav: the form fills the gap after the tabs and takes over .social-links' job of pushing the icons right */
+/* nav: the form fills the gap after the tabs, pushed flush right */
 .nav-search { flex: 1 1 18rem; max-width: 30rem; margin-left: auto; }
-.nav-search + .social-links { margin-left: 0; }
 .hero-search { max-width: 36rem; margin: 1.5rem auto 0; }
 .hero-search input { padding: 0.75rem 1rem; }
 
@@ -403,14 +402,6 @@ footer {
     line-height: 1.4;
 }
 
-/* ── social links ───────────────────────────────────────── */
-.social-links {
-    margin-left: auto;
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-}
-
 /* ── inspections dropdown ───────────────────────────────── */
 .dropdown { position: relative; }
 
@@ -447,9 +438,9 @@ footer {
     color: var(--text-muted);
 }
 
-/* ── below desktop (≤ 1023px): the search drops under the tabs ── */
+/* ── below desktop (≤ 1023px): the search takes a full row under the tabs ── */
 @media (max-width: 1023px) {
-    .nav-search { max-width: none; margin-left: 0; }
+    .nav-search { flex: 1 1 100%; max-width: none; }
     .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -460,15 +451,12 @@ footer {
         padding: 0 0.75rem;
     }
 
-    /* tabs share the first row; icon-only social links take the second */
+    /* tabs share the first row */
     .tabs { position: relative; gap: 0.25rem; }
     .tabs > a,
     .tabs > .dropdown { flex: 1 1 auto; }
     .tabs > a,
     .dropdown > summary { padding: 0.5rem 0.35rem; }
-    .social-links { margin-left: 0; }
-    /* search gets its own full-width row under the tabs */
-    .nav-search { flex: 1 1 100%; }
     /* slimmer side padding so the placeholder fits on 320px phones */
     .hero-search input { padding-inline: 0.75rem; }
 
@@ -511,19 +499,11 @@ footer {
     body {
         margin: 1.25rem auto;
         padding: 0 1.25rem;
-    }
-
-    /* search takes its own row under the tabs, with the icons after it in both DOM and visual order.
-       The basis leaves 10rem for the icons (3 x 44px + gaps = 9.25rem), so the search wraps
-       below the tabs but the icons still fit beside it. */
-    .nav-search { flex: 1 1 calc(100% - 10rem); }
-}
+    }}
 
 /* ── touch widths (≤ 1279px: mobile, tablet, iPad landscape) */
-/* nav social links drop their labels so the search fits; icons sized to a 44x44 tap target */
+/* search sized to a 44px tap target */
 @media (max-width: 1279px) {
-    .link-label { display: none; }
-    .social-links .nav-btn { min-width: 44px; min-height: 44px; padding: 0; }
     .search-form input,
     .search-form button { min-height: 44px; }
 }
@@ -597,8 +577,10 @@ footer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 0.5rem;
     margin: 0 0 0.5rem;
+    text-align: center;
 }
 .badge {
     padding: 0.1rem 0.5rem;
