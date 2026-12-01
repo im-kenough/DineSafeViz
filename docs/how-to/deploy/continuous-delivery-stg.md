@@ -31,6 +31,8 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 - The job log shows the last 4 KB of deploy output
   - Failing service logs are at the end
 - The line `DSV_DEPLOY_EXIT=` shows the exit code `deploy.sh` returned
+- `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
+  - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
 
 ## Limits
 
