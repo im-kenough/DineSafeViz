@@ -1,6 +1,6 @@
 # Start or deallocate a VM
 
-Workflow: `.github/workflows/vm-power.yml` (manual only, no schedule).
+Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
 
 ## Run it
 
@@ -9,6 +9,7 @@ Workflow: `.github/workflows/vm-power.yml` (manual only, no schedule).
   - **environment**: `stg01`, `stg02` or `prod01`
   - **action**: `start` or `deallocate`
 - Click **Run workflow**
+- A schedule also deallocates `stg01` and `stg02` (never `prod01`) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
 
 ## prod01 needs approval
 
