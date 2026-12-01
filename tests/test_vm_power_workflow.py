@@ -17,10 +17,24 @@ def has_line(pattern):
 
 # --- Trigger and inputs ------------------------------------------------------
 
-def test_starts_with_comment_and_only_manual_trigger():
+def test_starts_with_comment_and_manual_or_schedule_trigger():
     assert TEXT.startswith("# ")
     assert has_line(r"^on:\n  workflow_dispatch:$")
-    assert not has_line(r"^  (schedule|push|pull_request\w*|workflow_run):")
+    assert not has_line(r"^  (push|pull_request\w*|workflow_run):")
+
+
+def test_schedule_has_exactly_weeknight_and_saturday_crons():
+    block = re.search(r"^  schedule:\n((?:    .*\n)+)", TEXT, re.MULTILINE)
+    assert block
+    crons = re.findall(r"cron: '([^']+)'", block.group(1))
+    assert crons == ["0 4 * * 1-5", "30 9 * * 6"]
+
+
+def test_schedule_matrix_is_stg_only():
+    assert has_line(r"^      fail-fast: false$")
+    m = re.search(r"^        env: \$\{\{ github\.event_name == 'schedule' && fromJSON\('(\[.*?\])'\) \|\| fromJSON\(format\('\[\"\{0\}\"\]', inputs\.environment\)\) \}\}$", TEXT, re.MULTILINE)
+    assert m
+    assert m.group(1) == '["stg01","stg02"]'
 
 
 def test_inputs_are_required_choices():
@@ -38,8 +52,9 @@ def test_inputs_are_required_choices():
 def test_permissions_and_environment():
     assert has_line(r"^permissions: (\{\}|\n  contents: read)$")
     assert has_line(r"^    permissions:\n      id-token: write\n      contents: read$")
-    assert has_line(r"^    environment: \$\{\{ inputs\.environment \}\}$")
-    assert has_line(r"^concurrency: .*inputs\.environment")
+    assert has_line(r"^    environment: \$\{\{ matrix\.env \}\}$")
+    assert has_line(r"^    concurrency: .*matrix\.env")
+    assert has_line(r"^    name: .*matrix\.env")
 
 
 # --- Steps -------------------------------------------------------------------
@@ -59,8 +74,8 @@ def test_azure_login_uses_environment_vars():
 
 
 def test_run_step_uses_env_vars_and_never_stops():
-    assert has_line(r"^          DSV_ENV: \$\{\{ inputs\.environment \}\}$")
-    assert has_line(r"^          VM_ACTION: \$\{\{ inputs\.action \}\}$")
+    assert has_line(r"^          DSV_ENV: \$\{\{ matrix\.env \}\}$")
+    assert has_line(r"^          VM_ACTION: \$\{\{ inputs\.action \|\| 'deallocate' \}\}$")
     script = TEXT.split("        run: |\n", 1)[1]
     assert "${{" not in script
     assert "az vm stop" not in TEXT
