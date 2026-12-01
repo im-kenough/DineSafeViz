@@ -40,7 +40,7 @@ def test_azure_login_pinned_like_vm_power():
     sha = re.search(r"uses: azure/login@([0-9a-f]{40})", VM_POWER).group(1)
     assert has_line(rf"uses: azure/login@{sha} # v\d")
     for key, var in [("client-id", "CLIENT_ID"), ("tenant-id", "TENANT_ID"), ("subscription-id", "SUBSCRIPTION_ID")]:
-        assert has_line(rf"^          {key}: \$\{{\{{ vars\.AZURE_{var} \}}\}}$")
+        assert has_line(rf"^          {key}: \$\{{\{{ secrets\.AZURE_{var} \}}\}}$")
 
 
 # --- Skip steps ---------------------------------------------------------------

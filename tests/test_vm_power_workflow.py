@@ -67,10 +67,10 @@ def test_every_action_is_sha_pinned_with_version_comment():
         assert re.fullmatch(r" # v\d.*", rest), ref
 
 
-def test_azure_login_uses_environment_vars():
+def test_azure_login_uses_environment_secrets():
     assert has_line(r"uses: azure/login@[0-9a-f]{40} # v\d")
     for key, var in [("client-id", "CLIENT_ID"), ("tenant-id", "TENANT_ID"), ("subscription-id", "SUBSCRIPTION_ID")]:
-        assert has_line(rf"^          {key}: \$\{{\{{ vars\.AZURE_{var} \}}\}}$")
+        assert has_line(rf"^          {key}: \$\{{\{{ secrets\.AZURE_{var} \}}\}}$")
 
 
 def test_run_step_uses_env_vars_and_never_stops():
