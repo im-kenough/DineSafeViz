@@ -55,20 +55,6 @@
         <a href="{{ url_for('info') }}" class="nav-btn {{ 'active' if request.endpoint == 'info' else '' }}">Info</a>
         {# The home page has its own, larger form in the hero. #}
         {% if request.endpoint != 'home' %}{{ search_form('nav-q', 'nav-search', q or '') }}{% endif %}
-        <div class="social-links">
-            <a class="nav-btn icon-btn" href="https://github.com/im-kenough/DineSafeViz" target="_blank" rel="noopener" aria-label="DineSafeViz on GitHub (opens in new tab)">
-                {{ icon("github") }}
-                <span class="link-label">GitHub</span>
-            </a>
-            <a class="nav-btn icon-btn" href="https://www.linkedin.com/in/kenneth-yyz" target="_blank" rel="noopener" aria-label="Kenneth Ho on LinkedIn (opens in new tab)">
-                {{ icon("linkedin") }}
-                <span class="link-label">LinkedIn</span>
-            </a>
-            <a class="nav-btn icon-btn" href="https://kennethho.ca" target="_blank" rel="noopener" aria-label="kennethho.ca, Kenneth Ho's personal website (opens in new tab)">
-                {{ icon("globe") }}
-                <span class="link-label">kennethho.ca</span>
-            </a>
-        </div>
     </nav>
     <main>
     {% block content %}{% endblock %}

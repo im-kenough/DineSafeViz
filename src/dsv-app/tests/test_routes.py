@@ -56,11 +56,22 @@ def test_home_icons_use_shared_sprite(client):
         assert f'<use href="#icon-{name}"/>' in html
 
 
-def test_nav_social_links_have_aria_labels(client):
-    html = client.get("/info").data.decode()
-    for href in ("https://kennethho.ca", "https://www.linkedin.com/in/kenneth-yyz", "https://github.com/im-kenough/DineSafeViz"):
-        assert f'href="{href}" target="_blank" rel="noopener" aria-label=' in html
-    assert 'aria-label="kennethho.ca, Kenneth Ho\'s personal website (opens in new tab)"' in html
+def test_nav_has_no_social_links(client):
+    for path in ("/info", "/dashboard"):
+        html = client.get(path).data.decode()
+        assert "social-links" not in html
+        assert "nav-search" in html
+        nav = html[html.index("<nav"):html.index("</nav>")]
+        for domain in ("github.com", "linkedin.com", "kennethho.ca"):
+            assert domain not in nav
+
+
+def test_css_nav_search_right_aligned_without_social_links():
+    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    assert ".social-links" not in css
+    assert ".link-label" not in css
+    assert "margin-left: 0" not in css.split(".nav-search {", 2)[2].split("}")[0]
+    assert "calc(100% - 10rem)" not in css
 
 
 def test_info_page(client):
