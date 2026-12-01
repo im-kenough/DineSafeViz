@@ -12,15 +12,15 @@
         <section class="day-box explore" aria-labelledby="explore-heading">
             <h2 id="explore-heading">Explore</h2>
             <div class="nav-grid">
-                <a href="{{ url_for('index') }}" class="day-box nav-card">
-                    <h3>Inspections</h3>
-                    <p>See every inspection, quarter by quarter, down to the day.</p>
-                    <span class="nav-cta">View inspections <span aria-hidden="true">→</span></span>
-                </a>
                 <a href="{{ url_for('dashboard') }}" class="day-box nav-card">
                     <h3>Dashboard</h3>
                     <p>See how inspection results change over time across the city.</p>
                     <span class="nav-cta">Open dashboard <span aria-hidden="true">→</span></span>
+                </a>
+                <a href="{{ url_for('index') }}" class="day-box nav-card">
+                    <h3>Inspections</h3>
+                    <p>See every inspection, quarter by quarter, down to the day.</p>
+                    <span class="nav-cta">View inspections <span aria-hidden="true">→</span></span>
                 </a>
             </div>
         </section>
