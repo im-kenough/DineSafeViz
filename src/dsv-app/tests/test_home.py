@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import psycopg2
@@ -101,10 +102,21 @@ def test_home_renders_about_card(client):
     assert 'aria-labelledby="about-heading"' in card
     assert 'href="https://github.com/im-kenough/DineSafeViz" target="_blank" rel="noopener"' in card
     assert 'href="https://kennethho.ca" target="_blank" rel="noopener"' in card
+    assert 'href="https://www.linkedin.com/in/kenneth-yyz" target="_blank" rel="noopener"' in card
+    assert '<use href="#icon-linkedin"/>' in card
+    assert card.count("(opens in new tab)") == 3
     assert "(opens in new tab)" in card
     assert "Not affiliated with the City of Toronto." in card
     # sits under Explore
     assert html.index('class="hero"') < html.index('id="explore-heading"') < html.index('id="about-heading"')
+
+
+def test_about_heading_is_centred():
+    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    rule = css[css.rindex(".about h2 {"):]
+    rule = rule[:rule.index("}")]
+    assert "justify-content: center" in rule
+    assert "text-align: center" in rule
 
 
 def test_home_route_renders_without_db(client):
