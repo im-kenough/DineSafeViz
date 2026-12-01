@@ -1,5 +1,5 @@
 # Manually starts or deallocates one DineSafeViz VM (stg01, stg02, prod01)
-# from the Actions tab. Logs in to Azure with OIDC using the chosen GitHub
+# from the Actions tab, and deallocates stg01 and stg02 on a nightly schedule. Logs in to Azure with OIDC using the chosen GitHub
 # environment's vars, so prod01 waits for that environment's required reviewer.
 # Deallocate (not stop) releases the compute, so the VM stops being billed.
 name: VM power
@@ -17,19 +17,27 @@ on:
         type: choice
         options: [start, deallocate]
         required: true
+  # Cron is UTC: Sun-Thu 23:00 EST, and Sat 04:30 EST after patching. stg only.
+  schedule:
+    - cron: '0 4 * * 1-5'
+    - cron: '30 9 * * 6'
 
 permissions: {}
 
-# Two runs on the same VM wait for each other instead of overlapping.
-concurrency: vm-power-${{ inputs.environment }}
-
 jobs:
   vm-power:
-    name: ${{ inputs.action }} vm01-dsv-${{ inputs.environment }}
+    name: ${{ inputs.action || 'deallocate' }} vm01-dsv-${{ matrix.env }}
+    # Schedule: both stg VMs (never prod). Manual: the one chosen VM.
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ github.event_name == 'schedule' && fromJSON('["stg01","stg02"]') || fromJSON(format('["{0}"]', inputs.environment)) }}
+    # Two runs on the same VM wait for each other instead of overlapping.
+    concurrency: vm-power-${{ matrix.env }}
     permissions:
       id-token: write
       contents: read
-    environment: ${{ inputs.environment }}
+    environment: ${{ matrix.env }}
     runs-on: ubuntu-latest
     steps:
       - name: Log in to Azure (OIDC)
@@ -42,8 +50,8 @@ jobs:
       # Inputs arrive as env vars, never inlined into the script.
       - name: Start or deallocate the VM
         env:
-          DSV_ENV: ${{ inputs.environment }}
-          VM_ACTION: ${{ inputs.action }}
+          DSV_ENV: ${{ matrix.env }}
+          VM_ACTION: ${{ inputs.action || 'deallocate' }}
         run: |
           case "${VM_ACTION}" in
             start|deallocate) ;;
