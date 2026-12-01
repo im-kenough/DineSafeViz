@@ -19,6 +19,7 @@ SECRETS=(
   DSV_DB_PASSWORD=dsv-db-password
   DSV_DB_MIGRATOR_PASSWORD=dsv-db-migrator-password
   DSV_DB_APP_PASSWORD=dsv-db-app-password
+  DSV_DB_GRAFANA_PASSWORD=dsv-db-grafana-password
   DSV_ANALYTICS_ADMIN_PASSWORD=dsv-analytics-admin-password
 )
 

@@ -7,12 +7,13 @@ locals {
     env        = var.env
     managed_by = "terraform"
   }
-  # scripts/fetch-secrets.sh reads these four, plus dsv-tunnel-token, which
+  # scripts/fetch-secrets.sh reads these five, plus dsv-tunnel-token, which
   # infra/scripts/dsv-put-tunnel-token.sh writes.
   secret_names = [
     "dsv-db-password",
     "dsv-db-migrator-password",
     "dsv-db-app-password",
+    "dsv-db-grafana-password",
     "dsv-analytics-admin-password",
   ]
 }

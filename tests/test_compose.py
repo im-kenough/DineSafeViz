@@ -36,6 +36,14 @@ def test_local_db_role_passwords_default_to_todays_values(local):
     env = local["services"]["dsv-db"]["environment"]
     assert env["DSV_DB_APP_PASSWORD"] == "dinesafe_app"
     assert env["DSV_DB_MIGRATOR_PASSWORD"] == "dinesafe_migrator"
+    assert env["DSV_DB_GRAFANA_PASSWORD"] == "dinesafe_grafana"
+
+
+def test_local_grafana_and_app_use_their_own_roles(local):
+    services = local["services"]
+    assert services["dsv-analytics"]["environment"]["DSV_DB_USER"] == "dinesafe_grafana"
+    assert services["dsv-analytics"]["environment"]["DSV_DB_PASSWORD"] == "dinesafe_grafana"
+    assert services["dsv-app"]["environment"]["DSV_DB_USER"] == "dinesafe_app"
 
 
 # Postgres always listens on 5432 inside dsv-db, so clients can't be told otherwise.
@@ -153,9 +161,12 @@ def test_vm_minimal_capabilities(vm):
 def test_vm_secrets_come_from_env_not_local_defaults(vm):
     services = vm["services"]
     assert services["dsv-app"]["environment"]["DSV_DB_PASSWORD"] == "test-app-pw"
-    assert services["dsv-analytics"]["environment"]["DSV_DB_PASSWORD"] == "test-app-pw"
+    assert services["dsv-analytics"]["environment"]["DSV_DB_USER"] == "dinesafe_grafana"
+    assert services["dsv-analytics"]["environment"]["DSV_DB_PASSWORD"] == "test-grafana-pw"
+    assert services["dsv-app"]["environment"]["DSV_DB_USER"] == "dinesafe_app"
     assert services["dsv-db"]["environment"]["DSV_DB_APP_PASSWORD"] == "test-app-pw"
     assert services["dsv-db"]["environment"]["DSV_DB_MIGRATOR_PASSWORD"] == "test-migrator-pw"
+    assert services["dsv-db"]["environment"]["DSV_DB_GRAFANA_PASSWORD"] == "test-grafana-pw"
     assert services["dsv-tunnel"]["environment"]["TUNNEL_TOKEN"] == "test-tunnel-token"
     assert services["dsv-pipeline"]["environment"]["DSV_DB_PASSWORD"] == "test-migrator-pw"
 
@@ -178,7 +189,7 @@ def test_vm_nginx_mounts_the_snippets(vm):
 
 @pytest.mark.parametrize("var", [
     "DSV_VERSION", "DSV_APP_DIGEST", "DSV_PIPELINE_DIGEST", "DSV_DB_PASSWORD", "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD",
-    "DSV_ANALYTICS_ADMIN_PASSWORD", "DSV_ANALYTICS_ROOT_URL", "DSV_TUNNEL_TOKEN",
+    "DSV_DB_GRAFANA_PASSWORD", "DSV_ANALYTICS_ADMIN_PASSWORD", "DSV_ANALYTICS_ROOT_URL", "DSV_TUNNEL_TOKEN",
 ])
 def test_vm_refuses_to_start_without_required_values(tmp_path, var):
     lines = [
@@ -227,9 +238,10 @@ def test_dev_env_reaches_every_service(vm_repo):
     assert db["POSTGRES_PASSWORD"] == "dev-db-password"
     assert db["DSV_DB_APP_PASSWORD"] == "dev-db-app-password"
     assert db["DSV_DB_MIGRATOR_PASSWORD"] == "dev-db-migrator-password"
+    assert db["DSV_DB_GRAFANA_PASSWORD"] == "dev-db-grafana-password"
     assert services.get("dsv-pipeline") is None  # profile off by default
-    for name in ("dsv-app", "dsv-analytics"):
-        assert services[name]["environment"]["DSV_DB_PASSWORD"] == "dev-db-app-password"
+    assert services["dsv-app"]["environment"]["DSV_DB_PASSWORD"] == "dev-db-app-password"
+    assert services["dsv-analytics"]["environment"]["DSV_DB_PASSWORD"] == "dev-db-grafana-password"
     grafana = services["dsv-analytics"]["environment"]
     assert grafana["GF_SECURITY_ADMIN_PASSWORD"] == "dev-analytics-admin-password"
     assert grafana["GF_SERVER_ROOT_URL"] == "http://localhost:8080/analytics/"

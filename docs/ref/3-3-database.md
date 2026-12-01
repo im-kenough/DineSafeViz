@@ -121,13 +121,19 @@ For how search uses these indexes, see [Restaurant search](3-11-search.md).
 
 ### Roles and grants
 
-Three roles. The pipeline and readers never use the superuser.
+Four roles. The pipeline and readers never use the superuser.
 
 | Role                                   | `inspections`, `load_log`    | Other                                                                             |
 | -------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------- |
 | Superuser (`DSV_DB_USER`, `dsv_admin`) | Owner                        | Runs `init.sql` and every migration.                                              |
 | `dinesafe_migrator`                    | `SELECT`, `INSERT`, `DELETE` | `USAGE` on both sequences. No `UPDATE`, `TRUNCATE`, `CREATE`, or `DROP`.          |
 | `dinesafe_app`                         | `SELECT`                     | `statement_timeout = 10s`. Default privileges grant it `SELECT` on future tables. |
+| `dinesafe_grafana`                     | `SELECT`                     | Grafana's role. `statement_timeout = 10s`, 5 connections. Can't see the app's query text. |
+
+- `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
+  password, since `set-passwords.sh` doesn't rerun. Set it once, from
+  `DSV_DB_GRAFANA_PASSWORD`:
+  - `docker compose exec dsv-db psql -U "$DSV_DB_USER" -d dinesafe -c "ALTER ROLE dinesafe_grafana PASSWORD '<password>'"`
 
 ### Schema lifecycle
 
