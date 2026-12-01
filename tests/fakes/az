@@ -18,6 +18,7 @@
 # "role-definition: ..." lines. The command whose first two words are
 # $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
 # set, keyvault secret show prints the file named after -n in that dir.
+# `ad app list` prints $FAKE_AZ_APP_ID.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -122,6 +123,9 @@ case "$1 $2" in
   "vm run-command")
     printf 'Enable succeeded: \n[stdout]\n%s\n\n[stderr]\n\n' \
       "${FAKE_AZ_HOST_KEY-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEHOSTKEY root@vm01}"
+    ;;
+  "ad app")
+    echo "${FAKE_AZ_APP_ID-}"
     ;;
   "group exists")
     echo "${FAKE_AZ_GROUP_EXISTS:-true}"

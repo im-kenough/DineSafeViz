@@ -19,10 +19,12 @@ export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 ## Build or update the env's Azure resources and Cloudflare tunnel
 ## - Allow my home IP to the env's KV firewall
 ## - Build AZ infra + Cloudflare tunnel with terraform
+## - Point the env's GitHub Environment at its new VM power login
 ## - Upload Cloudflare tunnel token to the env's KV
 dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra apply
+	$(DSV_RUN) infra/scripts/dsv-gh-vm-power-vars.sh
 	$(DSV_TF) 15-cloudflare apply
 	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
 
