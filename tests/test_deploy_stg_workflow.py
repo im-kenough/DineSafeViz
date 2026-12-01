@@ -62,6 +62,12 @@ def test_power_state_check_skips_when_vm_off():
     assert has_line(r"^        if: steps\.power\.outputs\.running == 'true'$")
 
 
+def test_target_env_must_be_stg():
+    assert has_line(r"^          DSV_ENV: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
+    assert '[[ "${DSV_ENV}" =~ ^stg[0-9]*$ ]]' in JOB
+    assert re.search(r"not a stg environment.*\n\s+exit 1", JOB)
+
+
 # --- Deploy -------------------------------------------------------------------
 
 def test_deploy_runs_command_and_fails_unless_exit_zero():
@@ -76,7 +82,7 @@ def test_deploy_runs_command_and_fails_unless_exit_zero():
 
 def test_run_blocks_use_env_not_expressions():
     blocks = run_blocks()
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     for body in blocks:
         assert "${{" not in body
         assert body.lstrip().startswith("set -euo pipefail")

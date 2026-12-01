@@ -271,6 +271,17 @@ jobs:
       group: deploy-stg
       cancel-in-progress: false
     steps:
+      # Only stg VMs are deployed from main; anything else is a config error.
+      - name: Check CD_TARGET_ENV is a stg environment
+        env:
+          DSV_ENV: ${{ vars.CD_TARGET_ENV }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${DSV_ENV}" =~ ^stg[0-9]*$ ]]; then
+            echo "CD_TARGET_ENV '${DSV_ENV}' is not a stg environment." >&2
+            exit 1
+          fi
+
       # A newer push will deploy itself, so this run steps aside.
       - name: Check this commit is still the tip of main
         id: fresh
