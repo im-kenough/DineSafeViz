@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Test double for gh, used through PATH by tests/test_dsv_gh_vm_power_vars.py.
+# Logs its command line and exits $FAKE_GH_EXIT (default 0).
+echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
+exit "${FAKE_GH_EXIT:-0}"

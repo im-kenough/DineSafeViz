@@ -154,7 +154,8 @@ asks nothing.
    ```
 
    It ends with `dsv-put-tunnel-token: stored tunnel-dsv-stg02's token in
-   kv-dsv-stg02`.
+   kv-dsv-stg02`. It also sets the stg02 GitHub Environment's Azure login
+   variables for the VM power workflow, so `gh` must be logged in.
 
 2. Build the VMs and set them up:
 
