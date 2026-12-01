@@ -357,6 +357,8 @@ th {
     border-radius: 6px;
     margin-bottom: 0.6rem;
     background: var(--surface);
+    /* own stacking context: Leaflet's z-indexes (400-1000) stay under the header dropdown */
+    isolation: isolate;
 }
 .map[hidden] { display: none; }
 .map-results { height: 50vh; min-height: 300px; }

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import app as app_module
 from db_fakes import search_conn, search_row
-from style_css import STYLE_CSS, css_rules, media_block
+from style_css import STYLE_CSS, css_rule, css_rules, media_block
 
 MAP_JS = STYLE_CSS.with_name("map.js")
 
@@ -159,3 +159,14 @@ def test_phone_popup_fits_beside_the_zoom_buttons():
     phone = media_block("(max-width: 600px)")
     assert "padding: 44px 1px 1px" in _css_bodies(".map .leaflet-popup-content-wrapper", phone)
     assert "max-width: calc(100vw - 100px)" in _css_bodies(".map .leaflet-popup-content", phone)
+
+
+def test_map_isolates_leaflet_z_indexes():
+    """Leaflet panes (z-index 400-1000) stay inside the map, so the
+    Inspections dropdown menu opens on top of it."""
+    assert "isolation: isolate" in css_rule(".map")
+
+
+def test_dropdown_menu_keeps_z_index():
+    m = re.search(r"z-index:\s*(\d+)", css_rule(".dropdown-menu"))
+    assert m and int(m.group(1)) >= 1
