@@ -283,6 +283,8 @@ src/dsv-pipeline/**/*.zip
 infra/terraform/**/backend.hcl
 # Installed by make dsv-tools.
 infra/ansible/collections/
+# ansible-lint's cache. Ruff skips it too, since Ruff reads .gitignore.
+**/.ansible/
 **/*.backend.hcl
 
 # Packer
