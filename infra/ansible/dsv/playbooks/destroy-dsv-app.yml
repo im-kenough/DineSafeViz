@@ -36,7 +36,6 @@
       ansible.builtin.command:
         argv: [docker, rm, --force, "{{ item }}"]
       loop: "{{ dsv_containers.stdout_lines }}"
-      when: dsv_containers.stdout_lines | length > 0
       changed_when: true
 
     # --all also removes named volumes (dsv-db-data, dsv-analytics-data).

@@ -54,7 +54,7 @@ def test_playbook_skips_container_removal_when_there_are_none():
     """A second run, or a run after a failed first deploy, has no containers."""
     tasks = load_play()["tasks"]
     remove = tasks[index_of(tasks, "--force")]
-    assert "when" in remove
+    assert remove["loop"] == "{{ dsv_containers.stdout_lines }}"  # empty list: task skipped
 
 
 def test_playbook_does_not_need_the_compose_files():
