@@ -23,10 +23,12 @@ Turn GitHub issues into merged PRs. The factory specs, builds, reviews and merge
 - **3. You: start jobs**
   - In Claude Code: `/factory next` (one job) or `/factory next 3` (up to 3).
   - 3 jobs run at once at most. The rest wait.
-  - Or one feature, no issue: `/factory <feature>`
+  - Or pick issues: `/factory 463 470 471`. They start in that order as slots free up. "Blocked by" still applies.
+  - Every job needs an issue. The job is named after it, like `463-give-grafana-own`.
 - **4. You: watch (optional)**
   - Start the dashboard: [ref/8-software-factory.md](../../ref/8-software-factory.md#dashboard)
   - Or ask: `/factory resume`
+  - Both show each job's API cost so far.
 - **5. Factory: does the work (no action)**
   - Spec, build, four reviews (security, UX, UI, code), then the approver.
   - A review that asks for changes sends the job back to the builder. Max 2 rounds.
@@ -46,14 +48,18 @@ Turn GitHub issues into merged PRs. The factory specs, builds, reviews and merge
 |---|---|
 | The work is fine, merge it | `/factory approve <job-id>` |
 | It needs changes | `/factory rework <job-id> <what to change>` |
-| A fixable problem stopped it (for example the dev stack was down) | Fix it, then ask Claude to retry the job |
+| A fixable problem stopped it (for example the dev stack was down) | Fix it, then `/factory retry <job-id>`. The job picks up where it stopped |
 
+- `<job-id>` is the issue number, like `/factory approve 463`.
 - Before approving, read the PR and the job's files in `factory/jobs/<job-id>/` (`decision.md`, `review-*.md`).
 - Gated paths need your eyes. Review those PRs yourself.
 
 ## After it merges
 
 - The issue closes through `Closes #N` in the PR.
+- API cost: the done line shows the job's total, like `(API cost $6.50)`.
+  - Breakdown per run and per agent: `factory/jobs/<job-id>/cost.md`
+  - It's an estimate at Claude API prices. Details: [ref/8-software-factory.md](../../ref/8-software-factory.md#job-api-cost)
 - Pull `main` to get the change.
 - A merged job can't be reworked. Open a new issue instead.
 
