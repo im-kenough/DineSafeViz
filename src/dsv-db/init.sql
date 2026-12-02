@@ -1,6 +1,8 @@
 -- Passwords are set by set-passwords.sh, which runs after this file.
 CREATE ROLE dinesafe_migrator WITH LOGIN;
 CREATE ROLE dinesafe_app      WITH LOGIN;
+-- Grafana's read-only role. Its grants are in migrations/004.
+CREATE ROLE dinesafe_grafana  WITH LOGIN;
 
 CREATE TABLE inspections (
     id                          SERIAL PRIMARY KEY,

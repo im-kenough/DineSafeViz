@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from db_helpers import (
-    APP_PW, DB_DIR, MIGRATOR_PW, ROLE_PASSWORDS, docker, migrate, migrated_db, psql, run_migration, start_db,
+    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, docker, migrate, migrated_db, psql, run_migration, start_db,
     wait_ready,
 )
 
@@ -69,7 +69,9 @@ def test_app_role_is_still_read_only(ready_db):
     assert "permission denied" in result.stderr
 
 
-@pytest.mark.parametrize("missing", ["DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD"])
+@pytest.mark.parametrize("missing", [
+    "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD", "DSV_DB_GRAFANA_PASSWORD",
+])
 def test_init_fails_when_a_password_is_unset(db, missing):
     env = dict(ROLE_PASSWORDS)
     del env[missing]
@@ -179,3 +181,60 @@ def test_app_role_lookups_use_search_indexes(ready_db, where, index):
     result = login(ready_db, "dinesafe_app", APP_PW, sql)
     assert result.returncode == 0, result.stderr
     assert index in result.stdout
+
+
+# Grafana's anonymous viewers query as dinesafe_grafana, not dinesafe_app.
+@pytest.mark.parametrize("table", ["inspections", "load_log"])
+def test_grafana_role_can_read(ready_db, table):
+    result = login(ready_db, "dinesafe_grafana", GRAFANA_PW, f"SELECT count(*) FROM {table}")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO inspections (establishment_name) VALUES ('x')",
+    "UPDATE inspections SET severity = 'x'",
+    "DELETE FROM load_log",
+    "CREATE TABLE sneaky (id int)",
+])
+def test_grafana_role_can_do_nothing_else(ready_db, sql):
+    result = login(ready_db, "dinesafe_grafana", GRAFANA_PW, sql)
+    assert result.returncode != 0
+    assert "permission denied" in result.stderr
+
+
+def test_grafana_role_limits(ready_db):
+    result = psql(
+        ready_db,
+        "SELECT rolconfig, rolconnlimit FROM pg_roles WHERE rolname = 'dinesafe_grafana'",
+    )
+    assert result.stdout.strip() == "{statement_timeout=10s}|5"
+
+
+# Visitors' search terms are in the app's query text.
+def test_grafana_role_cannot_see_app_query_text(ready_db):
+    app = connect(ready_db, "dinesafe_app", APP_PW)
+    try:
+        with app.cursor() as cur:
+            cur.execute("SELECT pg_backend_pid()")
+            pid = cur.fetchone()[0]
+            cur.execute("SELECT 'secret-search-term'")
+        result = login(
+            ready_db, "dinesafe_grafana", GRAFANA_PW,
+            f"SELECT coalesce(query, 'NULL') FROM pg_stat_activity WHERE pid = {pid}",
+        )
+    finally:
+        app.close()
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() in ("<insufficient privilege>", "NULL")
+
+
+# Existing volumes: init.sql made no grafana role, and 004 runs on every deploy.
+def test_grafana_migration_creates_role_on_old_db(own_db):
+    assert psql(own_db, "DROP OWNED BY dinesafe_grafana; DROP ROLE dinesafe_grafana").returncode == 0
+    for _ in range(2):
+        result = migrate(own_db)
+        assert result.returncode == 0, result.stderr
+    result = psql(own_db, "ALTER ROLE dinesafe_grafana PASSWORD 'new-pw'")
+    assert result.returncode == 0, result.stderr
+    result = login(own_db, "dinesafe_grafana", "new-pw", "SELECT count(*) FROM load_log")
+    assert result.returncode == 0, result.stderr
