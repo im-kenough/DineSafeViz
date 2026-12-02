@@ -36,3 +36,20 @@ variable "vms" {
     error_message = "vms keys must be vm plus two digits, like vm01."
   }
 }
+
+# The Terraform state backend, from envs/<env>/backend.hcl (dsv-tf.sh passes
+# it as a var file). Used to read 10-infra's state.
+variable "resource_group_name" {
+  description = "The Terraform state backend's resource group (not the app's), from envs/<env>/backend.hcl."
+  type        = string
+}
+
+variable "storage_account_name" {
+  description = "The Terraform state backend's storage account, from envs/<env>/backend.hcl."
+  type        = string
+}
+
+variable "container_name" {
+  description = "The Terraform state backend's blob container, from envs/<env>/backend.hcl."
+  type        = string
+}

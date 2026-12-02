@@ -50,10 +50,14 @@ tf_init() {
 }
 
 # Saves a plan of action $2 for stack $1 to file $4, using var file $3.
+# 20-vms also gets backend file $5 as a var file: it reads 10-infra's state.
 # Returns terraform's -detailed-exitcode result; exits 1 if the plan failed.
 tf_plan() {
-  local stack=$1 action=$2 vars=$3 plan=$4 rc=0
+  local stack=$1 action=$2 vars=$3 plan=$4 backend=$5 rc=0
   local flags=(-input=false -detailed-exitcode -var-file="$vars" -out="$plan")
+  if [[ $stack == 20-vms ]]; then
+    flags+=(-var-file="$backend")
+  fi
   if [[ $action == destroy ]]; then
     flags+=(-destroy)
   fi
@@ -99,7 +103,7 @@ main() {
     return
   fi
   local rc=0
-  tf_plan "$stack" "$action" "$vars" "$plan" || rc=$?
+  tf_plan "$stack" "$action" "$vars" "$plan" "$backend" || rc=$?
   if ((rc == PLAN_NO_CHANGES)); then
     info "$stack in $DSV_ENV is up to date"
     return

@@ -3,6 +3,27 @@ output "resource_group_name" {
   value       = azurerm_resource_group.this.name
 }
 
+output "location" {
+  description = "The env's Azure region."
+  value       = azurerm_resource_group.this.location
+}
+
+# 20-vms reads these four from this stack's state.
+output "app_subnet_id" {
+  description = "The subnet the app VMs join."
+  value       = module.network.subnet_id
+}
+
+output "vm_identity_id" {
+  description = "The user-assigned managed identity the app VMs use."
+  value       = azurerm_user_assigned_identity.vm.id
+}
+
+output "maintenance_configuration_id" {
+  description = "The maintenance configuration (patch window) the app VMs join."
+  value       = azurerm_maintenance_configuration.vms.id
+}
+
 output "key_vault_name" {
   description = "The env's Key Vault."
   value       = module.key_vault.name
