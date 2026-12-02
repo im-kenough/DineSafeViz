@@ -21,6 +21,8 @@ def test_result_opens_history_newest_first_with_map(page):
 def test_back_to_results_returns_to_same_search(page):
     page.goto("/search?q=pizza")
     page.locator(".result-card").first.click()
-    page.get_by_role("link", name="Back to results").click()
+    back = page.get_by_role("link", name="Back to results")
+    assert back.bounding_box()["height"] >= 44, "back link under the 44px tap target"
+    back.click()
     expect(page).to_have_url(re.compile(r"/search\?q=pizza&page=1$"))
     expect(page.locator(".results")).to_be_visible()
