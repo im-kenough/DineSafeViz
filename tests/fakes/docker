@@ -3,12 +3,22 @@
 # tests/test_pipeline_sh.py and tests/test_e2e_sh.py.
 echo "docker $*${COMPOSE_PROJECT_NAME:+ [project=$COMPOSE_PROJECT_NAME]}" >> "${FAKE_LOG:-/dev/null}"
 case "$1 $2" in
-  "manifest inspect")
-    if [[ " ${FAKE_MISSING_IMAGES:-} " == *" ${3##*/} "* ]]; then
-      echo "no such manifest: $3" >&2
+  "buildx imagetools")
+    # deploy.sh: docker buildx imagetools inspect --format ... <image>:<tag>
+    ref=${*: -1}
+    name=${ref##*/}
+    if [[ " ${FAKE_MISSING_IMAGES:-} " == *" $name "* ]]; then
+      echo "no such manifest: $ref" >&2
       exit 1
     fi
-    echo '{}'
+    # FAKE_NO_DIGEST=<image> prints FAKE_DIGEST_OUTPUT instead of a digest.
+    if [[ ${name%%:*} == "${FAKE_NO_DIGEST:-}" ]]; then
+      printf '%s\n' "${FAKE_DIGEST_OUTPUT:-}"
+    elif [[ ${name%%:*} == dsv-app ]]; then
+      echo "sha256:$(printf 'a%.0s' {1..64})"
+    else
+      echo "sha256:$(printf 'b%.0s' {1..64})"
+    fi
     ;;
   "compose up")
     exit "${FAKE_UP_EXIT:-0}"

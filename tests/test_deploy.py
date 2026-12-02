@@ -1,9 +1,16 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
+from pathlib import Path
+
 import pytest
 
 from helpers import MIGRATE, calls, first, ran, run, write_settings
 
 SHA = "abc1234def5678900000000000000000000000000"
+# tests/fakes/docker prints these for buildx imagetools inspect.
+APP_DIGEST = "sha256:" + "a" * 64
+PIPELINE_DIGEST = "sha256:" + "b" * 64
+INSPECT = "docker buildx imagetools inspect --format {{.Manifest.Digest}}"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def deploy(repo, env, *args):
@@ -28,15 +35,18 @@ def test_stg_deploys_main_by_its_commit_tag(vm_repo):
     assert result.returncode == 0, result.stderr
     lines = calls(log)
     assert "git rev-parse --verify --quiet origin/main^{commit}" in lines
-    assert "docker manifest inspect ghcr.io/im-kenough/dsv-app:sha-abc1234" in lines
-    assert "docker manifest inspect ghcr.io/im-kenough/dsv-pipeline:sha-abc1234" in lines
+    assert f"{INSPECT} ghcr.io/im-kenough/dsv-app:sha-abc1234" in lines
+    assert f"{INSPECT} ghcr.io/im-kenough/dsv-pipeline:sha-abc1234" in lines
     assert f"git checkout --quiet --detach {SHA}" in lines
     assert "docker compose --profile pipeline pull --quiet" in lines
     assert "docker compose up -d --no-build --remove-orphans --wait --wait-timeout 600" in lines
     # One start of the whole stack; the nginx recreate is separate.
     assert len([line for line in lines if line.startswith("docker compose up") and not line.endswith("dsv-nginx")]) == 1
     assert ran(lines, "docker image prune")
-    assert "DSV_VERSION=sha-abc1234\n" in (repo / ".env").read_text()
+    text = (repo / ".env").read_text()
+    assert "DSV_VERSION=sha-abc1234\n" in text
+    assert f"DSV_APP_DIGEST={APP_DIGEST}\n" in text
+    assert f"DSV_PIPELINE_DIGEST={PIPELINE_DIGEST}\n" in text
     assert "kv-dsv-stg01" in log.read_text()
     assert "stg is running sha-abc1234" in result.stdout
 
@@ -46,7 +56,7 @@ def test_images_are_checked_before_checkout_secrets_and_start(vm_repo):
     assert deploy(repo, env, "stg", "main").returncode == 0
     lines = calls(log)
     assert (
-        first(lines, "docker manifest inspect")
+        first(lines, INSPECT)
         < first(lines, "git checkout")
         < first(lines, "curl")
         < first(lines, "docker compose up")
@@ -68,8 +78,11 @@ def test_prod_deploys_a_release_tag(vm_repo):
     assert result.returncode == 0, result.stderr
     lines = calls(log)
     assert "git rev-parse --verify --quiet refs/tags/v1.2.3^{commit}" in lines
-    assert "docker manifest inspect ghcr.io/im-kenough/dsv-app:1.2.3" in lines
-    assert "DSV_VERSION=1.2.3\n" in (repo / ".env").read_text()
+    assert f"{INSPECT} ghcr.io/im-kenough/dsv-app:1.2.3" in lines
+    text = (repo / ".env").read_text()
+    assert "DSV_VERSION=1.2.3\n" in text
+    assert f"DSV_APP_DIGEST={APP_DIGEST}\n" in text
+    assert f"DSV_PIPELINE_DIGEST={PIPELINE_DIGEST}\n" in text
     assert "kv-dsv-prod01" in log.read_text()
 
 
@@ -94,6 +107,25 @@ def test_missing_image_stops_before_changing_anything(vm_repo):
     assert not ran(lines, "curl")
     assert not ran(lines, "docker compose")
     assert not (repo / ".env").exists()
+
+
+@pytest.mark.parametrize("bad_digest", ["", "not-a-digest", "sha256:ABC"])
+def test_bad_digest_stops_before_changing_anything(vm_repo, bad_digest):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"FAKE_NO_DIGEST": "dsv-app", "FAKE_DIGEST_OUTPUT": bad_digest}, "stg", "main")
+    assert result.returncode == 1
+    assert "digest" in result.stderr
+    lines = calls(log)
+    assert not ran(lines, "git checkout")
+    assert not ran(lines, "curl")
+    assert not ran(lines, "docker compose")
+    assert not (repo / ".env").exists()
+
+
+def test_vm_compose_runs_images_by_digest():
+    text = (ROOT / "docker-compose.vm.yml").read_text()
+    assert "image: ghcr.io/im-kenough/dsv-app:${DSV_VERSION:?}@${DSV_APP_DIGEST:?}\n" in text
+    assert "image: ghcr.io/im-kenough/dsv-pipeline:${DSV_VERSION:?}@${DSV_PIPELINE_DIGEST:?}\n" in text
 
 
 # Review focus 3: a dirty or diverged checkout on the VM.
@@ -136,6 +168,8 @@ def test_repeated_deploys_keep_one_version_line(vm_repo):
     text = (repo / ".env").read_text()
     assert text.count("DSV_VERSION=") == 1
     assert "DSV_VERSION=sha-def5678\n" in text
+    assert text.count("DSV_APP_DIGEST=") == 1
+    assert text.count("DSV_PIPELINE_DIGEST=") == 1
     assert text.count("COMPOSE_FILE=") == 1
 
 
@@ -196,7 +230,7 @@ def test_dev_builds_and_starts_the_working_tree(vm_repo):
     lines = calls(log)
     assert not ran(lines, "git")  # deploys the working tree as it is
     assert not ran(lines, "curl")  # no IMDS or Key Vault
-    assert not ran(lines, "docker manifest")
+    assert not any("imagetools" in line or "manifest" in line for line in lines)
     assert not ran(lines, "docker compose pull")
     assert not ran(lines, "docker image prune")  # not on a workstation
     assert (

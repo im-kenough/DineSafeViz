@@ -82,10 +82,17 @@ for pair in "${SECRETS[@]}"; do
   lines+=("$var='$value'")
 done
 
-version=${DSV_VERSION:-}
-if [[ -z $version && -f $REPO_DIR/.env ]]; then
-  version=$(setting "$REPO_DIR/.env" DSV_VERSION)
-fi
+# Image tag and digests from deploy.sh. A manual refresh keeps the old values.
+pins=()
+for var in DSV_VERSION DSV_APP_DIGEST DSV_PIPELINE_DIGEST; do
+  value=${!var:-}
+  if [[ -z $value && -f $REPO_DIR/.env ]]; then
+    value=$(setting "$REPO_DIR/.env" "$var")
+  fi
+  if [[ -n $value ]]; then
+    pins+=("$var=$value")
+  fi
+done
 
 umask 077
 tmp=$(mktemp "$REPO_DIR/.env.XXXXXX")
@@ -96,8 +103,8 @@ trap 'rm -f "$tmp"' EXIT
   # Secrets are left out here and written quoted below.
   grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "${secret_vars[@]}" "$settings"
   printf '%s\n' "${lines[@]}"
-  if [[ -n $version ]]; then
-    echo "DSV_VERSION=$version"
+  if (( ${#pins[@]} )); then
+    printf '%s\n' "${pins[@]}"
   fi
 } >"$tmp"
 mv "$tmp" "$REPO_DIR/.env"

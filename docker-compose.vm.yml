@@ -2,8 +2,10 @@
 #
 # scripts/fetch-secrets.sh selects this file by writing
 # COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml into .env, and
-# scripts/deploy.sh sets DSV_VERSION. Required values use ${VAR:?} so a
-# missing secret stops Compose instead of falling back to a local default.
+# scripts/deploy.sh sets DSV_VERSION plus DSV_APP_DIGEST and
+# DSV_PIPELINE_DIGEST, so images run by the digest checked at deploy time.
+# Required values use ${VAR:?} so a missing secret stops Compose instead of
+# falling back to a local default.
 # Merge rules: https://docs.docker.com/reference/compose-file/merge/
 #
 # mem_limit values are first estimates for prod's 1 GiB VM with a 2 GiB swap
@@ -53,7 +55,7 @@ services:
 
   dsv-app:
     <<: *hardening
-    image: ghcr.io/im-kenough/dsv-app:${DSV_VERSION:?}
+    image: ghcr.io/im-kenough/dsv-app:${DSV_VERSION:?}@${DSV_APP_DIGEST:?}
     environment:
       DSV_DB_PASSWORD: ${DSV_DB_APP_PASSWORD:?}
     networks: [backend]
@@ -75,7 +77,7 @@ services:
 
   dsv-pipeline:
     <<: *hardening
-    image: ghcr.io/im-kenough/dsv-pipeline:${DSV_VERSION:?}
+    image: ghcr.io/im-kenough/dsv-pipeline:${DSV_VERSION:?}@${DSV_PIPELINE_DIGEST:?}
     environment:
       DSV_DB_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:?}
     # The only service on both: egress for Toronto Open Data and the storage
