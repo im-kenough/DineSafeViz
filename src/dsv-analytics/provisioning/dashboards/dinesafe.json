@@ -99,23 +99,156 @@
         "type": "grafana-postgresql-datasource",
         "uid": "dinesafe-postgres"
       },
-      "description": "Inspections with a Pass result. No crucial infractions were found; minor or significant infractions may have been.",
+      "description": "Pass: no crucial infractions were found; minor or significant infractions may have been. Conditional Pass: issued when significant or crucial infractions are found. Closed: issued when crucial infractions are not corrected immediately. Each % is that status's inspections / Total Inspections.",
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "fixedColor": "#00875F",
-            "mode": "fixed"
-          },
           "mappings": [],
-          "noValue": "0",
-          "decimals": 0,
-          "unit": "locale"
+          "noValue": "0"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00875F",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pass %"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00875F",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Conditional Pass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#FBEF45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Conditional Pass %"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#FBEF45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Closed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#F04B45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Closed %"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#F04B45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
+        "w": 18,
         "x": 6,
         "y": 1
       },
@@ -134,7 +267,7 @@
           "values": false
         },
         "showPercentChange": false,
-        "textMode": "auto",
+        "textMode": "value_and_name",
         "wideLayout": true
       },
       "pluginVersion": "11.6.0",
@@ -147,311 +280,11 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) AS \"Pass\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Pass' AND $__timeFilter(inspection_date)\n) v;",
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE pass) AS \"Pass\",\n  COALESCE(AVG(pass::int), 0) AS \"Pass %\",\n  COUNT(*) FILTER (WHERE conditional_pass) AS \"Conditional Pass\",\n  COALESCE(AVG(conditional_pass::int), 0) AS \"Conditional Pass %\",\n  COUNT(*) FILTER (WHERE closed) AS \"Closed\",\n  COALESCE(AVG(closed::int), 0) AS \"Closed %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Pass') AS pass,\n    bool_or(establishment_status = 'Conditional Pass') AS conditional_pass,\n    bool_or(establishment_status = 'Closed') AS closed\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
           "refId": "A"
         }
       ],
-      "title": "Pass",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Pass inspections / Total Inspections.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#00875F",
-            "mode": "fixed"
-          },
-          "mappings": [],
-          "noValue": "0",
-          "decimals": 1,
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 9,
-        "y": 1
-      },
-      "id": 4,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COALESCE(AVG(hit::int), 0) AS \"Pass %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Pass') AS hit\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
-          "refId": "A"
-        }
-      ],
-      "title": "Pass %",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Inspections with a Conditional Pass result. Issued when significant or crucial infractions are found.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#FBEF45",
-            "mode": "fixed"
-          },
-          "mappings": [],
-          "noValue": "0",
-          "decimals": 0,
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 12,
-        "y": 1
-      },
-      "id": 5,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) AS \"Conditional Pass\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Conditional Pass' AND $__timeFilter(inspection_date)\n) v;",
-          "refId": "A"
-        }
-      ],
-      "title": "Conditional Pass",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Conditional Pass inspections / Total Inspections.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#FBEF45",
-            "mode": "fixed"
-          },
-          "mappings": [],
-          "noValue": "0",
-          "decimals": 1,
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 15,
-        "y": 1
-      },
-      "id": 6,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COALESCE(AVG(hit::int), 0) AS \"Conditional Pass %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Conditional Pass') AS hit\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
-          "refId": "A"
-        }
-      ],
-      "title": "Conditional Pass %",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Inspections with a Closed result. Issued when crucial infractions are not corrected immediately.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#F04B45",
-            "mode": "fixed"
-          },
-          "mappings": [],
-          "noValue": "0",
-          "decimals": 0,
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 18,
-        "y": 1
-      },
-      "id": 7,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) AS \"Closed\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Closed' AND $__timeFilter(inspection_date)\n) v;",
-          "refId": "A"
-        }
-      ],
-      "title": "Closed",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Closed inspections / Total Inspections.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#F04B45",
-            "mode": "fixed"
-          },
-          "mappings": [],
-          "noValue": "0",
-          "decimals": 1,
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 21,
-        "y": 1
-      },
-      "id": 8,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT COALESCE(AVG(hit::int), 0) AS \"Closed %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Closed') AS hit\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
-          "refId": "A"
-        }
-      ],
-      "title": "Closed %",
+      "title": "Inspection Results",
       "type": "stat"
     },
     {
@@ -659,13 +492,9 @@
             "type": "grafana-postgresql-datasource",
             "uid": "dinesafe-postgres"
           },
-          "description": "Top 10 establishment types by Pass inspections. Historical data only (up to 2023-12-31).",
+          "description": "Top 10 establishment types by ${status} inspections. Historical data only (up to 2023-12-31).",
           "fieldConfig": {
             "defaults": {
-              "color": {
-                "fixedColor": "#00875F",
-                "mode": "fixed"
-              },
               "custom": {
                 "axisBorderShow": false,
                 "axisCenteredZero": false,
@@ -692,7 +521,65 @@
               "unit": "locale",
               "noValue": "No establishment type data (only available up to 2023-12-31)"
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Closed"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#F04B45",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "displayName",
+                    "value": "Inspections"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Conditional Pass"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#FBEF45",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "displayName",
+                    "value": "Inspections"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Pass"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "fixedColor": "#00875F",
+                      "mode": "fixed"
+                    }
+                  },
+                  {
+                    "id": "displayName",
+                    "value": "Inspections"
+                  }
+                ]
+              }
+            ]
           },
           "gridPos": {
             "h": 10,
@@ -734,186 +621,15 @@
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Pass' AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
+              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"${status}\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = ${status:sqlstring} AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
               "refId": "A"
             }
           ],
-          "title": "Pass by Establishment Type",
-          "type": "barchart"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "description": "Top 10 establishment types by Conditional Pass inspections. Historical data only (up to 2023-12-31).",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "fixedColor": "#FBEF45",
-                "mode": "fixed"
-              },
-              "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "",
-                "axisPlacement": "auto",
-                "fillOpacity": 80,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "lineWidth": 1,
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "decimals": 0,
-              "mappings": [],
-              "unit": "locale",
-              "noValue": "No establishment type data (only available up to 2023-12-31)"
-            },
-            "overrides": []
-          },
-          "gridPos": {
-            "h": 10,
-            "w": 8,
-            "x": 8,
-            "y": 16
-          },
-          "id": 14,
-          "options": {
-            "barRadius": 0,
-            "barWidth": 0.8,
-            "fullHighlight": false,
-            "groupWidth": 0.7,
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": false
-            },
-            "orientation": "horizontal",
-            "showValue": "auto",
-            "stacking": "none",
-            "tooltip": {
-              "hideZeros": false,
-              "mode": "single",
-              "sort": "none"
-            },
-            "xTickLabelMaxLength": 60,
-            "xTickLabelRotation": 0,
-            "xTickLabelSpacing": 0
-          },
-          "pluginVersion": "11.6.0",
-          "targets": [
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "dinesafe-postgres"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Conditional Pass' AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-              "refId": "A"
-            }
-          ],
-          "title": "Conditional Pass by Establishment Type",
-          "type": "barchart"
-        },
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "description": "Top 10 establishment types by Closed inspections. Historical data only (up to 2023-12-31).",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "fixedColor": "#F04B45",
-                "mode": "fixed"
-              },
-              "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "",
-                "axisPlacement": "auto",
-                "fillOpacity": 80,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "lineWidth": 1,
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "decimals": 0,
-              "mappings": [],
-              "unit": "locale",
-              "noValue": "No establishment type data (only available up to 2023-12-31)"
-            },
-            "overrides": []
-          },
-          "gridPos": {
-            "h": 10,
-            "w": 8,
-            "x": 16,
-            "y": 16
-          },
-          "id": 15,
-          "options": {
-            "barRadius": 0,
-            "barWidth": 0.8,
-            "fullHighlight": false,
-            "groupWidth": 0.7,
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": false
-            },
-            "orientation": "horizontal",
-            "showValue": "auto",
-            "stacking": "none",
-            "tooltip": {
-              "hideZeros": false,
-              "mode": "single",
-              "sort": "none"
-            },
-            "xTickLabelMaxLength": 60,
-            "xTickLabelRotation": 0,
-            "xTickLabelSpacing": 0
-          },
-          "pluginVersion": "11.6.0",
-          "targets": [
-            {
-              "datasource": {
-                "type": "grafana-postgresql-datasource",
-                "uid": "dinesafe-postgres"
-              },
-              "editorMode": "code",
-              "format": "table",
-              "rawQuery": true,
-              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Closed' AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-              "refId": "A"
-            }
-          ],
-          "title": "Closed by Establishment Type",
-          "type": "barchart"
+          "title": "${status} by Establishment Type",
+          "type": "barchart",
+          "repeat": "status",
+          "repeatDirection": "h",
+          "maxPerRow": 3
         }
       ],
       "title": "Establishment Type",
@@ -929,21 +645,18 @@
       },
       "id": 16,
       "panels": [],
-      "title": "Inspection Status - Closed",
-      "type": "row"
+      "title": "Inspection Status - ${status}",
+      "type": "row",
+      "repeat": "status"
     },
     {
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "dinesafe-postgres"
       },
-      "description": "Top 10 crucial infractions (immediate health hazard) on Closed inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
+      "description": "Top 10 ${severity:text} infractions on ${status} inspections, counted once per inspection. Crucial: immediate health hazard. Significant: potential health hazard. Minor: minimal health risk. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "fixedColor": "#F04B45",
-            "mode": "fixed"
-          },
           "custom": {
             "axisBorderShow": false,
             "axisCenteredZero": false,
@@ -969,7 +682,65 @@
           "mappings": [],
           "unit": "locale"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Crucial"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#F04B45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Inspections"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Significant"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#FBEF45",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Inspections"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Minor"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#00875F",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Inspections"
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 10,
@@ -1011,640 +782,15 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Closed' AND severity = 'C - Crucial' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
+          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"${severity:text}\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = ${status:sqlstring} AND severity = ${severity:sqlstring} AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
           "refId": "A"
         }
       ],
-      "title": "Closed - Crucial Infractions",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 significant infractions (potential health hazard) on Closed inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#FBEF45",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 8,
-        "x": 8,
-        "y": 15
-      },
-      "id": 18,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Closed' AND severity = 'S - Significant' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Closed - Significant Infractions",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 minor infractions (minimal health risk) on Closed inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#00875F",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 8,
-        "x": 16,
-        "y": 15
-      },
-      "id": 19,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Closed' AND severity = 'M - Minor' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Closed - Minor Infractions",
-      "type": "barchart"
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 25
-      },
-      "id": 20,
-      "panels": [],
-      "title": "Inspection Status - Conditional Pass",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 crucial infractions (immediate health hazard) on Conditional Pass inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#F04B45",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 8,
-        "x": 0,
-        "y": 26
-      },
-      "id": 21,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Conditional Pass' AND severity = 'C - Crucial' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Conditional Pass - Crucial Infractions",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 significant infractions (potential health hazard) on Conditional Pass inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#FBEF45",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 8,
-        "x": 8,
-        "y": 26
-      },
-      "id": 22,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Conditional Pass' AND severity = 'S - Significant' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Conditional Pass - Significant Infractions",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 minor infractions (minimal health risk) on Conditional Pass inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#00875F",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 8,
-        "x": 16,
-        "y": 26
-      },
-      "id": 23,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Conditional Pass' AND severity = 'M - Minor' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Conditional Pass - Minor Infractions",
-      "type": "barchart"
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 36
-      },
-      "id": 24,
-      "panels": [],
-      "title": "Inspection Status - Pass",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 significant infractions (potential health hazard) on Pass inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#FBEF45",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 12,
-        "x": 0,
-        "y": 37
-      },
-      "id": 25,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Pass' AND severity = 'S - Significant' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Pass - Significant Infractions",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "dinesafe-postgres"
-      },
-      "description": "Top 10 minor infractions (minimal health risk) on Pass inspections, counted once per inspection. Label: deficiencyDesc (current feed) or Infraction Details (up to 2023).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "#00875F",
-            "mode": "fixed"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 10,
-        "w": 12,
-        "x": 12,
-        "y": 37
-      },
-      "id": 26,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.8,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": false
-        },
-        "orientation": "horizontal",
-        "showValue": "auto",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelMaxLength": 60,
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "11.6.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "dinesafe-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = 'Pass' AND severity = 'M - Minor' AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
-          "refId": "A"
-        }
-      ],
-      "title": "Pass - Minor Infractions",
-      "type": "barchart"
+      "title": "${status} - ${severity:text} Infractions",
+      "type": "barchart",
+      "repeat": "severity",
+      "repeatDirection": "h",
+      "maxPerRow": 3
     }
   ],
   "preload": false,
@@ -1652,7 +798,86 @@
   "schemaVersion": 41,
   "tags": [],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "allowCustomValue": false,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 2,
+        "includeAll": true,
+        "multi": true,
+        "name": "status",
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Closed",
+            "value": "Closed"
+          },
+          {
+            "selected": false,
+            "text": "Conditional Pass",
+            "value": "Conditional Pass"
+          },
+          {
+            "selected": false,
+            "text": "Pass",
+            "value": "Pass"
+          }
+        ],
+        "query": "Closed, Conditional Pass, Pass",
+        "type": "custom"
+      },
+      {
+        "allowCustomValue": false,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 2,
+        "includeAll": true,
+        "multi": true,
+        "name": "severity",
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "$__all"
+          },
+          {
+            "selected": false,
+            "text": "Crucial",
+            "value": "C - Crucial"
+          },
+          {
+            "selected": false,
+            "text": "Significant",
+            "value": "S - Significant"
+          },
+          {
+            "selected": false,
+            "text": "Minor",
+            "value": "M - Minor"
+          }
+        ],
+        "query": "Crucial : C - Crucial, Significant : S - Significant, Minor : M - Minor",
+        "type": "custom"
+      }
+    ]
   },
   "time": {
     "from": "now-90d",
@@ -1666,5 +891,5 @@
   "timezone": "utc",
   "title": "DineSafe Inspections Metrics",
   "uid": "dinesafe",
-  "version": 22
+  "version": 23
 }
