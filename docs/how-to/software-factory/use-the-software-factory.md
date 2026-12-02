@@ -65,5 +65,8 @@ Turn GitHub issues into merged PRs. The factory specs, builds, reviews and merge
 
 ## Clean up
 
+- Merged jobs: `/factory clean`
+  - Removes their folders in `factory/jobs/` and their cards on the dashboard.
+  - Each one leaves a line in `factory/merged.md` with its PR and API cost.
 - Dev stack left running: `docker compose down` from the repo root.
 - Leftover test stacks: `make dsv-e2e-clean`. Only when no job is running, since it removes every `dsv-e2e-*` stack.
