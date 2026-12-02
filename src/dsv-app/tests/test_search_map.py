@@ -117,11 +117,66 @@ def test_no_note_when_every_match_is_on_the_map(client):
 
 
 def test_page_past_end_still_has_map(client):
-    html, cur = _get(client, [_pin_row()], total=1, rows=[],
-                     query_string={"q": "starbucks", "page": "99"})
+    html, cur = _get_later_page(client, total=1, rows=[], page="99")
     assert 'id="map"' in html
-    # count and map queries only; the page query is skipped.
-    assert cur.execute.call_count == 2
+    # count query only; the map query is skipped after page 1, the page query past the end.
+    assert cur.execute.call_count == 1
+
+
+MAP_SQL = app_module.search_map_query(["starbucks"])[0].as_string(None)
+
+
+def _get_later_page(client, total, rows, page="2", q="starbucks"):
+    """GET /search?page=2+: the fake answers the count, then the page query (no map query)."""
+    conn = search_conn(rows, total=total, page=int(page))
+    with patch("app.psycopg2.connect", return_value=conn):
+        resp = client.get("/search", query_string={"q": q, "page": page})
+    assert resp.status_code == 200
+    return resp.data.decode(), conn.cursor.return_value
+
+
+def test_later_page_skips_map_query(client):
+    _, cur = _get_later_page(client, total=80, rows=[search_row()])
+    sqls = [c.args[0].as_string(None) for c in cur.execute.call_args_list]
+    assert len(sqls) == 2 and MAP_SQL not in sqls
+
+
+def test_search_establishments_runs_map_on_page_1():
+    conn = search_conn([search_row()], total=80, pins=[_pin_row()])
+    with patch("app.psycopg2.connect", return_value=conn):
+        _, _, pins = app_module._search_establishments(["starbucks"], 1)
+        sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
+        assert MAP_SQL in sqls and len(pins) == 1
+
+
+def test_search_establishments_skips_map_on_page_2():
+    conn = search_conn([search_row()], total=80, page=2)
+    with patch("app.psycopg2.connect", return_value=conn):
+        _, rows, pins = app_module._search_establishments(["starbucks"], 2)
+        sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
+    assert pins == [] and len(rows) == 1 and MAP_SQL not in sqls
+
+
+def test_page_1_map_has_pins_key(client):
+    html, _ = _get(client, [_pin_row()], total=3, query_string={"q": "  starbucks "})
+    assert re.search(r'<div id="map"[^>]* data-pins-key="starbucks"[^>]* hidden>', html)
+    assert len(_map_data(html)) == 1
+    assert "Showing 1 of 3 on the map." in html
+
+
+def test_later_page_has_empty_hidden_map_with_key(client):
+    html, _ = _get_later_page(client, total=80, rows=[search_row()])
+    assert "/static/map.js" in html and "leaflet.css" in html
+    assert re.search(r'<div id="map"[^>]* data-pins-key="starbucks"[^>]* hidden>', html)
+    assert _map_data(html) == []
+    assert "map-note" not in html
+    assert 'aria-label="Map of the search results. The list below has the same results."' in html
+
+
+def test_map_js_keeps_pins_in_session_storage():
+    js = MAP_JS.read_text()
+    assert "sessionStorage" in js
+    assert "data-pins-key" in js
 
 
 def test_map_query_params(client):
