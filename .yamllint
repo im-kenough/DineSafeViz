@@ -3,10 +3,13 @@
 # Style rules that only add noise here are relaxed.
 extends: default
 
-# Local agent scratch dirs (gitignored) and Ansible Vault ciphertext.
+# Local agent scratch dirs, virtualenvs and vendored Ansible collections
+# (installed by ansible-galaxy). All are gitignored. Also Ansible Vault ciphertext.
 ignore: |
   .claude/
   .superpowers/
+  .venv/
+  infra/ansible/collections/
   infra/z_archived/rug/ansible/vault/secrets.yml
 
 rules:
