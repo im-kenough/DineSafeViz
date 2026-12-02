@@ -232,7 +232,6 @@ def test_dev_builds_and_starts_the_working_tree(vm_repo):
     assert not ran(lines, "curl")  # no IMDS or Key Vault
     assert not any("imagetools" in line or "manifest" in line for line in lines)
     assert not ran(lines, "docker compose pull")
-    assert not ran(lines, "docker image prune")  # not on a workstation
     assert (
         first(lines, "docker compose up -d --build --remove-orphans --wait")
         < first(lines, MIGRATE)
@@ -246,6 +245,34 @@ def test_dev_builds_and_starts_the_working_tree(vm_repo):
 
 
 LOAD = "docker compose --profile pipeline run"
+DEV_PRUNE = "docker image prune -f --filter dangling=true --filter label=com.docker.compose.project=dsv"
+
+
+def test_dev_prunes_only_dangling_dsv_images_after_the_load(vm_repo):
+    """Each dev rebuild leaves the old dsv layers behind as dangling images."""
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "dev").returncode == 0
+    lines = calls(log)
+    prunes = [line for line in lines if line.startswith("docker image prune")]
+    assert prunes == [DEV_PRUNE]
+    # -a would delete other projects' base images on a workstation
+    assert not any(flag in prunes[0].split() for flag in ("-a", "-af", "--all"))
+    assert first(lines, LOAD) < first(lines, DEV_PRUNE)
+
+
+def test_dev_does_not_prune_when_the_stack_fails_to_start(vm_repo):
+    repo, env, log = vm_repo
+    assert deploy(repo, env | {"FAKE_UP_EXIT": "1"}, "dev").returncode != 0
+    assert not ran(calls(log), "docker image prune")
+
+
+def test_failed_dev_prune_only_warns(vm_repo):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"FAKE_PRUNE_EXIT": "1"}, "dev")
+    assert result.returncode == 0, result.stderr
+    assert "http://localhost:8080" in result.stdout
+    assert "deploy: warning:" in result.stderr
+    assert "images" in result.stderr
 
 
 def test_data_loads_after_the_stack_is_healthy_and_migrated(vm_repo):
