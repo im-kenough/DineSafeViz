@@ -86,6 +86,15 @@ version=${DSV_VERSION:-}
 if [[ -z $version && -f $REPO_DIR/.env ]]; then
   version=$(setting "$REPO_DIR/.env" DSV_VERSION)
 fi
+# Image digests from deploy.sh, kept like DSV_VERSION on a manual refresh.
+app_digest=${DSV_APP_DIGEST:-}
+if [[ -z $app_digest && -f $REPO_DIR/.env ]]; then
+  app_digest=$(setting "$REPO_DIR/.env" DSV_APP_DIGEST)
+fi
+pipeline_digest=${DSV_PIPELINE_DIGEST:-}
+if [[ -z $pipeline_digest && -f $REPO_DIR/.env ]]; then
+  pipeline_digest=$(setting "$REPO_DIR/.env" DSV_PIPELINE_DIGEST)
+fi
 
 umask 077
 tmp=$(mktemp "$REPO_DIR/.env.XXXXXX")
@@ -98,6 +107,12 @@ trap 'rm -f "$tmp"' EXIT
   printf '%s\n' "${lines[@]}"
   if [[ -n $version ]]; then
     echo "DSV_VERSION=$version"
+  fi
+  if [[ -n $app_digest ]]; then
+    echo "DSV_APP_DIGEST=$app_digest"
+  fi
+  if [[ -n $pipeline_digest ]]; then
+    echo "DSV_PIPELINE_DIGEST=$pipeline_digest"
   fi
 } >"$tmp"
 mv "$tmp" "$REPO_DIR/.env"

@@ -138,18 +138,25 @@ $dirty"
   fi
 
   # 2. Stop before changing anything if the images aren't published yet.
-  local image
+  # Read each image's digest now, so the deploy runs exactly the image checked
+  # here even if someone pushes the tag again later.
+  local image digest app_digest pipeline_digest
   for image in dsv-app dsv-pipeline; do
-    docker manifest inspect "ghcr.io/im-kenough/$image:$tag" >/dev/null 2>&1 \
+    digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' \
+      "ghcr.io/im-kenough/$image:$tag" 2>/dev/null) \
       || die "ghcr.io/im-kenough/$image:$tag isn't published. Wait for the CI workflow (ci.yml) to finish, then rerun."
+    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] \
+      || die "ghcr.io/im-kenough/$image:$tag returned no valid digest: '$digest'"
+    if [[ $image == dsv-app ]]; then app_digest=$digest; else pipeline_digest=$digest; fi
   done
 
   # 3. Check out the code that matches the images.
   git checkout --quiet --detach "$commit" \
     || die "git checkout failed. Fix the working tree on the VM, then rerun."
 
-  # 4. Write .env from Key Vault, pinned to this image tag.
-  DSV_VERSION="$tag" scripts/fetch-secrets.sh "$env_name"
+  # 4. Write .env from Key Vault, pinned to this image tag and digests.
+  DSV_VERSION="$tag" DSV_APP_DIGEST="$app_digest" DSV_PIPELINE_DIGEST="$pipeline_digest" \
+    scripts/fetch-secrets.sh "$env_name"
 
   # 5. Pull (including the pipeline image, which is in a profile), start and
   # wait for health, then migrate and load.
