@@ -173,12 +173,20 @@ vendored in `src/dsv-app/static/vendor/leaflet/`.
 - **Data:** the route writes the pins into the page as a JSON block
   (`{{ map_pins | tojson }}`). There's no map endpoint. `static/map.js`
   builds the map and the popups from that block.
+- **Later pages:** the map query runs on page 1 only. Page 2 and later send
+  an empty JSON block, so each later page saves one full `ILIKE` scan.
+  - On page 1, `map.js` saves the pins in the browser's `sessionStorage`
+    under `map-pins:<q>` (the key comes from the map's `data-pins-key`).
+  - On later pages, it loads the pins from that key and shows the same map.
+  - A later page opened directly (new tab, bookmark) has nothing stored, so
+    it shows no map. The list still works.
+  - The pins stay in that browser tab. Nothing new goes to the server.
 - **Tiles:** visitors' browsers fetch map tiles from
   `tile.openstreetmap.org`, following the OpenStreetMap tile usage policy.
   OpenStreetMap sees the visitor's IP address and which part of the map
   they view. The server makes no outbound requests for maps.
-- **Without JavaScript:** the map container stays hidden, and the list works
-  as before.
+- **Without JavaScript:** the map container stays hidden on every page,
+  nothing is saved to `sessionStorage`, and the list works as before.
 
 The restaurant page shows a map with one pin, at most a third of the screen
 tall, from the newest row that has coordinates.
@@ -195,7 +203,7 @@ The feature lives in these files.
 | `src/dsv-app/templates/search.html`            | The results page.                                                                                                                                                                                                                                                     |
 | `src/dsv-app/templates/establishment.html`     | The restaurant page.                                                                                                                                                                                                                                                  |
 | `tests/test_search_sql.py`                     | Runs the count and search queries against the real Postgres image.                                                                                                                                                                                                    |
-| `src/dsv-app/templates/_map.html`              | The map container, its JSON block, and the Leaflet tags.                                                                                                                                                                                                              |
-| `src/dsv-app/static/map.js`                    | Builds the map, pins, and popups.                                                                                                                                                                                                                                     |
+| `src/dsv-app/templates/_map.html`              | The map container (with `data-pins-key` on search pages), its JSON block, and the Leaflet tags.                                                                                                                                                                       |
+| `src/dsv-app/static/map.js`                    | Builds the map, pins, and popups. Saves page 1 pins to `sessionStorage` and loads them on later pages.                                                                                                                                                                |
 | `src/dsv-app/static/vendor/leaflet/`           | Leaflet 1.9.4, pinned by checksum in `SOURCE.md`.                                                                                                                                                                                                                     |
 | `tests/test_search_map_sql.py`                 | Runs the map query against the real Postgres image.                                                                                                                                                                                                                   |

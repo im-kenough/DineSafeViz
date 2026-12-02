@@ -71,16 +71,16 @@ def rows_conn(rows):
     return conn
 
 
-def search_conn(rows, total=None, pins=()):
+def search_conn(rows, total=None, pins=(), page=1):
     """A fake connection answering /search: the count query's fetchone(), then
-    fetchall() for the map pins, then fetchall() for the page.
+    fetchall() for the map pins (page 1 only), then fetchall() for the page.
 
     total defaults to len(rows), as for a search with one page of results.
     """
     conn = fake_conn()
     cur = conn.cursor.return_value
     cur.fetchone.return_value = {"total": len(rows) if total is None else total}
-    cur.fetchall.side_effect = [list(pins), rows]
+    cur.fetchall.side_effect = [list(pins), rows] if page == 1 else [rows]
     return conn
 
 

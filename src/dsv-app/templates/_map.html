@@ -6,7 +6,7 @@
     <script src="{{ url_for('static', filename='map.js') }}" defer></script>
 {%- endmacro %}
 
-{% macro map_box(pins, label, extra_class, single=False) -%}
-    <div id="map" class="map {{ extra_class }}" role="region" aria-label="{{ label }}"{% if single %} data-single{% endif %} hidden></div>
+{% macro map_box(pins, label, extra_class, single=False, pins_key=None) -%}
+    <div id="map" class="map {{ extra_class }}" role="region" aria-label="{{ label }}"{% if single %} data-single{% endif %}{% if pins_key %} data-pins-key="{{ pins_key }}"{% endif %} hidden></div>
     <script type="application/json" id="map-data">{{ pins | tojson }}</script>
 {%- endmacro %}
