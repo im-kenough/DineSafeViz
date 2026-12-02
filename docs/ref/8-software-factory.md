@@ -42,3 +42,20 @@ cd factory && python3 -m http.server 8765 -b 127.0.0.1
 - **Local only:** `-b 127.0.0.1` keeps it off the network. Don't change it.
 - **Empty board:** `board.json` is gitignored and written only by `/factory`. No jobs run yet means nothing to show.
 - **Port in use:** pick another port and use it in the URL.
+
+## Job API cost
+
+What each factory job's agents would cost at Claude API prices.
+
+- Where it shows:
+  - The done line: `== done merged <PR link> (API cost $6.50)`
+  - `/factory resume` and the dashboard: each job's API cost so far
+  - `factory/jobs/<job-id>/cost.md`: the breakdown, per run and per agent (model, tokens, cost)
+- How it's worked out:
+  - Claude Code keeps a transcript for each agent, with every reply's model and token counts.
+  - Every agent prompt starts with `job: <job-id>`, so the factory finds all of a job's agents, in every session.
+  - Runs add up. A job that spent $1.50, stopped, then spent $5.00 to finish shows $6.50. `cost.md` lists each session as its own run.
+- It's an estimate:
+  - On a Claude plan you pay the plan. This shows what the same work would cost on the API.
+  - Not counted: the main session that runs `/factory`. All jobs share it.
+  - Prices live in `PRICES` in `.claude/skills/factory/factory.py`. Update them when model prices change.
