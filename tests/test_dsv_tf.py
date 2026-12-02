@@ -89,6 +89,24 @@ def test_apply_shows_the_plan_then_applies_exactly_that_plan(tf_repo):
     assert f"apply -input=false {plan_file}" in lines[-1]
 
 
+@pytest.mark.parametrize("action", ["plan", "apply", "destroy"])
+def test_20_vms_plan_gets_the_backend_var_file(tf_repo, action):
+    """20-vms reads 10-infra's state, so its plan needs the backend's account."""
+    repo, env, log = tf_repo
+    assert dsv_tf(repo, env, "20-vms", action, answer="yes\n").returncode == 0
+    plan = next(line for line in calls(log) if " plan " in line)
+    assert "-var-file=" in plan and "envs/stg02/20-vms.tfvars" in plan
+    assert "envs/stg02/backend.hcl" in plan
+
+
+@pytest.mark.parametrize("stack", ["10-infra", "15-cloudflare"])
+def test_other_stacks_plan_without_the_backend_var_file(tf_repo, stack):
+    repo, env, log = tf_repo
+    assert dsv_tf(repo, env, stack, "plan").returncode == 0
+    plan = next(line for line in calls(log) if " plan " in line)
+    assert "backend.hcl" not in plan
+
+
 @pytest.mark.parametrize("answer", ["no\n", "", "y\n"])
 def test_anything_but_yes_applies_nothing(tf_repo, answer):
     repo, env, log = tf_repo
