@@ -1,20 +1,5 @@
 # The provider parses these IDs, so the mocks need real-looking ones.
 mock_provider "azurerm" {
-  mock_data "azurerm_subnet" {
-    defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
-    }
-  }
-  mock_data "azurerm_user_assigned_identity" {
-    defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
-    }
-  }
-  mock_data "azurerm_maintenance_configuration" {
-    defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-vms01"
-    }
-  }
   mock_resource "azurerm_public_ip" {
     defaults = {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/publicIPAddresses/pip-dsv-stg02-vm01"
@@ -30,14 +15,26 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Compute/virtualMachines/vm01-dsv-stg02"
     }
   }
-  mock_data "azurerm_resource_group" {
-    defaults = {
-      location = "canadacentral"
+}
+
+# 10-infra's outputs, as its state would hold them.
+override_data {
+  target = data.terraform_remote_state.infra
+  values = {
+    outputs = {
+      location                     = "canadacentral"
+      resource_group_name          = "rg-dsv-stg02"
+      app_subnet_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
+      vm_identity_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
+      maintenance_configuration_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-vms01"
     }
   }
 }
 
 variables {
+  resource_group_name  = "rg-dsv-tfstate"
+  storage_account_name = "stdsvtfstate"
+  container_name       = "tfstate"
   env                  = "stg02"
   admin_username       = "dsv-vm-admin"
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test"
