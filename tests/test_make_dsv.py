@@ -65,6 +65,25 @@ def test_destroy_dsv_infra_checks_for_vms_first():
             < at(out, "dsv-tf.sh 10-infra destroy"))
 
 
+def test_dsv_tools_builds_the_venv_with_python314():
+    out = make_n("-B", "dsv-tools")
+    assert at(out, "python3.14 -m venv infra/.venv") >= 0
+    assert not any("python3 -m venv infra/.venv" in line for line in out)
+
+
+def test_dsv_tools_stops_with_a_message_if_python314_is_missing():
+    out = make_n("-B", "dsv-tools")
+    check = at(out, "command -v python3.14")
+    assert "install Python 3.14" in out[check]
+    assert check < at(out, "python3.14 -m venv infra/.venv")
+
+
+def test_dsv_tools_makes_the_venv_before_upgrading_pip():
+    out = make_n("-B", "dsv-tools")
+    assert (at(out, "python3.14 -m venv infra/.venv")
+            < at(out, "infra/.venv/bin/pip install --quiet --upgrade pip"))
+
+
 @pytest.mark.parametrize("target", ENV_TARGETS)
 def test_every_env_runs_the_same_steps(target):
     stg = [line.replace("stg02", "ENV") for line in make_n(target, "env=stg02")]

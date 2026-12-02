@@ -8,7 +8,7 @@ from helpers import ROOT, at, run
 
 def make(*args, home):
     """Run make in the repo root with HOME pointed at an empty tmp dir."""
-    result = run(["make", "-C", ROOT, *args], {**os.environ, "HOME": str(home)})
+    result = run(["make", "--no-print-directory", "-C", ROOT, *args], {**os.environ, "HOME": str(home)})
     assert result.returncode == 0, result.stderr
     return result.stdout.splitlines()
 
