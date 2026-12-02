@@ -207,6 +207,23 @@ secret_versions = { "dsv-db-password" = 2 }
 Postgres keeps the old password until the database is rebuilt. On `stg02`,
 rebuild the VM after you rotate a database password.
 
+## Start the app over
+
+When a deploy leaves the VM broken, purge the app and deploy it again:
+
+```bash
+make destroy-dsv-app env=stg02
+make deploy-dsv-app env=stg02
+```
+
+- `make destroy-dsv-app` asks you to type the env name, then deletes:
+  - every Docker container, volume, image and network on the VMs
+  - the repo checkout, with its `.env`
+- Docker, the systemd units and SSH access stay, as `make dsv-vms` left them.
+- Data:
+  - Postgres reloads from the raw zone on the next deploy.
+  - Analytics data (dashboards, history) is lost for good.
+
 ## Tear it down
 
 Destroy the VMs first, then the rest:

@@ -14,7 +14,7 @@ DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
 DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
 
-.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-infra dsv-iac-e2e dsv-iac-e2e-clean
+.PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-app destroy-dsv-infra dsv-iac-e2e dsv-iac-e2e-clean
 
 ## Build or update the env's Azure resources and Cloudflare tunnel
 ## - Allow my home IP to the env's KV firewall
@@ -50,6 +50,12 @@ dsv-plan:
 destroy-dsv-vms:
 	$(DSV_TF) 20-vms destroy
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh remove
+
+## Purge the app from the env's VMs, then make deploy-dsv-app starts it over
+## - Asks you to type the env name first
+## - Deletes every container, volume (with the analytics data) and image, and the repo checkout
+destroy-dsv-app: $(INFRA_TOOLS) ## Purge the app from the env's VMs (asks first)
+	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/destroy-dsv-app.yml
 
 ## Destroy the env's tunnel and Azure resources (VMs first)
 destroy-dsv-infra:
