@@ -11,7 +11,8 @@
 # from the Blob raw zone. Deploys never contact Toronto Open Data.
 # dev: deploys the working tree as it is. Writes .env from deploy/dev.env,
 # builds and starts the stack on http://localhost:8080, then migrates and
-# loads from stg's raw zone (needs az login).
+# loads from stg's raw zone (needs az login). Last, removes the old dsv
+# images each rebuild leaves behind.
 # Exits non-zero, with the failing services' logs printed last, if anything
 # goes wrong: 3 if the data load failed on an empty database, else 1 (2 for
 # bad usage). Everything runs inside main() so bash reads the whole script
@@ -93,11 +94,23 @@ SQL
   fi
 }
 
-# Writes .env, builds and starts the stack, then loads stg's raw zone.
+# Removes the untagged dsv images that each rebuild leaves behind. Both
+# filters keep it to this project: never -a, which would delete other
+# projects' images on a workstation. A failure only warns.
+prune_dev_images() {
+  if ! docker image prune -f --filter dangling=true \
+      --filter label=com.docker.compose.project=dsv >/dev/null; then
+    echo "deploy: warning: couldn't remove the old dsv images" >&2
+  fi
+}
+
+# Writes .env, builds and starts the stack, loads stg's raw zone, then
+# removes the old dsv images.
 deploy_dev() {
   scripts/fetch-secrets.sh dev
   start_stack --build
   load_data dev
+  prune_dev_images
   echo "deploy: dev is running on http://localhost:8080"
 }
 

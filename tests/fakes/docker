@@ -71,7 +71,10 @@ case "$1 $2" in
       exit "${FAKE_PIPELINE_EXIT:-0}"
     fi
     ;;
-  "compose pull" | "image prune")
+  "compose pull")
+    ;;
+  "image prune")
+    exit "${FAKE_PRUNE_EXIT:-0}"
     ;;
   "compose -p")
     # e2e.sh: docker compose -p dsv-e2e-<id> <command> ...
