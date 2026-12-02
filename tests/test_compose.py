@@ -80,8 +80,8 @@ def test_local_stack_is_unaffected_by_the_vm_file(local):
 
 def test_vm_uses_published_images(vm):
     services = vm["services"]
-    assert services["dsv-app"]["image"] == "ghcr.io/im-kenough/dsv-app:test-version"
-    assert services["dsv-pipeline"]["image"] == "ghcr.io/im-kenough/dsv-pipeline:test-version"
+    assert services["dsv-app"]["image"] == "ghcr.io/im-kenough/dsv-app:test-version@sha256:" + "a" * 64
+    assert services["dsv-pipeline"]["image"] == "ghcr.io/im-kenough/dsv-pipeline:test-version@sha256:" + "b" * 64
     assert re.fullmatch(r"cloudflare/cloudflared:[\d.]+@sha256:[0-9a-f]{64}", services["dsv-tunnel"]["image"])
 
 
@@ -177,7 +177,7 @@ def test_vm_nginx_mounts_the_snippets(vm):
 
 
 @pytest.mark.parametrize("var", [
-    "DSV_VERSION", "DSV_DB_PASSWORD", "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD",
+    "DSV_VERSION", "DSV_APP_DIGEST", "DSV_PIPELINE_DIGEST", "DSV_DB_PASSWORD", "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD",
     "DSV_ANALYTICS_ADMIN_PASSWORD", "DSV_ANALYTICS_ROOT_URL", "DSV_TUNNEL_TOKEN",
 ])
 def test_vm_refuses_to_start_without_required_values(tmp_path, var):
