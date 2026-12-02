@@ -11,7 +11,10 @@ it as anonymous Viewers.
 
 - Source: `dinesafe.json`, provisioned from files. UI edits are ephemeral:
   export and commit them to `dinesafe.json`.
-- 20 SQL panels, so 20 queries per dashboard load, each capped at 10 seconds.
+- 16 queries per dashboard load, each capped at 10 seconds.
+  - Hidden `status` and `severity` variables drive repeats: one
+    establishment-type chart repeats per status, and one infraction row
+    repeats per status with a chart per severity.
 - Default range: last 90 days. No auto-refresh.
 - Every panel filters with `$__timeFilter(inspection_date)`.
 - Categories use `COALESCE(infraction_category, infraction_details)`, because

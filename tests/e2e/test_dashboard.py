@@ -8,3 +8,4 @@ def test_dashboard_loads_grafana_panels(page):
     frame = page.frame_locator("iframe.dashboard-frame")
     # Grafana starts slowly on a fresh volume.
     expect(frame.get_by_text("Total Inspections")).to_be_visible(timeout=30_000)
+    expect(frame.get_by_text("Conditional Pass %")).to_be_visible(timeout=30_000)
