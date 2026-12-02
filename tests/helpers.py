@@ -25,6 +25,7 @@ SECRETS = {
     "dsv-db-migrator-password": "migrator-secret-2",
     "dsv-db-app-password": "app-secret-3",
     "dsv-analytics-admin-password": "grafana-secret-4",
+    "dsv-db-grafana-password": "ro-5",
     "dsv-tunnel-token": "eyJhIjoiZmFrZSJ9",
 }
 

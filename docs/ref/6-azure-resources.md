@@ -62,6 +62,7 @@ allowances.
         - `dsv-db-password`: PostgreSQL superuser password.
         - `dsv-db-migrator-password`: password for the schema migration role.
         - `dsv-db-app-password`: password for the role the app connects as.
+        - `dsv-db-grafana-password`: password for Grafana's read-only database role.
         - `dsv-analytics-admin-password`: Grafana admin password.
         - `dsv-tunnel-token`: token `cloudflared` uses to connect as the prod
           tunnel.
@@ -116,6 +117,7 @@ while you're testing; everything else persists.
         - `dsv-db-password`: PostgreSQL superuser password.
         - `dsv-db-migrator-password`: password for the schema migration role.
         - `dsv-db-app-password`: password for the role the app connects as.
+        - `dsv-db-grafana-password`: password for Grafana's read-only database role.
         - `dsv-analytics-admin-password`: Grafana admin password.
         - `dsv-tunnel-token`: token `cloudflared` uses to connect as the stg
           tunnel.

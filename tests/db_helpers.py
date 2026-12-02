@@ -23,7 +23,12 @@ MIGRATE_ARGS = ["-1", "-c", "SELECT pg_advisory_xact_lock(293455937613)", "-f", 
 # quoting in set-passwords.sh.
 APP_PW = "app'pw$x"
 MIGRATOR_PW = "migrator-pw"
-ROLE_PASSWORDS = {"DSV_DB_APP_PASSWORD": APP_PW, "DSV_DB_MIGRATOR_PASSWORD": MIGRATOR_PW}
+GRAFANA_PW = "grafana-pw"
+ROLE_PASSWORDS = {
+    "DSV_DB_APP_PASSWORD": APP_PW,
+    "DSV_DB_MIGRATOR_PASSWORD": MIGRATOR_PW,
+    "DSV_DB_GRAFANA_PASSWORD": GRAFANA_PW,
+}
 
 
 def start_db(env):

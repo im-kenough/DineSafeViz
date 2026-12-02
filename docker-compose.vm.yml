@@ -70,6 +70,7 @@ services:
       POSTGRES_PASSWORD: ${DSV_DB_PASSWORD:?}
       DSV_DB_APP_PASSWORD: ${DSV_DB_APP_PASSWORD:?}
       DSV_DB_MIGRATOR_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:?}
+      DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:?}
     networks: [backend]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 320m
@@ -107,7 +108,7 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
-      DSV_DB_PASSWORD: ${DSV_DB_APP_PASSWORD:?}
+      DSV_DB_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:?}
     # The first start on a new VM runs Grafana's schema migrations while
     # the data pipeline seeds the database, and took over 100s on stg (October 6, 2026).
     # Later starts are healthy within seconds. Merges with the base healthcheck.

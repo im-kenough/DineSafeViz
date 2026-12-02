@@ -1,10 +1,11 @@
 """scripts/fetch-secrets.sh against a fake IMDS and Key Vault (tests/fakes/curl)."""
 import os
+import re
 import stat
 
 import pytest
 
-from helpers import calls, compose_image, host_env, run, write_settings
+from helpers import ROOT, calls, compose_image, host_env, run, write_settings
 
 
 def fetch(repo, env, *args):
@@ -31,6 +32,7 @@ def test_writes_env_with_settings_secrets_and_compose_file(vm_repo):
     assert "DSV_DB_PASSWORD='super-secret-1'\n" in text
     assert "DSV_DB_MIGRATOR_PASSWORD='migrator-secret-2'\n" in text
     assert "DSV_DB_APP_PASSWORD='app-secret-3'\n" in text
+    assert "DSV_DB_GRAFANA_PASSWORD='ro-5'\n" in text
     assert "DSV_ANALYTICS_ADMIN_PASSWORD='grafana-secret-4'\n" in text
     assert "DSV_TUNNEL_TOKEN='eyJhIjoiZmFrZSJ9'\n" in text
 
@@ -191,6 +193,7 @@ def test_dev_writes_env_from_dev_env_without_azure(vm_repo):
     assert "DSV_DB_PASSWORD='dev-db-password'\n" in text
     assert "DSV_DB_MIGRATOR_PASSWORD='dev-db-migrator-password'\n" in text
     assert "DSV_DB_APP_PASSWORD='dev-db-app-password'\n" in text
+    assert "DSV_DB_GRAFANA_PASSWORD='dev-db-grafana-password'\n" in text
     assert "DSV_ANALYTICS_ADMIN_PASSWORD='dev-analytics-admin-password'\n" in text
     assert "DSV_TUNNEL_TOKEN" not in text
     assert "DSV_KEY_VAULT" not in text
@@ -240,3 +243,13 @@ def test_rejects_names_that_arent_an_env(vm_repo, name):
     assert result.returncode == 2
     assert "usage" in result.stderr
     assert log.read_text() == ""
+
+
+# 10-infra creates every Key Vault secret fetch-secrets.sh reads, except the
+# tunnel token (dsv-put-tunnel-token.sh writes that one).
+def test_terraform_creates_every_fetched_secret():
+    fetched = set(re.findall(r"^  DSV_\w+=(dsv-[\w-]+)$", (ROOT / "scripts" / "fetch-secrets.sh").read_text(), re.M))
+    main_tf = (ROOT / "infra" / "terraform" / "dsv" / "10-infra" / "main.tf").read_text()
+    created = set(re.findall(r'^    "(dsv-[\w-]+)",$', main_tf, re.M))
+    assert "dsv-db-grafana-password" in fetched
+    assert fetched == created

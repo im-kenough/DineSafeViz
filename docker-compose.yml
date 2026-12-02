@@ -66,6 +66,7 @@ services:
       # app-role defaults in x-db-app-env.
       DSV_DB_APP_PASSWORD: ${DSV_DB_APP_PASSWORD:-dinesafe_app}
       DSV_DB_MIGRATOR_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:-dinesafe_migrator}
+      DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
       # Persist the database data in a named volume so it survives container restarts and rebuilds.
       # 18+ images keep PGDATA in a versioned subdirectory
@@ -122,7 +123,10 @@ services:
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/dinesafe.json
       # Use the plugins in the image; don't download them from grafana.com.
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      <<: *db-app-env
+      # Read-only role of its own, not the app's (see migrations/004).
+      <<: *db-env
+      DSV_DB_USER: dinesafe_grafana
+      DSV_DB_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
       - ./src/dsv-analytics/provisioning:/etc/grafana/provisioning
       - dsv-analytics-data:/var/lib/grafana

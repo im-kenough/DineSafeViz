@@ -22,11 +22,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 STACKS=(10-infra 15-cloudflare 20-vms)
 
-# The env's Key Vault secrets: 10-infra makes the first four,
+# The env's Key Vault secrets: 10-infra makes the first five,
 # dsv-put-tunnel-token.sh the last.
 SECRET_NAMES=(
   dsv-db-password dsv-db-migrator-password dsv-db-app-password
-  dsv-analytics-admin-password dsv-tunnel-token
+  dsv-db-grafana-password dsv-analytics-admin-password dsv-tunnel-token
 )
 
 usage() {
