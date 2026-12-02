@@ -198,7 +198,7 @@ h2.page-heading {
 .hero-search button { background: var(--accent); color: var(--bg); }
 /* nav: the form fills the gap after the tabs, pushed flush right */
 .nav-search { flex: 1 1 18rem; max-width: 30rem; margin-left: auto; }
-.hero-search { max-width: 36rem; margin: 1.5rem auto 0; }
+.hero-search { max-width: 36rem; margin: 0 auto; }
 .hero-search input { padding: 0.75rem 1rem; }
 
 /* ── day box ────────────────────────────────────────────── */
@@ -552,19 +552,23 @@ footer {
     color: var(--text);
     font-weight: 600;
 }
+.search-card,
 .explore,
 .about {
     margin-bottom: 0;
     border-left: 4px solid var(--accent);
 }
+.search-card h2,
 .explore h2,
 .about h2 {
     color: var(--text);
     font-size: clamp(1.3rem, 2.5vw, 1.75rem);
 }
+.search-card,
 .explore {
     padding: 1.5rem;
 }
+.search-card h2,
 .explore h2 {
     margin: 0 0 1rem;
     text-align: center;
@@ -661,6 +665,7 @@ footer {
     .hero {
         padding: 1.75rem 1rem 1.5rem;
     }
+    .search-card,
     .explore,
     .about {
         padding: 1.25rem 1rem;

@@ -107,8 +107,13 @@ def test_home_renders_about_card(client):
     assert card.count("(opens in new tab)") == 3
     assert "(opens in new tab)" in card
     assert "Not affiliated with the City of Toronto." in card
-    # sits under Explore
-    assert html.index('class="hero"') < html.index('id="explore-heading"') < html.index('id="about-heading"')
+    # sits under Search and Explore
+    assert (
+        html.index('class="hero"')
+        < html.index('id="search-heading"')
+        < html.index('id="explore-heading"')
+        < html.index('id="about-heading"')
+    )
 
 
 def test_about_heading_is_centred():
@@ -126,3 +131,31 @@ def test_home_route_renders_without_db(client):
     assert resp.status_code == 200
     assert b"Find restaurants that pass inspection" in resp.data
     assert b"hero-stats" not in resp.data
+
+
+# ── Search card ───────────────────────────────────────────
+
+
+def test_home_search_form_sits_in_its_own_search_card(client):
+    html = client.get("/").data.decode()
+
+    card = html[html.index('<section class="day-box search-card" aria-labelledby="search-heading">'):]
+    card = card[:card.index("</section>")]
+    assert '<h2 id="search-heading">Search</h2>' in card
+    assert 'class="search-form hero-search"' in card
+    assert 'id="hero-q"' in card
+
+    hero = html[html.index('<section class="hero">'):]
+    hero = hero[:hero.index("</section>")]
+    assert "search-form" not in hero
+    assert html.count('<form class="search-form') == 1
+
+
+def test_search_card_shares_explore_card_css():
+    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    assert ".search-card,\n.explore,\n.about {\n    margin-bottom: 0;\n    border-left: 4px solid var(--accent);" in css
+    assert ".search-card h2,\n.explore h2,\n.about h2 {" in css
+    assert ".search-card,\n.explore {\n    padding: 1.5rem;" in css
+    assert ".search-card h2,\n.explore h2 {\n    margin: 0 0 1rem;\n    text-align: center;" in css
+    assert "    .search-card,\n    .explore,\n    .about {\n        padding: 1.25rem 1rem;" in css
+    assert ".hero-search { max-width: 36rem; margin: 0 auto; }" in css

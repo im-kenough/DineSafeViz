@@ -6,6 +6,10 @@
         <section class="hero">
             <h2>Find restaurants that pass inspection</h2>
             <p>Explore Toronto Public Health's food safety data{% if stats and stats.total_inspections %} <span class="hero-stats">{{ "{:,}".format(stats.total_inspections) }} inspections over {{ stats.years_of_data }} years</span>{% endif %}</p>
+        </section>
+
+        <section class="day-box search-card" aria-labelledby="search-heading">
+            <h2 id="search-heading">Search</h2>
             {{ search_form('hero-q', 'hero-search') }}
         </section>
 

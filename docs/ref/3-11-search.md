@@ -12,7 +12,7 @@ had.
 
 | Requirement     | How search meets it                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------- |
-| One-step lookup | One search box: in the nav on every page but home, and larger in the home page hero.            |
+| One-step lookup | One search box: in the nav on every page but home, and larger in the home page Search card.     |
 | Full history    | Each result shows the latest result and links to the restaurant's inspection history.           |
 | Simple          | Plain `GET` forms and server-rendered pages. No JavaScript, new packages, or new services.      |
 | Fast            | Target: under 50 ms of database time for a typical search, on about 508,000 rows.               |
@@ -199,7 +199,7 @@ The feature lives in these files.
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/dsv-db/migrations/002_search_indexes.sql` | The extension and the three indexes.                                                                                                                                                                                                                                  |
 | `src/dsv-app/app.py`                           | `search_terms()`, `like_pattern()`, `search_count_query()`, `search_query()`, `search_map_query()`, `map_pin()`, `parse_page()`, `page_window()`, `_search_establishments()`, `_fetch_establishment()`, `build_history()`, `establishment_pin()`, and the two routes. |
-| `src/dsv-app/templates/_search.html`           | The search form, shared by the nav and the home hero.                                                                                                                                                                                                                 |
+| `src/dsv-app/templates/_search.html`           | The search form, shared by the nav and the home Search card.                                                                                                                                                                                                          |
 | `src/dsv-app/templates/search.html`            | The results page.                                                                                                                                                                                                                                                     |
 | `src/dsv-app/templates/establishment.html`     | The restaurant page.                                                                                                                                                                                                                                                  |
 | `tests/test_search_sql.py`                     | Runs the count and search queries against the real Postgres image.                                                                                                                                                                                                    |
