@@ -123,6 +123,9 @@ def test_page_past_end_still_has_map(client):
     assert cur.execute.call_count == 1
 
 
+MAP_SQL = app_module.search_map_query(["starbucks"])[0].as_string(None)
+
+
 def _get_later_page(client, total, rows, page="2", q="starbucks"):
     """GET /search?page=2+: the fake answers the count, then the page query (no map query)."""
     conn = search_conn(rows, total=total, page=int(page))
@@ -135,26 +138,23 @@ def _get_later_page(client, total, rows, page="2", q="starbucks"):
 def test_later_page_skips_map_query(client):
     _, cur = _get_later_page(client, total=80, rows=[search_row()])
     sqls = [c.args[0].as_string(None) for c in cur.execute.call_args_list]
-    map_sql = app_module.search_map_query(["starbucks"])[0].as_string(None)
-    assert len(sqls) == 2 and map_sql not in sqls
+    assert len(sqls) == 2 and MAP_SQL not in sqls
 
 
 def test_search_establishments_runs_map_on_page_1():
     conn = search_conn([search_row()], total=80, pins=[_pin_row()])
-    map_sql = app_module.search_map_query(["starbucks"])[0].as_string(None)
     with patch("app.psycopg2.connect", return_value=conn):
         _, _, pins = app_module._search_establishments(["starbucks"], 1)
         sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
-        assert map_sql in sqls and len(pins) == 1
+        assert MAP_SQL in sqls and len(pins) == 1
 
 
 def test_search_establishments_skips_map_on_page_2():
-    map_sql = app_module.search_map_query(["starbucks"])[0].as_string(None)
     conn = search_conn([search_row()], total=80, page=2)
     with patch("app.psycopg2.connect", return_value=conn):
         _, rows, pins = app_module._search_establishments(["starbucks"], 2)
         sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
-    assert pins == [] and len(rows) == 1 and map_sql not in sqls
+    assert pins == [] and len(rows) == 1 and MAP_SQL not in sqls
 
 
 def test_page_1_map_has_pins_key(client):
