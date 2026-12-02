@@ -3,7 +3,7 @@
 {% block title %}DineSafeViz - Search{% endblock %}
 {% block head %}
     <meta name="robots" content="noindex, nofollow">
-    {% if map_pins %}{{ map_head() }}{% endif %}
+    {% if map_pins or (page > 1 and total) %}{{ map_head() }}{% endif %}
 {% endblock %}
 {% block content %}
     {% set hint = 'Search by restaurant name or address, like pizza or queen.' %}
@@ -15,10 +15,13 @@
         <h2 class="page-heading">Results for "{{ q }}"<span class="heading-dates">{{ total }} restaurant{{ 's' if total != 1 }}</span></h2>
         {% if map_pins %}
         {% set shown = map_pins | length %}
-        {{ map_box(map_pins, 'Map of %d restaurant%s. The list below has the same results.' % (shown, '' if shown == 1 else 's'), 'map-results') }}
+        {{ map_box(map_pins, 'Map of %d restaurant%s. The list below has the same results.' % (shown, '' if shown == 1 else 's'), 'map-results', pins_key=q) }}
         {% if total > shown %}
         <p class="map-note">Showing {{ '{:,}'.format(shown) }} of {{ '{:,}'.format(total) }} on the map. Add a word to narrow it down.</p>
         {% endif %}
+        {% elif page > 1 and total %}
+        {# Later pages skip the map query; map.js shows page 1's saved pins. #}
+        {{ map_box([], 'Map of the search results. The list below has the same results.', 'map-results', pins_key=q) }}
         {% endif %}
         {% if not total %}
         <p class="no-data">No restaurants match "{{ q }}". {{ hint }}</p>

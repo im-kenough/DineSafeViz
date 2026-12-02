@@ -18,7 +18,8 @@ def _page(total, page):
 def _search(client, q="pizza", page=None, total=157, rows=None):
     """GET /search with a fake DB. Returns (html, cursor mock)."""
     query_string = {"q": q} if page is None else {"q": q, "page": page}
-    conn = search_conn(_page(total, 1) if rows is None else rows, total)
+    page_number = 1 if page is None else app_module.parse_page(page)
+    conn = search_conn(_page(total, 1) if rows is None else rows, total, page=page_number)
     with patch("app.psycopg2.connect", return_value=conn):
         resp = client.get("/search", query_string=query_string)
     assert resp.status_code == 200
@@ -70,7 +71,7 @@ def test_parse_page(raw, page):
 def test_huge_page_never_reaches_the_db(client):
     # Past the end, so no OFFSET too big for Postgres' bigint is ever sent.
     html, cur = _search(client, page="9" * 30, rows=[])
-    assert cur.execute.call_count == 2
+    assert cur.execute.call_count == 1
     assert f'<p class="no-data">No results on page {"9" * 30}.' in html
 
 
@@ -82,7 +83,7 @@ def test_page_too_long_for_int_is_not_a_500(client):
 
 def test_page_two_offsets_by_fifty(client):
     html, cur = _search(client, page="2", rows=_page(157, 2))
-    assert cur.execute.call_count == 3
+    assert cur.execute.call_count == 2  # count and page; no map query after page 1
     _, params = cur.execute.call_args.args
     assert params[-2:] == [50, 50]
     assert html.count('class="result-card') == 50
@@ -91,7 +92,7 @@ def test_page_two_offsets_by_fifty(client):
 @pytest.mark.parametrize("page", ["5", "9"])
 def test_past_the_end_skips_the_page_query(client, page):
     html, cur = _search(client, page=page, rows=[])
-    assert cur.execute.call_count == 2
+    assert cur.execute.call_count == 1
     assert '<span class="heading-dates">157 restaurants</span>' in html
     assert f'<p class="no-data">No results on page {page}.' in html
     assert 'href="/search?q=pizza&amp;page=1"' in html

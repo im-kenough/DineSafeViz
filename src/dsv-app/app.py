@@ -470,16 +470,19 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
     """Return how many establishments match every term, the page's rows, best
     first, and the map's rows.
 
-    Skips the map and page queries when there are no matches, and the page
-    query when page is past the end.
+    Skips the map and page queries when there are no matches, the map query
+    after page 1 (map.js keeps page 1's pins), and the page query when page
+    is past the end.
     """
     with _db_cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(*search_count_query(terms))
         total = cur.fetchone()["total"]
         if not total:
             return 0, [], []
-        cur.execute(*search_map_query(terms))
-        pins = cur.fetchall()
+        pins = []
+        if page == 1:
+            cur.execute(*search_map_query(terms))
+            pins = cur.fetchall()
         if page > page_count(total):
             return total, [], pins
         cur.execute(*search_query(terms, page))

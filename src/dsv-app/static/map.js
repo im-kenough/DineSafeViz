@@ -7,6 +7,16 @@
     var data = document.getElementById('map-data');
     if (!box || !data || !window.L) return;
     var pins = JSON.parse(data.textContent);
+    // Search pages share pins through sessionStorage: page 1 saves them under
+    // data-pins-key, later pages (sent with no pins) load them. Storage can be
+    // blocked or full, so a failure just leaves the map hidden.
+    var key = box.getAttribute('data-pins-key');
+    if (key) {
+        try {
+            if (pins.length) sessionStorage.setItem('map-pins:' + key, data.textContent);
+            else pins = JSON.parse(sessionStorage.getItem('map-pins:' + key)) || [];
+        } catch (e) { /* storage unavailable: keep what we have */ }
+    }
     if (!pins.length) return;
 
     var TORONTO = [[43.58, -79.64], [43.86, -79.11]];
