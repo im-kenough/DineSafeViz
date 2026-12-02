@@ -1,0 +1,3 @@
+# Ansible for make dsv-vms and make deploy-dsv-app, in infra/.venv.
+ansible-core==2.22.0
+ansible-lint==26.11.1

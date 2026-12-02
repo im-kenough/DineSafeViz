@@ -6,6 +6,25 @@
       - python3-debian
     state: present
 
+- name: Make the apt keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Docker's apt signing key, committed so apt trusts only this known key.
+# Source: the "gpg" file at https://download.docker.com/linux/ubuntu/
+# Fingerprint: 9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88
+- name: Install Docker's apt signing key
+  ansible.builtin.copy:
+    src: docker.asc
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Add Docker's apt repository
   ansible.builtin.deb822_repository:
     name: docker
@@ -14,7 +33,7 @@
     suites: ["{{ ansible_facts['distribution_release'] }}"]
     components: [stable]
     architectures: ["{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"]
-    signed_by: https://download.docker.com/linux/ubuntu/gpg
+    signed_by: /etc/apt/keyrings/docker.asc
 
 - name: Install Docker CE and the compose plugin
   ansible.builtin.apt:

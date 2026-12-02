@@ -82,12 +82,13 @@ dsv-tools: $(INFRA_TOOLS) ## Install Ansible and its collections in infra/.venv
 
 # The azure collection needs its own Python packages, so everything goes in a
 # venv. The system Python (apt) can't take pip installs.
-$(INFRA_TOOLS): infra/ansible/requirements.txt infra/ansible/requirements.yml
+$(INFRA_TOOLS): infra/ansible/requirements.txt infra/ansible/requirements.yml \
+  infra/ansible/requirements-azcollection.lock
 	python3 -m venv $(INFRA_VENV)
 	$(INFRA_VENV)/bin/pip install --quiet --upgrade pip
-	$(INFRA_VENV)/bin/pip install --quiet -r infra/ansible/requirements.txt
+	$(INFRA_VENV)/bin/pip install --quiet --require-hashes -r infra/ansible/requirements.txt
 	$(INFRA_VENV)/bin/ansible-galaxy collection install --force \
 	  -r infra/ansible/requirements.yml -p infra/ansible/collections
 	$(INFRA_VENV)/bin/pip install --quiet \
-	  -r infra/ansible/collections/ansible_collections/azure/azcollection/requirements.txt
+	  --require-hashes -r infra/ansible/requirements-azcollection.lock
 	touch $@
