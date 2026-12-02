@@ -128,6 +128,8 @@ h2.page-heading {
     padding-top: 1rem;
     border-top: 1px solid var(--border);
 }
+/* establishment page link back to the search results */
+.back-link { display: inline-block; margin-bottom: 1rem; }
 .nav-btn.disabled { color: var(--text-muted); border-color: var(--border); pointer-events: none; }
 /* pager buttons sized to a 44x44 tap target (padding included), label centred */
 .pager .nav-btn {

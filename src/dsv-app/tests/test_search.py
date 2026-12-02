@@ -65,7 +65,7 @@ def test_results_render_cards_linking_to_history(client):
     assert 'Results for "pizza"' in html
     assert "2 restaurants</span>" in html
     assert html.count('class="result-card') == 2
-    assert 'href="/establishment/001Vo0000000000001"' in html
+    assert 'href="/establishment/001Vo0000000000001?q=pizza&amp;page=1"' in html
     assert 'class="result-card status-conditional"' in html
     assert "123 Queen St W Unit 2" in html
     assert '<span class="label">Last inspected</span> October 3, 2026' in html

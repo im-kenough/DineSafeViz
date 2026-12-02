@@ -16,3 +16,11 @@ def test_result_opens_history_newest_first_with_map(page):
             for text in page.locator(".day-box h2").all_inner_texts()]
     assert days, "no inspections shown"
     assert days == sorted(days, reverse=True)
+
+
+def test_back_to_results_returns_to_same_search(page):
+    page.goto("/search?q=pizza")
+    page.locator(".result-card").first.click()
+    page.get_by_role("link", name="Back to results").click()
+    expect(page).to_have_url(re.compile(r"/search\?q=pizza&page=1$"))
+    expect(page.locator(".results")).to_be_visible()
