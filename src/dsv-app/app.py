@@ -958,8 +958,13 @@ def establishment(establishment_id):
         abort(404)
     days = build_history(rows)
     pin = establishment_pin(rows)
+    # Opened from the search results: link back to the same query and page.
+    # Cleaned like search(); the target is always /search, never a user URL.
+    q = _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+    back_url = url_for("search", q=q, page=parse_page(request.args.get("page"))) if q else None
     return render_template(
         "establishment.html", est=days[0][1][0], days=days, map_pins=[pin] if pin else [],
+        back_url=back_url,
     )
 
 

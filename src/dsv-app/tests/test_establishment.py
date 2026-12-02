@@ -1,5 +1,6 @@
 from datetime import date
 from unittest.mock import patch
+from urllib.parse import quote
 
 import pytest
 
@@ -84,3 +85,42 @@ def test_card_without_establishment_id_shows_plain_name(client):
     assert resp.status_code == 200
     assert "<strong>Pizza Pizza</strong>" in html
     assert "est-link" not in html
+
+
+# ── back to search results link ──────────────────────────────────────────
+
+
+def _html(client, query):
+    resp, _ = _get(client, f"/establishment/{EST_ID}?{query}", [inspection_row(date(2026, 10, 3))])
+    assert resp.status_code == 200
+    return resp.data.decode()
+
+
+def test_back_link_returns_to_same_query_and_page(client):
+    html = _html(client, "q=pizza&page=2")
+    assert '<a class="nav-btn back-link" href="/search?q=pizza&amp;page=2">' in html
+    assert "Back to results" in html
+
+
+@pytest.mark.parametrize("query", ["", "q=", "q=%20%01%20"])
+def test_no_back_link_without_query(client, query):
+    assert "back-link" not in _html(client, query)
+
+
+@pytest.mark.parametrize("page", ["abc", "-1"])
+def test_back_link_bad_page_falls_back_to_page_1(client, page):
+    assert 'href="/search?q=pizza&amp;page=1"' in _html(client, f"q=pizza&page={page}")
+
+
+@pytest.mark.parametrize("q", ['"><script>', "https://evil.example"])
+def test_back_link_keeps_hostile_query_inside_search_url(client, q):
+    html = _html(client, f"q={quote(q)}")
+    href = html.split('class="nav-btn back-link" href="', 1)[1].split('"', 1)[0]
+    assert href.startswith("/search?q=")
+    assert "<" not in href and '"' not in href
+    assert "<script>" not in html
+
+
+def test_back_link_cuts_long_query(client):
+    html = _html(client, "q=" + "a" * (app_module.SEARCH_MAX_LEN + 50))
+    assert f'href="/search?q={"a" * app_module.SEARCH_MAX_LEN}&amp;page=1"' in html
