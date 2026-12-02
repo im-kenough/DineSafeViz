@@ -133,7 +133,8 @@ Four roles. The pipeline and readers never use the superuser.
 - `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
   password, since `set-passwords.sh` doesn't rerun. Set it once, from
   `DSV_DB_GRAFANA_PASSWORD`:
-  - `docker compose exec dsv-db psql -U "$DSV_DB_USER" -d dinesafe -c "ALTER ROLE dinesafe_grafana PASSWORD '<password>'"`
+  - `docker compose exec dsv-db psql -U "$DSV_DB_USER" -d dinesafe -c '\password dinesafe_grafana'`
+  - psql prompts for the password, so it stays out of shell history and `ps`
 
 ### Schema lifecycle
 
