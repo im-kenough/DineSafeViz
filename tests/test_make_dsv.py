@@ -6,7 +6,8 @@ import pytest
 from helpers import ROOT, at, run
 
 # Targets that take env=; they must run the same steps for every env.
-ENV_TARGETS = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-infra"]
+ENV_TARGETS = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "destroy-dsv-vms", "destroy-dsv-app",
+               "destroy-dsv-infra"]
 
 
 def make_n(*args):
@@ -45,6 +46,16 @@ def test_dsv_vms_builds_then_trusts_then_configures():
 def test_deploy_dsv_app_runs_the_deploy_playbook():
     out = make_n("deploy-dsv-app", "env=stg02")
     assert at(out, "dsv-env.sh stg02 infra/.venv/bin/ansible-playbook -i infra/ansible/dsv/inventories/stg02/azure_rm.yml infra/ansible/dsv/playbooks/deploy-dsv-app.yml") >= 0
+
+
+def test_destroy_dsv_app_runs_the_destroy_playbook():
+    out = make_n("destroy-dsv-app", "env=stg02")
+    assert at(out, "dsv-env.sh stg02 infra/.venv/bin/ansible-playbook -i infra/ansible/dsv/inventories/stg02/azure_rm.yml infra/ansible/dsv/playbooks/destroy-dsv-app.yml") >= 0
+
+
+def test_help_lists_destroy_dsv_app():
+    out = run(["make", "-C", ROOT, "help"], os.environ).stdout
+    assert "destroy-dsv-app\t" in out
 
 
 def test_dsv_plan_plans_one_stack():
