@@ -1,0 +1,56 @@
+---
+# make destroy-dsv-app runs this. It purges DineSafeViz from the env's VMs:
+# every Docker container, volume, image, network and build cache, then the repo
+# checkout (with its .env). The VM is back to its state after make dsv-vms, so
+# make deploy-dsv-app deploys it like a new install.
+#
+# The prunes are host-wide, not filtered by the compose project: these VMs run
+# only DineSafeViz, and a broken checkout may not let docker compose resolve
+# its own project. Nothing here reads .env or the compose files.
+- name: Destroy DineSafeViz
+  hosts: all
+  become: false
+  tasks:
+    # The guard, like Terraform's "yes" on the other destroy targets.
+    - name: Ask the operator to confirm
+      ansible.builtin.pause:
+        prompt: |
+          This deletes every Docker container, volume and image on the {{ dsv_env }} VMs, and the repo checkout.
+          - Postgres data: reloads from the raw zone on the next deploy.
+          - Analytics data (dashboards, history): lost for good.
+          Type the env name ({{ dsv_env }}) to continue
+      register: dsv_destroy_confirm
+
+    - name: Stop unless the operator typed the env name
+      ansible.builtin.assert:
+        that: (dsv_destroy_confirm.user_input | trim) == dsv_env
+        fail_msg: You didn't type {{ dsv_env }}. Nothing was removed.
+        quiet: true
+
+    - name: List the Docker containers
+      ansible.builtin.command: docker ps --all --quiet
+      register: dsv_containers
+      changed_when: false
+
+    - name: Remove every Docker container
+      ansible.builtin.command:
+        argv: [docker, rm, --force, "{{ item }}"]
+      loop: "{{ dsv_containers.stdout_lines }}"
+      when: dsv_containers.stdout_lines | length > 0
+      changed_when: true
+
+    # --all also removes named volumes (dsv-db-data, dsv-analytics-data).
+    - name: Remove every Docker volume
+      ansible.builtin.command: docker volume prune --all --force
+      register: dsv_volume_prune
+      changed_when: "'Deleted' in dsv_volume_prune.stdout"
+
+    - name: Remove every Docker image, network and build cache
+      ansible.builtin.command: docker system prune --all --force
+      register: dsv_system_prune
+      changed_when: "'Deleted' in dsv_system_prune.stdout"
+
+    - name: Delete the repo checkout
+      ansible.builtin.file:
+        path: "{{ dsv_repo_dir }}"
+        state: absent
