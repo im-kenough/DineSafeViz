@@ -4,6 +4,9 @@ This guide shows you how to create a separate Azure storage account that holds
 Terraform state files. Keep it apart from the resources Terraform manages, so
 a `terraform destroy` can't delete its own state.
 
+- Quick way: `infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> [sp-app-id]`
+  runs every step below. It's safe to rerun.
+
 ## Before you begin
 
 You run every step in this guide as an admin user, not as the Terraform
@@ -37,8 +40,8 @@ random source and returns 8 characters (`0-9` and `a-f`).
 ENV="stg02"
 SUB_ID="<subscription-id>"
 LOCATION="canadacentral"
-RG="rg-dsv-tf-${ENV}"
-SA="stdsvtf${ENV}$(openssl rand -hex 4)"   # 12 + 8 = 20 characters, no dashes
+RG="rg-dsv-${ENV}-iac"
+SA="stdsv${ENV}iac$(openssl rand -hex 4)"   # 13 or 14 + 8 = 21 or 22 characters, no dashes
 CONTAINER="tfstate"
 SP_APP_ID="<service-principal-app-id>"
 echo "$SA"   # note this name, you need it in the backend config

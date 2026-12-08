@@ -32,7 +32,7 @@ partial configuration: commit an empty block, and pass the values in at
 3. Fill in `stg02.backend.hcl` with the values from the storage guide:
 
    ```hcl
-   resource_group_name  = "rg-dsv-tf-<env>"        # $RG
+   resource_group_name  = "rg-dsv-<env>-iac"       # $RG
    storage_account_name = "<storage-account-name>" # $SA
    container_name       = "tfstate"                # $CONTAINER
    key                  = "<env>.tfstate"
