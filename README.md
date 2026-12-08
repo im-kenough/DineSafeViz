@@ -104,8 +104,8 @@ flowchart TB
                 vm["VM<br/>vm01-dsv-stg02<br/>Ubuntu + Docker"]
             end
         end
-        kv["Key Vault<br/>secrets"]
-        st[("Storage account<br/>raw CSVs")]
+        kv["Key Vault<br/>secrets<br/>firewall:<br/>subnet + home IP"]
+        st[("Storage account<br/>raw CSVs<br/>firewall:<br/>subnet + home IP")]
     end
 
     ghcr[("GHCR<br/>images")]
