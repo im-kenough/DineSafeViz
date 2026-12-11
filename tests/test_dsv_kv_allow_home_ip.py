@@ -16,7 +16,7 @@ def kv_env(sp_env):
     env, log = sp_env
     env |= {
         "TF_VAR_home_ip": "198.51.100.23",
-        "FAKE_AZ_KV_NAME": "kv-dsv-stg02",
+        "FAKE_AZ_KV_NAME": "kv-dsv-stg02-cac-001",
         "FAKE_AZ_KV_IP_RULES": "203.0.113.7/32",
     }
     return env, log
@@ -30,7 +30,7 @@ def test_new_home_ip_is_let_in_before_terraform_runs(kv_env):
     env, log = kv_env
     result = run([SCRIPT], env)
     assert result.returncode == 0, result.stderr
-    assert adds(log) == ["az keyvault network-rule add -n kv-dsv-stg02 --ip-address 198.51.100.23/32 -o none"]
+    assert adds(log) == ["az keyvault network-rule add -n kv-dsv-stg02-cac-001 --ip-address 198.51.100.23/32 -o none"]
 
 
 @pytest.mark.parametrize("rules", ["198.51.100.23/32", "198.51.100.23", "203.0.113.7/32\n198.51.100.23/32"])

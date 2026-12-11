@@ -16,7 +16,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Prints the client ID of the env's VM power app, made by 10-infra.
 vm_power_client_id() {
-  local app=app-dsv-$DSV_ENV-gh-vm-power client_id
+  local app client_id
+  app=app-$(dsv_name)-gh-vm-power
   client_id=$(az ad app list --display-name "$app" --query "[0].appId" -o tsv)
   [[ -n $client_id ]] || die "no app named $app. Apply 10-infra first (make dsv-infra env=$DSV_ENV)."
   printf '%s\n' "$client_id"

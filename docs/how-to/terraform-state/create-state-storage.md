@@ -4,6 +4,9 @@ This guide shows you how to create a separate Azure storage account that holds
 Terraform state files. Keep it apart from the resources Terraform manages, so
 a `terraform destroy` can't delete its own state.
 
+- Quick way: `infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> [sp-app-id]`
+  runs every step below. It's safe to rerun.
+
 ## Before you begin
 
 You run every step in this guide as an admin user, not as the Terraform
@@ -28,17 +31,17 @@ The output must show your admin user, not the service principal app ID.
 
 ## Set variables
 
-Set these values once in your terminal. The storage account name must be
-globally unique, 3 to 24 characters, lowercase letters and numbers only. The
-suffix comes from `openssl rand -hex 4`, which uses a cryptographically secure
-random source and returns 8 characters (`0-9` and `a-f`).
+Set these values once in your terminal. Names follow the CAF convention
+([naming convention](../../ref/naming/naming-convention.md)): state is the
+env's `iac` workload, in its own resource group. The storage account name must
+be globally unique, 3 to 24 characters, lowercase letters and numbers only.
 
 ```bash
-ENV="stg02"
+ENV="stg01"
 SUB_ID="<subscription-id>"
 LOCATION="canadacentral"
-RG="rg-dsv-tf-${ENV}"
-SA="stdsvtf${ENV}$(openssl rand -hex 4)"   # 12 + 8 = 20 characters, no dashes
+RG="rg-iac-${ENV}-cac-001"
+SA="stiac${ENV}cac001"   # 16 characters, no dashes
 CONTAINER="tfstate"
 SP_APP_ID="<service-principal-app-id>"
 echo "$SA"   # note this name, you need it in the backend config

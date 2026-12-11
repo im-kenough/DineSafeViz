@@ -4,6 +4,6 @@
 # infra/scripts/dsv-tf.sh adds key = "dsv/<env>/<stack>.tfstate".
 # The subscription comes from ARM_SUBSCRIPTION_ID.
 
-resource_group_name  = "rg-dsv-tf-<env>"
-storage_account_name = "<the env's state storage account>"
+resource_group_name  = "rg-iac-<env>-cac-001"
+storage_account_name = "stiac<env>cac001"
 container_name       = "tfstate"

@@ -70,24 +70,38 @@ rbac_admin_condition() {
   printf '%s\n' "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$list} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {$types})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$list} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {$types}))"
 }
 
-# Creates or updates TF_ROLE at scope $1: Contributor's NotActions, read at
-# run time, plus LIST_KEYS and REGENERATE_KEY. Updating on every run keeps the NotActions in sync.
+# Prints the assignable scopes of the existing TF_ROLE as a JSON list, or []
+# if it doesn't exist yet. A custom role name is unique in the whole tenant,
+# so every subscription shares one TF_ROLE. It looks in every subscription
+# you can see, since a role is only listed where it can be assigned.
+tf_role_scopes() {
+  local sub
+  for sub in $(az account list --query '[].id' -o tsv); do
+    az role definition list --name "$TF_ROLE" --scope "/subscriptions/$sub" \
+      --query '[0].assignableScopes' -o json
+  done | jq -s 'map(select(. != null)) | (.[0] // [])'
+}
+
+# Creates or updates TF_ROLE so it can be assigned at scope $1 as well as
+# where it already could: Contributor's NotActions, read at run time, plus
+# LIST_KEYS and REGENERATE_KEY. Updating on every run keeps the NotActions in sync.
 ensure_tf_role() {
-  local scope=$1 not_actions
+  local scope=$1 not_actions scopes
   not_actions=$(az role definition list --name Contributor --query '[0].permissions[0].notActions' -o json)
+  scopes=$(tf_role_scopes)
   ROLE_FILE=$(mktemp)
   trap 'rm -f "$ROLE_FILE"' EXIT
   jq -n --arg name "$TF_ROLE" --arg scope "$scope" --arg listkeys "$LIST_KEYS" --arg regen "$REGENERATE_KEY" \
-    --argjson not "$not_actions" '{
+    --argjson not "$not_actions" --argjson scopes "$scopes" '{
       Name: $name,
       Description: "Contributor without storage account listKeys or regeneratekey.",
       Actions: ["*"],
       NotActions: ($not + [$listkeys, $regen]),
-      AssignableScopes: [$scope]
+      AssignableScopes: (if ($scopes | index($scope)) then $scopes else $scopes + [$scope] end)
     }' > "$ROLE_FILE"
-  if [[ -n $(az role definition list --name "$TF_ROLE" --scope "$scope" --query '[0].name' -o tsv) ]]; then
+  if [[ $scopes != "[]" ]]; then
     az role definition update --role-definition "@$ROLE_FILE" -o none
-    info "updated $TF_ROLE"
+    info "updated $TF_ROLE (if the next assign fails, wait a minute and rerun)"
   else
     az role definition create --role-definition "@$ROLE_FILE" -o none
     info "created $TF_ROLE (if the next assign fails, wait a minute and rerun)"

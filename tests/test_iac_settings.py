@@ -22,13 +22,16 @@ def group_vars(env_name):
 
 def test_every_terraform_env_has_an_inventory():
     assert ENVS, "no inventories yet"
-    assert sorted(p.name for p in TF_ENVS.iterdir() if p.is_dir()) == ENVS
+    # An env is a dir with tfvars; one holding only the gitignored backend.hcl isn't yet.
+    assert sorted(p.name for p in TF_ENVS.iterdir() if any(p.glob("*.tfvars"))) == ENVS
 
 
 @pytest.mark.parametrize("env_name", ENVS)
 def test_inventory_names_match_terraform(env_name):
     gv = group_vars(env_name)
     assert gv["dsv_env"] == env_name
+    # Same CAF stem as local.name in 10-infra and dsv_name in infra/scripts/lib.sh.
+    assert gv["dsv_name"] == f"dsv-{env_name}-cac-001"
     assert gv["ansible_user"] == tfvars(env_name, "20-vms")["admin_username"]
     assert gv["dsv_hostname"] == tfvars(env_name, "15-cloudflare")["hostname"]
 
@@ -36,7 +39,7 @@ def test_inventory_names_match_terraform(env_name):
 @pytest.mark.parametrize("env_name", ENVS)
 def test_inventory_finds_only_this_envs_vms(env_name):
     text = (INVENTORIES / env_name / "azure_rm.yml").read_text()
-    assert f"  - rg-dsv-{env_name}\n" in text
+    assert f"  - rg-dsv-{env_name}-cac-001\n" in text
     assert f"tags.env | default('') != '{env_name}'" in text
     assert "tags.app | default('') != 'dsv'" in text
     assert "auth_source: env" in text

@@ -12,9 +12,12 @@ data "terraform_remote_state" "infra" {
 }
 
 locals {
-  name = "dsv-${var.env}"
+  # CAF naming: vm-dsv-stg01-cac-001. The VM's key in var.vms is the instance.
+  # docs/ref/naming/naming-convention.md
+  base = "dsv-${var.env}-${var.region_code}"
   tags = {
     app        = "dsv"
+    workload   = "dsv"
     env        = var.env
     managed_by = "terraform"
   }
@@ -28,10 +31,10 @@ module "vm" {
   source   = "../../modules/linux-vm"
   for_each = var.vms
 
-  vm_name                      = "${each.key}-${local.name}"
-  nic_name                     = "nic-${local.name}-${each.key}"
-  pip_name                     = "pip-${local.name}-${each.key}"
-  os_disk_name                 = "osdisk-${each.key}-${local.name}"
+  vm_name                      = "vm-${local.base}-${each.key}"
+  nic_name                     = "nic-${local.base}-${each.key}"
+  pip_name                     = "pip-${local.base}-${each.key}"
+  os_disk_name                 = "osdisk-${local.base}-${each.key}"
   location                     = data.terraform_remote_state.infra.outputs.location
   resource_group_name          = data.terraform_remote_state.infra.outputs.resource_group_name
   subnet_id                    = data.terraform_remote_state.infra.outputs.app_subnet_id
