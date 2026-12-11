@@ -8,7 +8,9 @@
 #        scripts/local-ci.sh --no-e2e   every check, never the browser tests
 #
 # Called by `make dsv-local-ci` and the pre-commit pre-push hook. The lint
-# tools must be on PATH (requirements-ci.txt). This doesn't replace CI:
+# and test tools come from the repo's .venv (requirements-ci.txt) when it
+# exists, ahead of anything else on PATH, so a hook never runs an old system
+# pytest or misses actionlint. This doesn't replace CI:
 # CI still runs every check on the PR.
 #
 # Exit codes: 0 ok, 1 a check failed, 2 usage.
@@ -67,6 +69,9 @@ case $# in
 esac
 
 cd "$REPO_DIR"
+if [[ -d $REPO_DIR/.venv/bin ]]; then
+  PATH=$REPO_DIR/.venv/bin:$PATH
+fi
 lint
 unit_tests
 if [[ $run_e2e == true ]] && app_changed; then

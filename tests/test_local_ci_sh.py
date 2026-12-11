@@ -74,6 +74,22 @@ def test_runs_every_check_in_order_from_the_repo_root(ci):
     assert "skipping the browser tests" in result.stdout
 
 
+def test_uses_the_repo_venv_tools_before_path(ci):
+    # The pre-push hook gets your login PATH, where pytest may run an old
+    # system Python. The repo's .venv (Python 3.14, requirements-ci.txt) wins.
+    repo, _, log = ci
+    venv_bin = repo / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    venv_pytest = venv_bin / "pytest"
+    venv_pytest.write_text('#!/usr/bin/env bash\necho "venv-pytest $*" >> "$FAKE_LOG"\n')
+    venv_pytest.chmod(0o755)
+    result = local_ci(ci, "--no-e2e")
+    assert result.returncode == 0, result.stderr
+    lines = calls(log)
+    assert "venv-pytest tests" in lines
+    assert "pytest tests" not in lines
+
+
 @pytest.mark.parametrize("tool", ["ruff", "shellcheck", "zizmor", "pytest"])
 def test_stops_at_the_first_failing_check(ci, tool):
     result = local_ci(ci, FAKE_FAIL=tool)
