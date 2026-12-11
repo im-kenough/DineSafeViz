@@ -14,7 +14,7 @@ All times are Toronto time (EST, UTC-5 in winter; EDT, UTC-4 in summer).
 | Image rescan | `.github/workflows/rescan-images.yml` | Monday 06:17 UTC (01:17 EST / 02:17 EDT) | GitHub Actions |
 | Code scanning | `.github/workflows/code-scanning.yml` | Monday 06:29 UTC (01:29 EST / 02:29 EDT), after the rescan | GitHub Actions |
 | Dependabot | `.github/dependabot.yml` | Weekly, GitHub's default day and time | GitHub |
-| VM auto-deallocate | `.github/workflows/vm-power.yml` | Sun–Thu 23:00 EST (`0 4 * * 1-5` UTC); Sat 04:30 EST (`30 9 * * 6` UTC); no Friday stop | stg01 and stg02 VMs |
+| VM auto-deallocate | `.github/workflows/vm-power.yml` | Sun–Thu 23:00 EST (`0 4 * * 1-5` UTC); Sat 04:30 EST (`30 9 * * 6` UTC); no Friday stop | stg01 VM |
 
 ## Notes
 

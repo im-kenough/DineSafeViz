@@ -9,7 +9,7 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
   - **environment**: `stg01`, `stg02` or `prod01`
   - **action**: `start` or `deallocate`
 - Click **Run workflow**
-- A schedule also deallocates `stg01` and `stg02` (never `prod01`) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
+- A schedule also deallocates `stg01` (never `stg02` or `prod01`; `make dsv-iac-e2e` destroys stg02 itself) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
 
 ## prod01 needs approval
 
