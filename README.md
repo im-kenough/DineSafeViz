@@ -83,7 +83,7 @@ Technology stack
 - Built with Terraform and Ansible: [Build an environment](docs/how-to/iac/build-an-environment.md)
 - Details: [Azure resources](docs/ref/6-azure-resources.md)
 
-stg02 is the test bed for the infrastructure code. Prod moves to the same
+stg01 is built and deployed by the infrastructure code. Prod moves to the same
 pattern next.
 
 ```mermaid
@@ -96,12 +96,12 @@ flowchart TB
         tunnel["DNS + Tunnel"]
     end
 
-    subgraph rg["Azure resource group: rg-dsv-stg02"]
+    subgraph rg["Azure resource group: rg-dsv-stg01-cac-001"]
         mc["Maintenance configuration<br/>OS patching"]
         subgraph vnet["VNet"]
             subgraph snet["Subnet"]
                 nsg["NSG<br/>subnet firewall:<br/>SSH from home IP"]
-                vm["VM<br/>vm01-dsv-stg02<br/>Ubuntu + Docker"]
+                vm["VM<br/>vm-dsv-stg01-cac-001<br/>Ubuntu + Docker"]
             end
         end
         kv["Key Vault<br/>secrets<br/>firewall:<br/>subnet + home IP"]

@@ -5,7 +5,7 @@
 #   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-state-check.sh empty|gone|secrets
 #
 #   empty    Passes when no stack's state holds a resource.
-#   gone     Passes when empty passes and rg-dsv-<env> doesn't exist.
+#   gone     Passes when empty passes and rg-dsv-<env>-cac-001 doesn't exist.
 #   secrets  Passes when no stack's state holds a Key Vault secret's value
 #            or a storage account key. Names a leaked secret, never its value.
 #
@@ -75,7 +75,8 @@ check_empty() {
 }
 
 check_gone() {
-  local dir=$1 group=rg-dsv-$DSV_ENV exists
+  local dir=$1 group exists
+  group=rg-$(dsv_name)
   check_empty "$dir"
   az_login
   # On its own line, so a failed az call stops the script as an error.
@@ -89,13 +90,14 @@ check_gone() {
 
 # grep -f reads each secret from a pipe, so no value is on a command line.
 check_secrets() {
-  local dir=$1 name value keys rc leaks=0
+  local dir=$1 name value keys rc leaks=0 vault
+  vault=kv-$(dsv_name)
   az_login
   for name in "${SECRET_NAMES[@]}"; do
-    value=$(az keyvault secret show --vault-name "kv-dsv-$DSV_ENV" -n "$name" --query value -o tsv)
+    value=$(az keyvault secret show --vault-name "$vault" -n "$name" --query value -o tsv)
     # An empty pattern would match every line: a false LEAK.
     # So an empty secret is an error, and blank lines inside one are dropped.
-    [[ -n $value ]] || die "$name is empty in kv-dsv-$DSV_ENV"
+    [[ -n $value ]] || die "$name is empty in $vault"
     # grep exits 0 found, 1 not found, 2 error. An error must not read as clean.
     rc=0
     grep -qFf <(printf '%s\n' "$value" | grep -v '^$') "$dir"/*.json || rc=$?

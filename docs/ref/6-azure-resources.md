@@ -3,9 +3,10 @@
 This page lists every Azure resource for each environment, grouped by
 subscription and resource group, with one line on what each one does.
 
-- Names follow `<type>-dsv-<env>01[-<purpose>]`, where `<env>` is `prod` or
-  `stg`.
-- Storage account names can't contain hyphens, so they're `stdsv<env>01`.
+- stg01 names follow the CAF convention `<type>-<workload>-<env>-cac-001`
+  ([naming convention](naming/naming-convention.md)). Prod still uses the old
+  `<type>-dsv-prod01` names until it's rebuilt.
+- Storage account names can't contain hyphens, so they're `stdsvstg01cac001`.
 - Every resource has the tags `workload=dsv`, `env=<prod|stg>`,
   `owner=dsv-admin01`, and `managed-by=manual`.
 - To set up a new environment, see
@@ -84,49 +85,50 @@ allowances.
 Stg runs in a pay-as-you-go subscription. The VM and its OS disk exist only
 while you're testing; everything else persists.
 
-- **Subscription `sub-dsv-stg01`**: billing boundary for stg.
+- **Subscription `sub-dsv-stg01-cac-001`**: billing boundary for stg. It
+  holds two workloads, each in its own resource group.
   - `budget-dsv-stg01-monthly`: 40 CAD budget that alerts at 50, 80, and 100%
     actual and 100% forecast spend.
-  - `sg-dsv-stg01-operators` (Entra group): gives operators Contributor on the
-    resource group, secrets access, and read access to the CSVs.
-  - **Resource group `rg-dsv-stg01`**: holds every stg resource below.
+  - `sg-dsv-stg01-operators` (Entra group): gives operators VM Contributor on
+    the app resource group, secrets access, and read access to the CSVs.
+  - `sp-iac-stg01-cac-001` (Entra service principal): the login Terraform and
+    Ansible run as.
+  - **Resource group `rg-iac-stg01-cac-001`** (`iac` workload): Terraform
+    state. Made once by `infra/scripts/bootstrap/dsv-tf-state.sh`; no stack
+    manages it.
+    - `stiacstg01cac001`: state storage account, no shared keys, versioning
+      and 14-day soft delete. Container `tfstate`.
+    - `lock-tfstate`: `CanNotDelete` lock on the resource group.
+  - **Resource group `rg-dsv-stg01-cac-001`** (`dsv` workload): the app. Built
+    by Terraform (`make dsv-infra`, `make dsv-vms env=stg01`).
     - **Managed identity**
-      - `id-dsv-stg01-vm`: lets the VM read vault secrets and the CSV
+      - `id-dsv-stg01-cac-001`: lets the VM read vault secrets and the CSV
         container without stored credentials.
-    - **Compute (deleted between test sessions)**
-      - `vm01-dsv-stg01`: `Standard_B2als_v2` Ubuntu 24.04 Trusted Launch VM
-        that runs the app with Docker Compose.
-      - `osdisk-vm01-dsv-stg01`: 64 GiB Premium SSD OS disk, deleted with the
-        VM.
-      - `mc-dsv-stg01-vms01`: Update Manager maintenance configuration that
+    - **Compute**
+      - `vm-dsv-stg01-cac-001`: `Standard_B2ats_v2` Ubuntu 24.04 Trusted
+        Launch VM that runs the app with Docker Compose.
+      - `osdisk-dsv-stg01-cac-001`: 64 GiB Premium SSD OS disk.
+      - `nic-dsv-stg01-cac-001`, `pip-dsv-stg01-cac-001`: VM network
+        interface and static public IP (outbound traffic and SSH).
+      - `mc-dsv-stg01-cac-001`: Update Manager maintenance configuration that
         patches the VM Saturdays from midnight Eastern.
-      - `mc-dsv-stg01-vms01assignment`: enrolls the VM in the maintenance
-        configuration; recreated with each VM.
     - **Network**
-      - `vnet-dsv-stg01`: virtual network, `10.20.0.0/24`.
-      - `snet-dsv-stg01-app`: `/27` VM subnet with service endpoints for Key
-        Vault and Storage.
-      - `nsg-dsv-stg01-app`: subnet firewall whose only allow rule admits SSH
-        from your home IP address.
-      - `pip-dsv-stg01`: static public IP address for outbound traffic and SSH.
-      - `nic-dsv-stg01`: VM network interface that keeps the public IP address
-        across VM rebuilds.
+      - `vnet-dsv-stg01-cac-001`: virtual network, `10.10.0.0/16`.
+      - `snet-dsv-stg01-cac-001`: VM subnet, `10.10.0.0/24`, with service
+        endpoints for Key Vault and Storage.
+      - `nsg-dsv-stg01-cac-001`: subnet firewall whose only allow rule admits
+        SSH from your home IP address.
     - **Key Vault**
-      - `kv-dsv-stg01`: RBAC-model vault with purge protection, reachable only
-        from the VM subnet and your home IP address.
+      - `kv-dsv-stg01-cac-001`: RBAC-model vault, reachable only from the VM
+        subnet and your home IP address.
         - `dsv-db-password`: PostgreSQL superuser password.
         - `dsv-db-migrator-password`: password for the schema migration role.
         - `dsv-db-app-password`: password for the role the app connects as.
         - `dsv-db-grafana-password`: password for Grafana's read-only database role.
         - `dsv-analytics-admin-password`: Grafana admin password.
-        - `dsv-tunnel-token`: token `cloudflared` uses to connect as the stg
-          tunnel.
+        - `dsv-tunnel-token`: token `cloudflared` uses to connect as
+          `tunnel-dsv-stg01-cac-001` (`stg01.dinesafeviz.com`).
     - **Storage**
-      - `stdsvstg01`: StorageV2 account with shared keys and public access off,
-        reachable only from the VM subnet and your home IP address.
-        - `dinesafe`: private blob container for the DineSafe CSVs, with
-          versioning and 7-day soft delete.
-    - **Locks (to do)**
-      - `lock-kv-dsv-stg01`: `CanNotDelete` lock on the vault.
-      - `lock-vnet-dsv-stg01`: `CanNotDelete` lock on the virtual network.
-      - `lock-id-dsv-stg01-vm`: `CanNotDelete` lock on the managed identity.
+      - `stdsvstg01cac001`: StorageV2 account with shared keys and public
+        access off, reachable only from the VM subnet and your home IP address.
+        - `dinesafe`: private blob container for the DineSafe CSVs.

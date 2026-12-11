@@ -1,11 +1,20 @@
 variable "env" {
-  description = "Environment name, like stg02. dsv-env.sh sets it as TF_VAR_env."
+  description = "Environment name, like stg01. dsv-env.sh sets it as TF_VAR_env."
   type        = string
 
   validation {
     condition     = can(regex("^(stg|prod)[0-9]{2}$", var.env))
     error_message = "env must be stg or prod plus two digits, like stg02."
   }
+}
+
+# CAF naming: {type}-{workload}-{env}-{region}-{instance}, like vm-dsv-stg01-cac-001.
+# Each VM's key in var.vms is its instance.
+# docs/ref/naming/naming-convention.md
+variable "region_code" {
+  description = "Short region name in resource names, like cac for canadacentral."
+  type        = string
+  default     = "cac"
 }
 
 variable "admin_username" {
@@ -24,7 +33,7 @@ variable "trusted_launch" {
 }
 
 variable "vms" {
-  description = "The env's VMs, by short name (vm01, vm02, ...)."
+  description = "The env's VMs, by instance number (001, 002, ...)."
   type = map(object({
     size            = string
     os_disk_size_gb = number
@@ -32,8 +41,8 @@ variable "vms" {
   }))
 
   validation {
-    condition     = alltrue([for k in keys(var.vms) : can(regex("^vm[0-9]{2}$", k))])
-    error_message = "vms keys must be vm plus two digits, like vm01."
+    condition     = alltrue([for k in keys(var.vms) : can(regex("^[0-9]{3}$", k))])
+    error_message = "vms keys must be three digits, like 001."
   }
 }
 

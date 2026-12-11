@@ -17,7 +17,7 @@ run "tunnel_is_named_for_the_env" {
   command = apply
 
   assert {
-    condition     = output.tunnel_name == "tunnel-dsv-stg02"
+    condition     = output.tunnel_name == "tunnel-dsv-stg02-cac-001"
     error_message = "dsv-put-tunnel-token.sh finds the tunnel as tunnel-dsv-<env>"
   }
 }

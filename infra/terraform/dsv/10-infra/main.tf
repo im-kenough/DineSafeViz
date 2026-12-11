@@ -1,9 +1,12 @@
 data "azurerm_client_config" "current" {}
 
 locals {
-  name = "dsv-${var.env}"
+  # CAF naming: {type}-{workload}-{env}-{region}-{instance}, like rg-dsv-stg01-cac-001.
+  # docs/ref/naming/naming-convention.md
+  name = "dsv-${var.env}-${var.region_code}-${var.instance}"
   tags = {
     app        = "dsv"
+    workload   = "dsv"
     env        = var.env
     managed_by = "terraform"
   }
@@ -53,7 +56,7 @@ module "network" {
 # Creates a user-assigned managed identity for the DSV VM.
 # The identity is used to access Key Vault and Storage without storing secrets in the VM.
 resource "azurerm_user_assigned_identity" "vm" {
-  name                = "id-${local.name}-vm"
+  name                = "id-${local.name}"
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
   tags                = local.tags
@@ -133,7 +136,7 @@ locals {
 # Create a maintenance configuration for the DSV VM.
 # Defines a maintenance window and patching rules.
 resource "azurerm_maintenance_configuration" "vms" {
-  name                     = "mc-${local.name}-vms01"
+  name                     = "mc-${local.name}"
   resource_group_name      = azurerm_resource_group.this.name
   location                 = var.location
   scope                    = "InGuestPatch"

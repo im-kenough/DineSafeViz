@@ -1,0 +1,11 @@
+---
+# stg01's VMs, found by their tags. Make runs Ansible with the Terraform
+# service principal's login (AZURE_* from infra/scripts/dsv-env.sh).
+plugin: azure.azcollection.azure_rm
+auth_source: env
+include_vm_resource_groups:
+  - rg-dsv-stg01-cac-001
+plain_host_names: true
+exclude_host_filters:
+  - tags.app | default('') != 'dsv'
+  - tags.env | default('') != 'stg01'

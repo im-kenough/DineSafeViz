@@ -39,7 +39,8 @@ allow_ip() {
 
 main() {
   require_dsv_env DSV_ENV TF_VAR_home_ip
-  local vault=kv-dsv-$DSV_ENV
+  local vault
+  vault=kv-$(dsv_name)
   # dsv-env.sh sets it (checked above).
   # shellcheck disable=SC2154
   local ip=$TF_VAR_home_ip

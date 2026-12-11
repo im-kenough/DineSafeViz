@@ -6,7 +6,7 @@ import pytest
 from helpers import SECRETS, calls, make_infra_repo, ran, run
 
 RG = {"resources": [{"type": "azurerm_resource_group", "name": "this",
-                     "instances": [{"attributes": {"name": "rg-dsv-stg02"}}]}]}
+                     "instances": [{"attributes": {"name": "rg-dsv-stg02-cac-001"}}]}]}
 EMPTY = {"resources": []}
 
 
@@ -75,15 +75,15 @@ def test_gone_fails_while_the_resource_group_exists(check_repo):
     env["FAKE_AZ_GROUP_EXISTS"] = "true"
     result = check(repo, env, "gone")
     assert result.returncode == 10
-    assert "rg-dsv-stg02 still exists" in result.stdout
-    assert ran(calls(log), "az group exists -n rg-dsv-stg02")
+    assert "rg-dsv-stg02-cac-001 still exists" in result.stdout
+    assert ran(calls(log), "az group exists -n rg-dsv-stg02-cac-001")
 
 
 def test_gone_passes_when_state_and_group_are_gone(check_repo):
     repo, env, _, _ = check_repo
     result = check(repo, env, "gone")
     assert result.returncode == 0, result.stderr
-    assert "rg-dsv-stg02 is gone" in result.stdout
+    assert "rg-dsv-stg02-cac-001 is gone" in result.stdout
 
 
 def test_gone_with_resources_left_fails_before_asking_azure(check_repo):
@@ -110,7 +110,7 @@ def test_secrets_passes_on_clean_state(check_repo):
     for name in SECRETS:
         assert f"clean: {name}" in result.stdout
     assert "storage keys in state: 0" in result.stdout
-    assert any("--vault-name kv-dsv-stg02" in line for line in calls(log))
+    assert any("--vault-name kv-dsv-stg02-cac-001" in line for line in calls(log))
 
 
 def test_secrets_names_a_leak_without_printing_it(check_repo):

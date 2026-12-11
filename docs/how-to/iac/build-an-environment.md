@@ -4,8 +4,8 @@ This guide shows you how to build a DineSafeViz environment from nothing with
 three `make` targets. `make dsv-infra` builds the Azure resources and the
 Cloudflare tunnel. `make dsv-vms` builds the VMs and sets them up with
 Ansible. `make deploy-dsv-app` deploys the app. Every environment runs the
-same steps; only its settings differ. The examples use `stg02`. For another
-environment, change `stg02` in every command.
+same steps; only its settings differ. The examples use `stg01`. For another
+environment, change `stg01` in every command.
 stg02 is also the IaC e2e env: to build, test and destroy it in one go, use `make dsv-iac-e2e` ([how](../test/iac-e2e.md)).
 
 <!-- prettier-ignore -->
@@ -44,7 +44,7 @@ into git.
 
    1. Go to **My Profile** > **API Tokens**, then select **Create Token**.
    2. Under **Custom token**, select **Get started**.
-   3. In **Token name**, enter `dsv-stg02-terraform`.
+   3. In **Token name**, enter `dsv-stg01-terraform`.
    4. Under **Permissions**, add these three rows. Select **Add more** for
       each new row.
 
@@ -73,14 +73,14 @@ into git.
 3. Create the environment's SSH key:
 
    ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/dsv-stg02_ed25519 -C dsv-stg02
+   ssh-keygen -t ed25519 -f ~/.ssh/dsv-stg01_ed25519 -C dsv-stg01
    ```
 
 4. Create the settings file, then fill it in. Every value is required. Keep
    the single quotes around each value.
 
    ```bash
-   install -D -m 600 infra/scripts/dsv.env-example ~/.config/dsv/stg02.env
+   install -D -m 600 infra/scripts/dsv.env-example ~/.config/dsv/stg01.env
    ```
 
    - `TF_VAR_operator_group_object_id`: run
@@ -101,12 +101,12 @@ into git.
    account, and container:
 
    ```bash
-   cp infra/terraform/dsv/envs/backend.hcl.example infra/terraform/dsv/envs/stg02/backend.hcl
+   cp infra/terraform/dsv/envs/backend.hcl.example infra/terraform/dsv/envs/stg01/backend.hcl
    ```
 
 6. We'll set up a second ssh config directory to keep this project's files separate from the computer's main config
    Tell SSH to read the host entries that `make dsv-vms` writes, so
-   `ssh vm01-dsv-stg02` works after the build. This is a line in a file,
+   `ssh vm-dsv-stg01-cac-001` works after the build. This is a line in a file,
    not a shell command. Follow these steps:
 
    1. Open the file: `nano ~/.ssh/config`. If the file doesn't exist, nano
@@ -139,7 +139,7 @@ into git.
    ```
 
 To check your settings without printing any secret, run
-`infra/scripts/dsv-env.sh stg02 true && echo settings-ok`.
+`infra/scripts/dsv-env.sh stg01 true && echo settings-ok`.
 
 ## Build the environment
 
@@ -150,61 +150,61 @@ asks nothing.
 1. Build the Azure resources and the Cloudflare tunnel:
 
    ```bash
-   make dsv-infra env=stg02
+   make dsv-infra env=stg01
    ```
 
-   It ends with `dsv-put-tunnel-token: stored tunnel-dsv-stg02's token in
-   kv-dsv-stg02`. It also sets the stg02 GitHub Environment's Azure login
+   It ends with `dsv-put-tunnel-token: stored tunnel-dsv-stg01-cac-001's token in
+   kv-dsv-stg01-cac-001`. It also sets the stg01 GitHub Environment's Azure login
    variables for the VM power workflow, so `gh` must be logged in.
 
 2. Build the VMs and set them up:
 
    ```bash
-   make dsv-vms env=stg02
+   make dsv-vms env=stg01
    ```
 
    It reads each VM's SSH host key through the Azure API, then runs the
-   `vm-setup.yml` playbook. After it finishes, `ssh vm01-dsv-stg02` works
+   `vm-setup.yml` playbook. After it finishes, `ssh vm-dsv-stg01-cac-001` works
    with no host key prompt.
 
 3. Deploy the app:
 
    ```bash
-   make deploy-dsv-app env=stg02
+   make deploy-dsv-app env=stg01
    ```
 
    On a new environment's first deploy, the raw data zone is empty, so the
    playbook runs the data pipeline once and then deploys again. After it
-   finishes, `https://stg02.dinesafeviz.com/` loads.
+   finishes, `https://stg01.dinesafeviz.com/` loads.
 
 ## Change something
 
 To change an environment, edit its settings, then run the same target
-again. Terraform settings are in `infra/terraform/dsv/envs/stg02/`. Ansible
-settings are in `infra/ansible/dsv/inventories/stg02/group_vars/all.yml`.
+again. Terraform settings are in `infra/terraform/dsv/envs/stg01/`. Ansible
+settings are in `infra/ansible/dsv/inventories/stg01/group_vars/all.yml`.
 
 To preview a change to one stack, run:
 
 ```bash
-make dsv-plan env=stg02 stack=10-infra
+make dsv-plan env=stg01 stack=10-infra
 ```
 
 When your home IP address changes, SSH, Key Vault, and Storage stop letting
-you in. Update `TF_VAR_home_ip` in `~/.config/dsv/stg02.env`, then run
-`make dsv-infra env=stg02`. One run updates the SSH rule and both firewalls.
+you in. Update `TF_VAR_home_ip` in `~/.config/dsv/stg01.env`, then run
+`make dsv-infra env=stg01`. One run updates the SSH rule and both firewalls.
 
 ## Rotate a password
 
 Terraform writes each app password once, and never stores it. To write a new
 random value, raise that password's number in `secret_versions` in
-`infra/terraform/dsv/envs/stg02/10-infra.tfvars`, then run
-`make dsv-infra env=stg02`:
+`infra/terraform/dsv/envs/stg01/10-infra.tfvars`, then run
+`make dsv-infra env=stg01`:
 
 ```hcl
 secret_versions = { "dsv-db-password" = 2 }
 ```
 
-Postgres keeps the old password until the database is rebuilt. On `stg02`,
+Postgres keeps the old password until the database is rebuilt. On `stg01`,
 rebuild the VM after you rotate a database password.
 
 ## Start the app over
@@ -212,8 +212,8 @@ rebuild the VM after you rotate a database password.
 When a deploy leaves the VM broken, purge the app and deploy it again:
 
 ```bash
-make destroy-dsv-app env=stg02
-make deploy-dsv-app env=stg02
+make destroy-dsv-app env=stg01
+make deploy-dsv-app env=stg01
 ```
 
 - `make destroy-dsv-app` asks you to type the env name, then deletes:
@@ -229,8 +229,8 @@ make deploy-dsv-app env=stg02
 Destroy the VMs first, then the rest:
 
 ```bash
-make destroy-dsv-vms env=stg02
-make destroy-dsv-infra env=stg02
+make destroy-dsv-vms env=stg01
+make destroy-dsv-infra env=stg01
 ```
 
 `make destroy-dsv-infra` refuses to run while the environment still has VMs.
@@ -244,10 +244,10 @@ This table lists the problems you're most likely to hit and how to fix them.
 | Symptom | Fix |
 | --- | --- |
 | 403 when Terraform writes a Key Vault secret on the first apply | A new role assignment wasn't ready yet. Run the same target again. |
-| `VaultAlreadyExists`, or the vault name is in use | A soft-deleted vault holds the name. Run `az keyvault list-deleted`, then `az keyvault purge -n kv-dsv-stg02`. |
+| `VaultAlreadyExists`, or the vault name is in use | A soft-deleted vault holds the name. Run `az keyvault list-deleted`, then `az keyvault purge -n kv-dsv-stg01-cac-001`. |
 | `StorageAccountAlreadyTaken` | Storage account names are global. Change the name. |
-| SSH or Key Vault times out after your IP address changed | Update `TF_VAR_home_ip` and run `make dsv-infra env=stg02`. |
-| 409 `The maintenance configuration is being deleted` right after `make destroy-dsv-infra` | Azure is still cleaning up the old one, even though the delete said it succeeded. Wait 5 minutes, then run `make dsv-infra env=stg02` again. |
+| SSH or Key Vault times out after your IP address changed | Update `TF_VAR_home_ip` and run `make dsv-infra env=stg01`. |
+| 409 `The maintenance configuration is being deleted` right after `make destroy-dsv-infra` | Azure is still cleaning up the old one, even though the delete said it succeeded. Wait 5 minutes, then run `make dsv-infra env=stg01` again. |
 
 ## Next steps
 

@@ -56,7 +56,7 @@ def test_stale_run_check_skips_when_main_moved_on():
 
 def test_power_state_check_skips_when_vm_off():
     assert "az vm get-instance-view" in JOB
-    assert 'vm01-dsv-${DSV_ENV}' in JOB and 'rg-dsv-${DSV_ENV}' in JOB
+    assert 'vm-dsv-${DSV_ENV}-cac-001' in JOB and 'rg-dsv-${DSV_ENV}-cac-001' in JOB
     assert "PowerState/running" in JOB
     assert re.search(r"VM off, deploy skipped.*GITHUB_STEP_SUMMARY", JOB)
     assert has_line(r"^        if: steps\.power\.outputs\.running == 'true'$")

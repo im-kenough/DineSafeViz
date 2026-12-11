@@ -12,7 +12,7 @@ TUNNEL_TOKEN = "fake-tunnel-token-value"
 
 
 def tunnels(*ids):
-    return json.dumps({"success": True, "result": [{"id": i, "name": "tunnel-dsv-stg02"} for i in ids]})
+    return json.dumps({"success": True, "result": [{"id": i, "name": "tunnel-dsv-stg02-cac-001"} for i in ids]})
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def test_stores_the_tunnel_token_in_the_env_vault(cf_env):
     assert result.returncode == 0, result.stderr
     assert kv.read_text() == TUNNEL_TOKEN
     line = next(x for x in calls(log) if x.startswith("az keyvault secret set"))
-    assert "--vault-name kv-dsv-stg02" in line
+    assert "--vault-name kv-dsv-stg02-cac-001" in line
     assert "-n dsv-tunnel-token" in line
 
 
@@ -50,7 +50,7 @@ def test_finds_the_tunnel_by_name(cf_env):
     env, log, _ = cf_env
     assert put(env).returncode == 0
     text = log.read_text()
-    assert "accounts/acct123/cfd_tunnel?name=tunnel-dsv-stg02&is_deleted=false" in text
+    assert "accounts/acct123/cfd_tunnel?name=tunnel-dsv-stg02-cac-001&is_deleted=false" in text
     assert "accounts/acct123/cfd_tunnel/tun-1/token" in text
 
 
@@ -84,7 +84,7 @@ def test_needs_exactly_one_tunnel(cf_env, found):
     env, log, kv = cf_env
     result = put(env | {"FAKE_CF_TUNNELS": tunnels(*found)})
     assert result.returncode == 1
-    assert "tunnel-dsv-stg02" in result.stderr
+    assert "tunnel-dsv-stg02-cac-001" in result.stderr
     assert not kv.exists()
 
 

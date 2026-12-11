@@ -13,7 +13,9 @@
 # $FAKE_AZ_KV_NAME, and `keyvault show` the vault's IP rules,
 # $FAKE_AZ_KV_IP_RULES. `role definition list` prints Contributor's
 # NotActions when asked for notActions, nothing for a role named in
-# $FAKE_AZ_MISSING_ROLE_DEF, and a fake ID otherwise. `role definition
+# $FAKE_AZ_MISSING_ROLE_DEF, its scopes as JSON when asked for
+# assignableScopes, and a fake ID otherwise. `account list` prints one
+# subscription ID. `role definition
 # create` and `update` copy their @file --role-definition into the log as
 # "role-definition: ..." lines. The command whose first two words are
 # $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
@@ -50,6 +52,9 @@ case "$1 $2" in
     ;;
   "account set")
     ;;
+  "account list")
+    echo "00000000-0000-0000-0000-0000000000aa"
+    ;;
   "login --service-principal")
     password=$(opt --password "$@")
     if [[ $password != @* || $(cat "${password#@}") != "${FAKE_AZ_SP_SECRET:-}" ]]; then
@@ -78,6 +83,8 @@ case "$1 $2" in
           :
         elif [[ " $* " == *notActions* ]]; then
           echo '["Microsoft.Authorization/*/Delete", "Microsoft.Authorization/*/Write"]'
+        elif [[ " $* " == *assignableScopes* ]]; then
+          echo '["/subscriptions/00000000-0000-0000-0000-0000000000aa"]'
         else
           echo "fake-user-token"
         fi

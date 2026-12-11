@@ -34,7 +34,7 @@ def test_schedule_matrix_is_stg_only():
     assert has_line(r"^      fail-fast: false$")
     m = re.search(r"^        env: \$\{\{ github\.event_name == 'schedule' && fromJSON\('(\[.*?\])'\) \|\| fromJSON\(format\('\[\"\{0\}\"\]', inputs\.environment\)\) \}\}$", TEXT, re.MULTILINE)
     assert m
-    assert m.group(1) == '["stg01","stg02"]'
+    assert m.group(1) == '["stg01"]'
 
 
 def test_inputs_are_required_choices():
@@ -80,8 +80,8 @@ def test_run_step_uses_env_vars_and_never_stops():
     assert "${{" not in script
     assert "az vm stop" not in TEXT
     assert "start|deallocate) ;;" in script
-    assert 'vm01-dsv-${DSV_ENV}' in script
-    assert 'rg-dsv-${DSV_ENV}' in script
+    assert 'vm-dsv-${DSV_ENV}-cac-001' in script
+    assert 'rg-dsv-${DSV_ENV}-cac-001' in script
 
 
 # --- Runbook -----------------------------------------------------------------

@@ -3,6 +3,7 @@
 #
 #   Messages     info, warn, die
 #   Checks       require_dsv_env
+#   Names        dsv_name
 #   Cleanup      on_exit
 #   Azure        az_login
 
@@ -63,6 +64,18 @@ require_dsv_env() {
   for var in "$@"; do
     [[ -n ${!var:-} ]] || die "run this through infra/scripts/dsv-env.sh"
   done
+}
+
+# ---------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------
+
+# Prints the env's CAF name stem, like dsv-stg01-cac-001. Resources are
+# <type>-<stem>: rg-dsv-stg01-cac-001, kv-dsv-stg01-cac-001. Must match
+# local.name in infra/terraform/dsv/10-infra (docs/ref/naming/naming-convention.md).
+dsv_name() {
+  require_dsv_env DSV_ENV
+  echo "dsv-$DSV_ENV-cac-001"
 }
 
 # ---------------------------------------------------------------------------

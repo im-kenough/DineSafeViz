@@ -9,7 +9,7 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
   - **environment**: `stg01`, `stg02` or `prod01`
   - **action**: `start` or `deallocate`
 - Click **Run workflow**
-- A schedule also deallocates `stg01` and `stg02` (never `prod01`) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
+- A schedule also deallocates `stg01` (never `stg02` or `prod01`; `make dsv-iac-e2e` destroys stg02 itself) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
 
 ## prod01 needs approval
 
@@ -29,7 +29,7 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
 - Open the run > the job's last step prints the power state
   - `VM running` after start, `VM deallocated` after deallocate
 - Or from a shell with `az` logged in:
-  - `az vm get-instance-view -n vm01-dsv-<env> -g rg-dsv-<env> --query "instanceView.statuses[1].displayStatus" -o tsv`
+  - `az vm get-instance-view -n vm-dsv-<env>-cac-001 -g rg-dsv-<env>-cac-001 --query "instanceView.statuses[1].displayStatus" -o tsv`
 - After start, the site can take a few minutes to answer while containers come up
 
 ## Prerequisites

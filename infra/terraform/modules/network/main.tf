@@ -10,7 +10,7 @@ resource "azurerm_virtual_network" "this" {
 # firewalls can allow the subnet instead of a public IP. The VM's own public
 # IP gives it outbound access, so default outbound access stays off.
 resource "azurerm_subnet" "app" {
-  name                            = "snet-${var.name}-app"
+  name                            = "snet-${var.name}"
   resource_group_name             = var.resource_group_name
   virtual_network_name            = azurerm_virtual_network.this.name
   address_prefixes                = [var.subnet_prefix]
@@ -26,7 +26,7 @@ resource "azurerm_subnet" "app" {
 }
 
 resource "azurerm_network_security_group" "app" {
-  name                = "nsg-${var.name}-app"
+  name                = "nsg-${var.name}"
   location            = var.location
   resource_group_name = var.resource_group_name
   tags                = var.tags
