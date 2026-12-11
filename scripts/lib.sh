@@ -4,10 +4,15 @@
 # The repo root (this file's parent's parent), however the script was called.
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-# Prints "<script name>: $*" to stderr and exits 1.
-die() {
+# Prints "<script name>: $*" to stderr.
+warn() {
   local name=${0##*/}
   echo "${name%.sh}: $*" >&2
+}
+
+# Prints "<script name>: $*" to stderr and exits 1.
+die() {
+  warn "$@"
   exit 1
 }
 

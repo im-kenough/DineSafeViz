@@ -76,7 +76,7 @@ SQL
     echo "deploy: the data load failed and the site has an empty database. Fix the error above, then rerun." >&2
     exit 3
   fi
-  echo "deploy: warning: the data load failed; serving the data already in the database" >&2
+  warn "warning: the data load failed; serving the data already in the database"
 }
 
 # Reads the search table and its indexes into memory, so the first searches
@@ -90,7 +90,7 @@ SELECT pg_prewarm('inspections_establishment_name_trgm_idx'),
        pg_prewarm('inspections', 'read')
 SQL
   then
-    echo "deploy: warning: couldn't warm the search cache; the first searches may be slow" >&2
+    warn "warning: couldn't warm the search cache; the first searches may be slow"
   fi
 }
 
@@ -100,7 +100,7 @@ SQL
 prune_dev_images() {
   if ! docker image prune -f --filter dangling=true \
       --filter label=com.docker.compose.project=dsv >/dev/null; then
-    echo "deploy: warning: couldn't remove the old dsv images" >&2
+    warn "warning: couldn't remove the old dsv images"
   fi
 }
 

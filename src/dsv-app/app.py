@@ -102,6 +102,12 @@ _ESTABLISHMENT_ID_RE = re.compile(r"[A-Za-z0-9]{1,32}")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
+def _clean_query() -> str:
+    """The ?q= search text: control characters turned into spaces, trimmed,
+    and cut to SEARCH_MAX_LEN."""
+    return _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+
+
 # ---------------------------------------------------------------------------
 # Database access
 # ---------------------------------------------------------------------------
@@ -959,8 +965,8 @@ def establishment(establishment_id):
     days = build_history(rows)
     pin = establishment_pin(rows)
     # Opened from the search results: link back to the same query and page.
-    # Cleaned like search(); the target is always /search, never a user URL.
-    q = _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+    # The target is always /search, never a user URL.
+    q = _clean_query()
     back_url = url_for("search", q=q, page=parse_page(request.args.get("page"))) if q else None
     return render_template(
         "establishment.html", est=days[0][1][0], days=days, map_pins=[pin] if pin else [],
@@ -975,7 +981,7 @@ def search():
     Queries the database only when q has a word of SEARCH_MIN_TERM or more
     characters; otherwise the page shows a hint.
     """
-    q = _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+    q = _clean_query()
     terms = search_terms(q)
     page = parse_page(request.args.get("page"))
     total, results, pins = _search_establishments(terms, page) if terms else (0, [], [])

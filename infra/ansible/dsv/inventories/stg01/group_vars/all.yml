@@ -2,8 +2,6 @@
 # stg01's settings. Committed; no secrets. Names must match the Terraform
 # tfvars in infra/terraform/dsv/envs/stg01 (tests/test_iac_settings.py).
 dsv_env: stg01
-# CAF name stem: rg-<dsv_name>, kv-<dsv_name>, ... (docs/ref/naming/naming-convention.md)
-dsv_name: dsv-stg01-cac-001
 dsv_hostname: stg01.dinesafeviz.com
 # What scripts/deploy.sh deploys: main for stg envs, vX.Y.Z for prod envs.
 dsv_ref: main

@@ -33,6 +33,10 @@ INFRA_EXIT_CMDS=()
 # shellcheck disable=SC2034
 readonly STATE_CHECK_FAILED=10
 
+# A lowercase Azure GUID (subscription, tenant or app ID), for [[ =~ ]] checks.
+# shellcheck disable=SC2034
+readonly GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------

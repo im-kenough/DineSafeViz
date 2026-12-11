@@ -30,8 +30,6 @@ def test_every_terraform_env_has_an_inventory():
 def test_inventory_names_match_terraform(env_name):
     gv = group_vars(env_name)
     assert gv["dsv_env"] == env_name
-    # Same CAF stem as local.name in 10-infra and dsv_name in infra/scripts/lib.sh.
-    assert gv["dsv_name"] == f"dsv-{env_name}-cac-001"
     assert gv["ansible_user"] == tfvars(env_name, "20-vms")["admin_username"]
     assert gv["dsv_hostname"] == tfvars(env_name, "15-cloudflare")["hostname"]
 
