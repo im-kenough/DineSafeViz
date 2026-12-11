@@ -40,8 +40,8 @@ variables {
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test"
   trusted_launch       = true
   vms = {
-    vm01 = { size = "Standard_B2ats_v2", os_disk_size_gb = 64, os_disk_type = "Premium_LRS" }
-    vm02 = { size = "Standard_B2ats_v2", os_disk_size_gb = 64, os_disk_type = "Premium_LRS" }
+    "001" = { size = "Standard_B2ats_v2", os_disk_size_gb = 64, os_disk_type = "Premium_LRS" }
+    "002" = { size = "Standard_B2ats_v2", os_disk_size_gb = 64, os_disk_type = "Premium_LRS" }
   }
 }
 
@@ -49,8 +49,8 @@ run "one_vm_per_entry_named_for_the_env" {
   command = apply
 
   assert {
-    condition     = keys(output.vms) == ["vm01-dsv-stg02", "vm02-dsv-stg02"]
-    error_message = "Each vms entry makes <key>-dsv-<env>"
+    condition     = keys(output.vms) == ["vm-dsv-stg02-cac-001", "vm-dsv-stg02-cac-002"]
+    error_message = "Each vms entry makes vm-dsv-<env>-cac-<key>"
   }
 }
 

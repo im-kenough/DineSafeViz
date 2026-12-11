@@ -13,7 +13,7 @@ mock_provider "azurerm" {
 }
 
 variables {
-  name                = "dsv-stg02"
+  name                = "dsv-stg02-cac-001"
   location            = "canadacentral"
   resource_group_name = "rg-dsv-stg02"
   address_space       = "10.20.0.0/16"
@@ -26,16 +26,16 @@ run "names_follow_the_convention" {
   command = apply
 
   assert {
-    condition     = azurerm_virtual_network.this.name == "vnet-dsv-stg02"
+    condition     = azurerm_virtual_network.this.name == "vnet-dsv-stg02-cac-001"
     error_message = "VNet must be vnet-<name>"
   }
   assert {
-    condition     = azurerm_subnet.app.name == "snet-dsv-stg02-app"
-    error_message = "Subnet must be snet-<name>-app"
+    condition     = azurerm_subnet.app.name == "snet-dsv-stg02-cac-001"
+    error_message = "Subnet must be snet-<name>"
   }
   assert {
-    condition     = azurerm_network_security_group.app.name == "nsg-dsv-stg02-app"
-    error_message = "NSG must be nsg-<name>-app"
+    condition     = azurerm_network_security_group.app.name == "nsg-dsv-stg02-cac-001"
+    error_message = "NSG must be nsg-<name>"
   }
 }
 

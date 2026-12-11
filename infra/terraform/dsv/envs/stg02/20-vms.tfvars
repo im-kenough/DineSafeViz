@@ -4,7 +4,7 @@ admin_username = "dsv-vm-admin"
 # Standard_B2ats_v2 in canadacentral (checked November 27, 2026).
 trusted_launch = true
 vms = {
-  vm01 = {
+  "001" = {
     size            = "Standard_B2ats_v2"
     os_disk_size_gb = 64
     os_disk_type    = "Premium_LRS"

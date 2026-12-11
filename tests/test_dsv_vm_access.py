@@ -23,7 +23,7 @@ def access_env(tmp_path, sp_env):
         "DSV_KNOWN_HOSTS": str(home / ".config" / "dsv" / "stg02.known_hosts"),
         "DSV_SSH_KEY": str(home / "id_test"),
         "AZURE_CONFIG_DIR": str(home / ".config" / "dsv" / "az" / "stg02"),
-        "FAKE_AZ_VMS": vms(("vm01-dsv-stg02", "198.51.100.10")),
+        "FAKE_AZ_VMS": vms(("vm-dsv-stg02-cac-001", "198.51.100.10")),
     }
     return env, log, home
 
@@ -51,11 +51,11 @@ def test_add_writes_the_key_azure_reports_and_an_ssh_entry(access_env):
     env, _, home = access_env
     result = access(env, "add")
     assert result.returncode == 0, result.stderr
-    assert known_hosts(home) == f"vm01-dsv-stg02 {KEY}\n"
+    assert known_hosts(home) == f"vm-dsv-stg02-cac-001 {KEY}\n"
     config = ssh_config(home)
     for line in [
-        "Host vm01-dsv-stg02", "HostName 198.51.100.10", "User dsv-vm-admin",
-        f"IdentityFile {home}/id_test", "IdentitiesOnly yes", "HostKeyAlias vm01-dsv-stg02",
+        "Host vm-dsv-stg02-cac-001", "HostName 198.51.100.10", "User dsv-vm-admin",
+        f"IdentityFile {home}/id_test", "IdentitiesOnly yes", "HostKeyAlias vm-dsv-stg02-cac-001",
         f"UserKnownHostsFile {home}/.config/dsv/stg02.known_hosts", "StrictHostKeyChecking yes",
     ]:
         assert f"  {line}\n" in config or f"{line}\n" in config
@@ -67,18 +67,18 @@ def test_add_asks_azure_for_this_envs_vms_and_their_keys(access_env):
     env, log, _ = access_env
     assert access(env, "add").returncode == 0
     text = log.read_text()
-    assert "az vm list -d -g rg-dsv-stg02" in text
+    assert "az vm list -d -g rg-dsv-stg02-cac-001" in text
     assert "tags.app=='dsv' && tags.env=='stg02'" in text
-    assert "az vm run-command invoke -g rg-dsv-stg02 -n vm01-dsv-stg02 --command-id RunShellScript" in text
+    assert "az vm run-command invoke -g rg-dsv-stg02-cac-001 -n vm-dsv-stg02-cac-001 --command-id RunShellScript" in text
 
 
 def test_rebuilt_vm_replaces_old_key_and_ip(access_env):
     """Review focus 3: never keep a stale key next to the new one."""
     env, _, home = access_env
     (home / ".config" / "dsv").mkdir(parents=True)
-    (home / ".config/dsv/stg02.known_hosts").write_text("vm01-dsv-stg02 ssh-ed25519 AAAAOLDKEY\n")
+    (home / ".config/dsv/stg02.known_hosts").write_text("vm-dsv-stg02-cac-001 ssh-ed25519 AAAAOLDKEY\n")
     (home / ".ssh" / "config.d").mkdir(parents=True)
-    (home / ".ssh/config.d/dsv-stg02").write_text("Host vm01-dsv-stg02\n  HostName 192.0.2.1\n")
+    (home / ".ssh/config.d/dsv-stg02").write_text("Host vm-dsv-stg02-cac-001\n  HostName 192.0.2.1\n")
     assert access(env, "add").returncode == 0
     assert "OLDKEY" not in known_hosts(home)
     assert "192.0.2.1" not in ssh_config(home)
@@ -86,10 +86,10 @@ def test_rebuilt_vm_replaces_old_key_and_ip(access_env):
 
 def test_one_entry_per_vm(access_env):
     env, _, home = access_env
-    two = vms(("vm01-dsv-stg02", "198.51.100.10"), ("vm02-dsv-stg02", "198.51.100.11"))
+    two = vms(("vm-dsv-stg02-cac-001", "198.51.100.10"), ("vm-dsv-stg02-cac-002", "198.51.100.11"))
     assert access(env | {"FAKE_AZ_VMS": two}, "add").returncode == 0
     assert len(known_hosts(home).splitlines()) == 2
-    assert "Host vm02-dsv-stg02" in ssh_config(home)
+    assert "Host vm-dsv-stg02-cac-002" in ssh_config(home)
 
 
 def test_answer_without_a_key_leaves_files_alone(access_env):
@@ -143,7 +143,7 @@ def test_none_stops_when_azure_cant_say_whether_the_rg_exists(access_env):
     env, _, _ = access_env
     result = access(env | {"FAKE_AZ_FAIL": "group exists"}, "none")
     assert result.returncode == 1
-    assert "rg-dsv-stg02" in result.stderr
+    assert "rg-dsv-stg02-cac-001" in result.stderr
 
 
 def test_none_passes_without_vms_or_without_the_rg(access_env):
@@ -165,9 +165,9 @@ def test_add_signs_out_and_leaves_no_temp_files(access_env):
 @pytest.mark.parametrize("ip", ["", None])
 def test_vm_without_a_public_ip_is_refused(access_env, ip):
     env, _, home = access_env
-    result = access(env | {"FAKE_AZ_VMS": vms(("vm01-dsv-stg02", ip))}, "add")
+    result = access(env | {"FAKE_AZ_VMS": vms(("vm-dsv-stg02-cac-001", ip))}, "add")
     assert result.returncode == 1
-    assert "vm01-dsv-stg02 has no public IP" in result.stderr
+    assert "vm-dsv-stg02-cac-001 has no public IP" in result.stderr
     assert not (home / ".ssh" / "config.d" / "dsv-stg02").exists()
 
 

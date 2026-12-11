@@ -56,8 +56,9 @@ store_token() {
 
 main() {
   require_dsv_env DSV_ENV
-  local tunnel=tunnel-dsv-$DSV_ENV
-  local vault=kv-dsv-$DSV_ENV
+  local tunnel vault
+  tunnel=tunnel-$(dsv_name)
+  vault=kv-$(dsv_name)
   # dsv-env.sh checked that TF_VAR_cloudflare_account_id is set.
   # shellcheck disable=SC2154
   local api=https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/cfd_tunnel

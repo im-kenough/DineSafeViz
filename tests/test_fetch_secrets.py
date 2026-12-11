@@ -27,7 +27,7 @@ def test_writes_env_with_settings_secrets_and_compose_file(vm_repo):
     assert result.returncode == 0, result.stderr
     text = env_text(repo)
     assert "COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml\n" in text
-    assert "DSV_KEY_VAULT=kv-dsv-stg01\n" in text
+    assert "DSV_KEY_VAULT=kv-dsv-stg01-cac-001\n" in text
     assert "DSV_ANALYTICS_ROOT_URL=https://stg.dinesafeviz.com/analytics/\n" in text
     assert "DSV_DB_PASSWORD='super-secret-1'\n" in text
     assert "DSV_DB_MIGRATOR_PASSWORD='migrator-secret-2'\n" in text
@@ -188,7 +188,7 @@ def test_dev_writes_env_from_dev_env_without_azure(vm_repo):
     assert log.read_text() == ""  # no IMDS, no Key Vault
     text = env_text(repo)
     assert "COMPOSE_FILE=docker-compose.yml\n" in text
-    assert "DSV_STORAGE_ACCOUNT=stdsvstg01\n" in text
+    assert "DSV_STORAGE_ACCOUNT=stdsvstg01cac001\n" in text
     assert "DSV_ANALYTICS_ROOT_URL=http://localhost:8080/analytics/\n" in text
     assert "DSV_DB_PASSWORD='dev-db-password'\n" in text
     assert "DSV_DB_MIGRATOR_PASSWORD='dev-db-migrator-password'\n" in text

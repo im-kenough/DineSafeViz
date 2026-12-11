@@ -82,31 +82,32 @@ run "names_and_tags_come_from_env" {
   command = apply
 
   assert {
-    condition     = azurerm_resource_group.this.name == "rg-dsv-stg02"
-    error_message = "RG must be rg-dsv-<env>"
+    condition     = azurerm_resource_group.this.name == "rg-dsv-stg02-cac-001"
+    error_message = "RG must be rg-dsv-<env>-cac-001"
   }
   assert {
-    condition     = azurerm_resource_group.this.tags == tomap({ app = "dsv", env = "stg02", managed_by = "terraform" })
-    error_message = "Tags must be app, env, and managed_by"
+    condition     = azurerm_resource_group.this.tags == tomap({ app = "dsv", workload = "dsv", env = "stg02", managed_by = "terraform" })
+    error_message = "Tags must be app, workload, env, and managed_by"
   }
   assert {
-    condition     = output.key_vault_name == "kv-dsv-stg02" && output.storage_account_name == "stdsvstg02"
+    condition     = output.key_vault_name == "kv-dsv-stg02-cac-001" && output.storage_account_name == "stdsvstg02cac001"
     error_message = "Vault and storage names follow the convention"
   }
   assert {
-    condition     = azurerm_user_assigned_identity.vm.name == "id-dsv-stg02-vm"
-    error_message = "Identity must be id-dsv-<env>-vm"
+    condition     = azurerm_user_assigned_identity.vm.name == "id-dsv-stg02-cac-001"
+    error_message = "Identity must be id-dsv-<env>-cac-001"
   }
 }
 
-run "the_app_gets_its_four_passwords" {
+run "the_app_gets_its_five_passwords" {
   command = apply
 
   assert {
     condition = module.key_vault.secret_names == toset([
-      "dsv-db-password", "dsv-db-migrator-password", "dsv-db-app-password", "dsv-analytics-admin-password",
+      "dsv-db-password", "dsv-db-migrator-password", "dsv-db-app-password", "dsv-db-grafana-password",
+      "dsv-analytics-admin-password",
     ])
-    error_message = "scripts/fetch-secrets.sh reads exactly these four"
+    error_message = "scripts/fetch-secrets.sh reads exactly these five"
   }
 }
 
@@ -132,7 +133,7 @@ run "patching_runs_saturdays_from_the_maintenance_configuration" {
 
   assert {
     condition = (
-      azurerm_maintenance_configuration.vms.name == "mc-dsv-stg02-vms01" &&
+      azurerm_maintenance_configuration.vms.name == "mc-dsv-stg02-cac-001" &&
       azurerm_maintenance_configuration.vms.scope == "InGuestPatch" &&
       azurerm_maintenance_configuration.vms.window[0].recur_every == "1Week Saturday"
     )

@@ -4,11 +4,11 @@
 # Usage, through dsv-env.sh:
 #   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-vm-access.sh add|remove|none
 #
-#   add     For each VM tagged app=dsv and env=<env> in rg-dsv-<env>, reads
+#   add     For each VM tagged app=dsv and env=<env> in rg-dsv-<env>-cac-001, reads
 #           its SSH host key through the Azure API (az vm run-command), so
 #           the key is checked, not trusted on first use. Writes the keys to
 #           ~/.config/dsv/<env>.known_hosts, and a Host entry per VM to
-#           ~/.ssh/config.d/dsv-<env>, so `ssh vm01-dsv-<env>` works. Both
+#           ~/.ssh/config.d/dsv-<env>, so `ssh vm-dsv-<env>-cac-001` works. Both
 #           files are rewritten whole, so a rebuilt VM's new key and IP
 #           replace the old ones.
 #   remove  Deletes both files.
@@ -134,7 +134,8 @@ main() {
   case $action in add | remove | none) ;; *) usage ;; esac
   require_dsv_env DSV_ENV DSV_KNOWN_HOSTS
 
-  local rg=rg-dsv-$DSV_ENV
+  local rg
+  rg=rg-$(dsv_name)
   local ssh_config=$HOME/.ssh/config.d/dsv-$DSV_ENV
 
   case $action in

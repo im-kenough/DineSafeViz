@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Creates one env's Terraform state storage: a resource group no stack
-# manages, a locked-down storage account, and the tfstate container.
+# Creates one env's Terraform state storage, the env's "iac" workload: a
+# resource group no stack manages, a locked-down storage account, and the
+# tfstate container.
 #
 # Usage, signed in as dsv-admin01 (Owner), once per env:
 #   infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> [sp-app-id]
@@ -11,15 +12,18 @@
 # doesn't exist yet, and rerun with it later.
 #
 # What it makes (see docs/how-to/terraform-state/create-state-storage.md):
-#   rg-dsv-<env>-iac                 resource group, with a CanNotDelete lock
-#   stdsv<env>iac<8 random hex>      storage account: no shared keys, no
+#   rg-iac-<env>-cac-001             resource group, with a CanNotDelete lock
+#   stiac<env>cac001                 storage account: no shared keys, no
 #                                    public blobs, TLS 1.2, versioning and
 #                                    14-day soft delete
+# Names follow docs/ref/naming/naming-convention.md (CAF).
 #   tfstate                          blob container
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 LOCATION="canadacentral"
+REGION_CODE="cac"
+INSTANCE="001"
 CONTAINER="tfstate"
 DATA_ROLE="Storage Blob Data Contributor"
 GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
@@ -33,17 +37,16 @@ usage() {
 # Storage
 # ---------------------------------------------------------------------------
 
-# Prints the name of the env's state storage account in RG $1 with name
-# prefix $2, or nothing if there isn't one yet.
-find_storage_account() {
-  az storage account list --subscription "$SUB" -g "$1" \
-    --query "[?starts_with(name, '$2')].name | [0]" -o tsv
+# Succeeds if storage account $2 exists in RG $1.
+storage_account_exists() {
+  az storage account show --subscription "$SUB" -g "$1" -n "$2" -o none 2>/dev/null
 }
 
 # Creates storage account $2 in RG $1, locked down.
 create_storage_account() {
   az storage account create --subscription "$SUB" -g "$1" -n "$2" \
     -l "$LOCATION" --sku Standard_LRS --kind StorageV2 \
+    --tags app=dsv workload=iac env="$ENV_NAME" managed_by=dsv-tf-state.sh \
     --allow-blob-public-access false \
     --allow-shared-key-access false \
     --min-tls-version TLS1_2 -o none
@@ -100,27 +103,27 @@ grant_data_role() {
 main() {
   local env_name=${1:-} app=${3:-}
   SUB=${2:-}
+  ENV_NAME=$env_name
   [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID ]] || usage
   [[ -z $app || $app =~ $GUID ]] || usage
 
-  local rg="rg-dsv-${env_name}-iac"
-  local prefix="stdsv${env_name}iac"
-  local me sa sa_id sp
+  local rg="rg-iac-${env_name}-${REGION_CODE}-${INSTANCE}"
+  local sa="stiac${env_name}${REGION_CODE}${INSTANCE}"
+  local me sa_id sp
 
   # Only a user can assign roles here; the Terraform SP can't set up its own access.
   [[ $(az account show --query user.type -o tsv) == user ]] \
     || die "sign in as dsv-admin01, not a service principal"
   me=$(az ad signed-in-user show --query id -o tsv)
 
-  az group create --subscription "$SUB" -n "$rg" -l "$LOCATION" -o none
+  az group create --subscription "$SUB" -n "$rg" -l "$LOCATION" \
+    --tags app=dsv workload=iac env="$env_name" managed_by=dsv-tf-state.sh -o none
   info "resource group $rg is ready"
 
-  sa=$(find_storage_account "$rg" "$prefix")
-  if [[ -z $sa ]]; then
-    sa="${prefix}$(openssl rand -hex 4)"
-    create_storage_account "$rg" "$sa"
-  else
+  if storage_account_exists "$rg" "$sa"; then
     info "reusing storage account $sa"
+  else
+    create_storage_account "$rg" "$sa"
   fi
   enable_recovery "$rg" "$sa"
 
