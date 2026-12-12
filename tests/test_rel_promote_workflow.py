@@ -119,5 +119,5 @@ def test_ci_manual_run_publishes_images():
     assert re.search(r"^    if: github\.event_name != 'pull_request'$", job, re.MULTILINE)
     header = CI.split("name: CI", 1)[0]
     assert "rel-promote" in header and "manual" in header
-    # publish-release keeps its tag-only gate (#413 moves it).
-    assert has_line(r"^    needs: publish-images\n    if: startsWith\(github\.ref, 'refs/tags/v'\)$", CI)
+    # rel-prod.yml publishes the release now (#413), not a CI job.
+    assert not has_line(r"^  publish-release:", CI)
