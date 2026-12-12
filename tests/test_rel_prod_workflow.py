@@ -109,7 +109,8 @@ def test_publish_prepends_summary_then_publishes():
     assert 'gh release view "${TAG}" --json body -q .body >> notes.md' in script
     assert 'gh release edit "${TAG}" --notes-file notes.md' in script
     assert "::warning::" in script
-    assert 'gh release edit "v${RELEASE_VERSION}" --draft=false' in script
+    assert re.search(r"^      TAG: v\$\{\{ inputs\.release_version \}\}$", body, re.MULTILINE)
+    assert 'gh release edit "${TAG}" --draft=false' in script
     assert "$GITHUB_STEP_SUMMARY" in script
     # Body edit happens before the release is published.
     assert script.index("--notes-file") < script.index("--draft=false")

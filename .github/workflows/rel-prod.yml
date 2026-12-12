@@ -97,7 +97,6 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_VERSION: ${{ inputs.release_version }}
       TAG: v${{ inputs.release_version }}
       SUMMARY: ${{ needs.summary.outputs.summary }}
       SUMMARY_RESULT: ${{ needs.summary.result }}
@@ -119,6 +118,6 @@ jobs:
       - name: Publish the release
         run: |
           set -euo pipefail
-          gh release edit "v${RELEASE_VERSION}" --draft=false
-          url="$(gh release view "v${RELEASE_VERSION}" --json url -q .url)"
-          echo "### Published v${RELEASE_VERSION}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          gh release edit "${TAG}" --draft=false
+          url="$(gh release view "${TAG}" --json url -q .url)"
+          echo "### Published ${TAG}: ${url}" >> "$GITHUB_STEP_SUMMARY"
