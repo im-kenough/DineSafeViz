@@ -1,8 +1,8 @@
 # Checks, builds, and publishes the two owned images (dsv-app, dsv-pipeline).
 # Every pull request, push to main, and v* tag runs lint, tests, and an image
-# build and scan. Pushes also publish to GHCR once all of those pass, and a v*
-# tag then publishes the matching draft release. A manual run (or one started
-# by rel-promote.yml) on a v* tag publishes images the same way.
+# build and scan. Pushes also publish to GHCR once all of those pass; the draft
+# release is published later by hand with rel-prod.yml. A manual run (or one
+# started by rel-promote.yml) on a v* tag publishes images the same way.
 # Tags: main gets `main` and `sha-<7>`; v* tags get `X.Y.Z` and `X.Y`.
 # CodeQL and the full Trivy IaC report are in code-scanning.yml, and the weekly
 # rescan of published images is in rescan-images.yml.
@@ -237,24 +237,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
-
-  publish-release:
-    name: Publish release
-    # Waits for both images, so a public release always has them. A separate
-    # job keeps contents: write away from the image builds.
-    needs: publish-images
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      # Finds the draft by tag name; fails if no matching release exists.
-      - name: Publish draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release edit "$TAG" --draft=false
 
   deploy-stg:
     name: Deploy main to stg

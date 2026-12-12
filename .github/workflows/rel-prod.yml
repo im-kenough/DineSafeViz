@@ -1,0 +1,124 @@
+# Publishes a draft release by hand from the Actions tab, once that version
+# works on prod. Run it with release_version (like 0.9.0). It checks that the
+# v<X.Y.Z> tag, the draft release and both GHCR images exist, puts Claude's
+# short summary (rel-notes-summary.yml) at the top of the draft notes, then
+# publishes the release. If the summary fails, it publishes the notes as they
+# are, with a warning.
+name: Release prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Version to publish, like 0.9.0 (tag and draft must exist)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Two runs wait for each other, so they can't edit the same draft at once.
+concurrency: rel-prod
+
+env:
+  # GHCR names must be lowercase, so the owner is spelled out.
+  REGISTRY: ghcr.io/im-kenough
+
+jobs:
+  check:
+    name: Check v${{ inputs.release_version }} is ready
+    runs-on: ubuntu-latest
+    # Inputs arrive as env vars, never inlined into the scripts.
+    env:
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate the version format
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release_version must look like X.Y.Z (got '${RELEASE_VERSION}')"
+            exit 1
+          fi
+
+      - name: Check the tag exists
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/{owner}/{repo}/git/ref/tags/v${RELEASE_VERSION}" > /dev/null; then
+            echo "::error::Tag v${RELEASE_VERSION} doesn't exist. Run rel-promote.yml first."
+            exit 1
+          fi
+
+      # GitHub only shows drafts to tokens with push access; if this can't see
+      # the draft, give this job write access to contents.
+      - name: Check the draft release exists
+        run: |
+          set -euo pipefail
+          is_draft="$(gh release view "v${RELEASE_VERSION}" --json isDraft -q .isDraft || true)"
+          if [[ "${is_draft}" != "true" ]]; then
+            echo "::error::No draft release v${RELEASE_VERSION} (already published, or missing)."
+            exit 1
+          fi
+
+      # The images are public, so no login is needed to look them up.
+      - name: Check both images are in GHCR
+        run: |
+          set -euo pipefail
+          for image in dsv-app dsv-pipeline; do
+            ref="${REGISTRY}/${image}:${RELEASE_VERSION}"
+            if ! docker manifest inspect "${ref}" > /dev/null; then
+              echo "::error::Image ${ref} not found in GHCR. Did CI finish on the tag?"
+              exit 1
+            fi
+          done
+
+  summary:
+    name: Summarize release
+    needs: check
+    # The reusable workflow needs id-token: write to sign in to Claude.
+    permissions:
+      contents: read
+      id-token: write
+    # The ./ path is GitHub's documented form for a workflow in this repo.
+    uses: ./.github/workflows/rel-notes-summary.yml # zizmor: ignore[self-repository]
+    with:
+      release_version: ${{ inputs.release_version }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  publish:
+    name: Publish v${{ inputs.release_version }}
+    # Runs even if the summary failed, but never if a check failed.
+    needs: [check, summary]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    # The only job that can change the release.
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      TAG: v${{ inputs.release_version }}
+      SUMMARY: ${{ needs.summary.outputs.summary }}
+      SUMMARY_RESULT: ${{ needs.summary.result }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Summary first, a blank line, then the notes release-drafter wrote.
+      - name: Put the summary at the top of the notes
+        run: |
+          set -euo pipefail
+          if [[ "${SUMMARY_RESULT}" == "success" ]]; then
+            printf '%s\n\n' "${SUMMARY}" > notes.md
+            gh release view "${TAG}" --json body -q .body >> notes.md
+            gh release edit "${TAG}" --notes-file notes.md
+          else
+            echo "::warning::The summary job didn't succeed; publishing the notes without a summary."
+          fi
+
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          gh release edit "v${RELEASE_VERSION}" --draft=false
+          url="$(gh release view "v${RELEASE_VERSION}" --json url -q .url)"
+          echo "### Published v${RELEASE_VERSION}: ${url}" >> "$GITHUB_STEP_SUMMARY"

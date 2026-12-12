@@ -1,7 +1,7 @@
 # On every push to main, rebuilds the single draft release with categorized
 # notes for all PRs merged since the last published tag. Version, title, tag,
-# and body all come from .github/release-drafter.yml; ci.yml publishes
-# the draft when the matching v* tag is pushed.
+# and body all come from .github/release-drafter.yml; rel-prod.yml publishes
+# the draft by hand once that version works on prod.
 # No pull_request trigger: on PR refs the action only does a dry run, and
 # there's no autolabeler config.
 name: Release drafter
