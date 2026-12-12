@@ -12,18 +12,16 @@
 # doesn't exist yet, and rerun with it later.
 #
 # What it makes (see docs/how-to/terraform-state/create-state-storage.md):
-#   rg-iac-<env>-cac-001             resource group, with a CanNotDelete lock
-#   stiac<env>cac001                 storage account: no shared keys, no
+#   rg-iac-<env>-<region>-<instance> resource group, with a CanNotDelete lock
+#   stiac<env><region><instance>     storage account: no shared keys, no
 #                                    public blobs, TLS 1.2, versioning and
 #                                    14-day soft delete
-# Names follow docs/ref/naming/naming-convention.md (CAF).
 #   tfstate                          blob container
+# Names follow docs/ref/naming/naming-convention.md (CAF). The location,
+# region code and instance come from infra/terraform/dsv/envs/<env>/naming.conf.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-LOCATION="canadacentral"
-REGION_CODE="cac"
-INSTANCE="001"
 CONTAINER="tfstate"
 DATA_ROLE="Storage Blob Data Contributor"
 
@@ -44,7 +42,7 @@ storage_account_exists() {
 # Creates storage account $2 in RG $1, locked down.
 create_storage_account() {
   az storage account create --subscription "$SUB" -g "$1" -n "$2" \
-    -l "$LOCATION" --sku Standard_LRS --kind StorageV2 \
+    -l "$DSV_LOCATION" --sku Standard_LRS --kind StorageV2 \
     --tags app=dsv workload=iac env="$ENV_NAME" managed_by=dsv-tf-state.sh \
     --allow-blob-public-access false \
     --allow-shared-key-access false \
@@ -106,8 +104,14 @@ main() {
   [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID ]] || usage
   [[ -z $app || $app =~ $GUID ]] || usage
 
-  local rg="rg-iac-${env_name}-${REGION_CODE}-${INSTANCE}"
-  local sa="stiac${env_name}${REGION_CODE}${INSTANCE}"
+  # The env's location, region code and instance (DSV_* variables).
+  local naming=$REPO_DIR/infra/terraform/dsv/envs/$env_name/naming.conf
+  [[ -f $naming ]] || die "$naming is missing. Copy another env's naming.conf and edit it."
+  # shellcheck source=/dev/null
+  source "$naming"
+
+  local rg="rg-iac-${env_name}-${DSV_REGION_CODE}-${DSV_INSTANCE}"
+  local sa="stiac${env_name}${DSV_REGION_CODE}${DSV_INSTANCE}"
   local me sa_id sp
 
   # Only a user can assign roles here; the Terraform SP can't set up its own access.
@@ -115,7 +119,7 @@ main() {
     || die "sign in as dsv-admin01, not a service principal"
   me=$(az ad signed-in-user show --query id -o tsv)
 
-  az group create --subscription "$SUB" -n "$rg" -l "$LOCATION" \
+  az group create --subscription "$SUB" -n "$rg" -l "$DSV_LOCATION" \
     --tags app=dsv workload=iac env="$env_name" managed_by=dsv-tf-state.sh -o none
   info "resource group $rg is ready"
 

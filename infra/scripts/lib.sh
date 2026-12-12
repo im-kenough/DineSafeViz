@@ -54,11 +54,13 @@ require_dsv_env() {
 # ---------------------------------------------------------------------------
 
 # Prints the env's CAF name stem, like dsv-stg01-cac-001. Resources are
-# <type>-<stem>: rg-dsv-stg01-cac-001, kv-dsv-stg01-cac-001. Must match
-# local.name in infra/terraform/dsv/10-infra (docs/ref/naming/naming-convention.md).
+# <type>-<stem>: rg-dsv-stg01-cac-001, kv-dsv-stg01-cac-001. The parts come
+# from envs/<env>/naming.conf (dsv-env.sh loads it), the same values
+# local.name in infra/terraform/dsv/10-infra uses
+# (docs/ref/naming/naming-convention.md).
 dsv_name() {
-  require_dsv_env DSV_ENV
-  echo "dsv-$DSV_ENV-cac-001"
+  require_dsv_env DSV_ENV DSV_WORKLOAD DSV_REGION_CODE DSV_INSTANCE
+  echo "$DSV_WORKLOAD-$DSV_ENV-$DSV_REGION_CODE-$DSV_INSTANCE"
 }
 
 # ---------------------------------------------------------------------------

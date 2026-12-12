@@ -59,6 +59,22 @@ check_settings() {
     || die "DSV_SSH_KEY must name a private key with its .pub next to it: $DSV_SSH_KEY"
 }
 
+# Loads env $1's committed CAF name parts from
+# infra/terraform/dsv/envs/<env>/naming.conf, and hands them to Terraform as
+# TF_VAR_*. dsv_name in lib.sh builds resource names from the same values.
+load_naming() {
+  local env_name=$1
+  local file=$REPO_DIR/infra/terraform/dsv/envs/$env_name/naming.conf
+  [[ -f $file ]] || die "$file is missing. Copy another env's naming.conf and edit it."
+
+  set -a
+  # shellcheck source=/dev/null
+  source "$file"
+  set +a
+  export TF_VAR_workload=$DSV_WORKLOAD TF_VAR_location=$DSV_LOCATION
+  export TF_VAR_region_code=$DSV_REGION_CODE TF_VAR_instance=$DSV_INSTANCE
+}
+
 # Sets and exports the variables worked out from the settings, for env $1
 # with config dir $2. Exported, so <command> and everything it runs see them.
 set_extra_vars() {
@@ -90,6 +106,7 @@ main() {
 
   load_settings "$settings"
   check_settings "$settings"
+  load_naming "$env_name"
   set_extra_vars "$env_name" "$config_dir"
   exec "$@"
 }

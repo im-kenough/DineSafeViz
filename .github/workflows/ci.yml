@@ -307,21 +307,45 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Starting the VM is a manual choice (vm-power.yml), so an off VM is not an error.
-      - name: Check the VM is running
-        id: power
+      # The VM's names come from the env's committed naming file
+      # (infra/terraform/dsv/envs/<env>/naming.conf), so a new region or
+      # instance needs no workflow change. Only that folder is fetched.
+      - name: Check out the env's naming file
+        if: steps.fresh.outputs.current == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/terraform/dsv/envs
+
+      - name: Work out the VM's names
+        id: names
         if: steps.fresh.outputs.current == 'true'
         env:
           DSV_ENV: ${{ vars.CD_TARGET_ENV }}
         run: |
           set -euo pipefail
-          state=$(az vm get-instance-view --name "vm-dsv-${DSV_ENV}-cac-001" --resource-group "rg-dsv-${DSV_ENV}-cac-001" \
+          # shellcheck source=/dev/null
+          source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"
+          # The app VM is the first entry (001) in 20-vms' vms map.
+          echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" >> "$GITHUB_OUTPUT"
+          echo "rg=rg-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-${DSV_INSTANCE}" >> "$GITHUB_OUTPUT"
+
+      # Starting the VM is a manual choice (vm-power.yml), so an off VM is not an error.
+      - name: Check the VM is running
+        id: power
+        if: steps.fresh.outputs.current == 'true'
+        env:
+          VM: ${{ steps.names.outputs.vm }}
+          RG: ${{ steps.names.outputs.rg }}
+        run: |
+          set -euo pipefail
+          state=$(az vm get-instance-view --name "${VM}" --resource-group "${RG}" \
             --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code" --output tsv)
           if [ "${state}" = "PowerState/running" ]; then
             echo "running=true" >> "$GITHUB_OUTPUT"
           else
             echo "running=false" >> "$GITHUB_OUTPUT"
-            echo "VM off, deploy skipped (vm-dsv-${DSV_ENV}-cac-001: ${state:-unknown})." >> "$GITHUB_STEP_SUMMARY"
+            echo "VM off, deploy skipped (${VM}: ${state:-unknown})." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Run Command reports success even when the script fails, and returns
@@ -333,15 +357,17 @@ jobs:
         if: steps.power.outputs.running == 'true'
         env:
           DSV_ENV: ${{ vars.CD_TARGET_ENV }}
+          VM: ${{ steps.names.outputs.vm }}
+          RG: ${{ steps.names.outputs.rg }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && scripts/deploy.sh ${DSV_ENV} main'; echo \"DSV_DEPLOY_EXIT=\$?\"; else echo DSV_APP_NOT_INSTALLED; fi"
-          message=$(az vm run-command invoke --name "vm-dsv-${DSV_ENV}-cac-001" --resource-group "rg-dsv-${DSV_ENV}-cac-001" \
+          message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
           echo "${message}"
           if [[ "${message}" == *DSV_APP_NOT_INSTALLED* ]]; then
-            hint="App not installed on vm-dsv-${DSV_ENV}-cac-001. Run once: make deploy-dsv-app env=${DSV_ENV}"
+            hint="App not installed on ${VM}. Run once: make deploy-dsv-app env=${DSV_ENV}"
             echo "::error::${hint}"
             echo "${hint}" >> "$GITHUB_STEP_SUMMARY"
             exit 1
