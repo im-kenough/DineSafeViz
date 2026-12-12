@@ -30,6 +30,7 @@ workflow's uploads.
 | `.github/workflows/code-scanning.yml`   | Code scanning   | PR, push to `main`, weekly, manual | Runs CodeQL and reports every Trivy IaC finding       |
 | `.github/workflows/rescan-images.yml`   | Rescan images   | Weekly, manual                     | Rescans the published and pinned upstream images      |
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
+| `.github/workflows/rel-notes-summary.yml` | Release notes summary | Manual, called by the release flow | Has Claude write a short grouped summary of the changes since the last `v*` tag |
 | `.github/dependabot.yml`                | n/a             | Weekly                             | Opens PRs for outdated dependencies                   |
 
 ## Pre-merge checks

@@ -1,0 +1,152 @@
+# Asks Claude for a short, category-grouped summary of what changed since the
+# last published v* tag, for the top of the draft release notes. The release
+# flow calls it (workflow_call) and the owner can run it by hand
+# (workflow_dispatch) to see the summary in the run summary.
+# A caller must pass the CLAUDE_CODE_OAUTH_TOKEN secret (secrets: inherit or
+# by name). Claude only gets read-only file and git tools: no edits, no network
+# and no gh.
+name: Release notes summary
+
+on:
+  workflow_call:
+    inputs:
+      release_version:
+        description: Version being released, e.g. 0.9.0
+        type: string
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+    outputs:
+      summary:
+        description: Markdown summary that starts with "## Summary"
+        value: ${{ jobs.summarize.outputs.summary }}
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Version being released, e.g. 0.9.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  summarize:
+    name: Summarize release
+    runs-on: ubuntu-latest
+    # A stuck Claude run can't burn more than this.
+    timeout-minutes: 15
+    outputs:
+      summary: ${{ steps.check.outputs.summary }}
+    permissions:
+      contents: read
+      id-token: write # OIDC exchange for the Claude GitHub App token
+    steps:
+      # Full history and tags, so git describe can find the last release.
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The strict version check stops shell and git ref injection. Both ends
+      # come out as commit SHAs, so the prompt never holds raw input text.
+      - name: Find the release range
+        id: range
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          if [[ ! "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release_version must look like 1.2.3, got: ${RELEASE_VERSION}"
+            exit 1
+          fi
+          # Head: the release tag if it's already pushed, otherwise main.
+          if git rev-parse --verify --quiet "refs/tags/v${RELEASE_VERSION}" > /dev/null; then
+            head=$(git rev-parse "refs/tags/v${RELEASE_VERSION}^{commit}")
+          else
+            head=$(git rev-parse origin/main)
+          fi
+          # Base: the newest v* tag before head, or the first commit if none.
+          if tag=$(git describe --tags --abbrev=0 --match 'v*' "${head}^" 2> /dev/null); then
+            base=$(git rev-parse "${tag}^{commit}")
+          else
+            base=$(git rev-list --max-parents=0 HEAD | head -n 1)
+          fi
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          echo "head=${head}" >> "$GITHUB_OUTPUT"
+
+      - name: Ask Claude for the summary
+        id: claude
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Write a short summary of what changed in this release of
+            DineSafeViz, a dockerized app that visualizes Toronto's DineSafe
+            food inspection data. The repo is checked out in the working
+            directory.
+
+            BASE: ${{ steps.range.outputs.base }}
+            HEAD: ${{ steps.range.outputs.head }}
+
+            ## How to work
+
+            - Read the commits and the diff between BASE and HEAD:
+              `git log BASE..HEAD` and `git diff BASE..HEAD`. Use `git show`
+              and file reads when a change is unclear.
+
+            ## Rules for the summary
+
+            - 3-5 short bullet points in total.
+            - Group the points by category, for example UI, Data pipeline,
+              Infrastructure, Security, Maintenance.
+            - A category with 2 or more points is a top-level bullet with its
+              points as nested bullets.
+            - A category with only 1 point stays a single plain bullet.
+            - Plain language a non-developer understands.
+            - No PR numbers, authors or commit SHAs.
+            - Never repeat secrets, IP addresses or subscription IDs, even if
+              they appear in the diff.
+            - The output starts with "## Summary".
+
+            ## Expected format
+
+            ## Summary
+
+            - UI
+              - Map popups show the last inspection date
+              - Search box remembers the last query
+            - Maintenance
+              - Upgraded Flask and Postgres images
+
+            Return the markdown in the "summary" field.
+          claude_args: >-
+            --model claude-sonnet-5-5
+            --allowedTools "Read,Glob,Grep,Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
+            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+
+      # An empty summary fails the job, so the caller knows to skip it.
+      - name: Check the summary
+        id: check
+        env:
+          SUMMARY: ${{ fromJSON(steps.claude.outputs.structured_output).summary }}
+        run: |
+          if [ -z "${SUMMARY}" ]; then
+            echo "::error::Claude returned an empty summary"
+            exit 1
+          fi
+          delimiter="EOF_$(openssl rand -hex 8)"
+          {
+            echo "summary<<${delimiter}"
+            echo "${SUMMARY}"
+            echo "${delimiter}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Show the summary on a manual run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          echo "${SUMMARY}" >> "$GITHUB_STEP_SUMMARY"
