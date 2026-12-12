@@ -1,0 +1,18 @@
+---
+# prod01's settings. Committed; no secrets. Names must match the Terraform
+# tfvars in infra/terraform/dsv/envs/prod01 (tests/test_iac_settings.py).
+dsv_env: prod01
+# CAF name stem: rg-<dsv_name>, kv-<dsv_name>, ... (docs/ref/naming/naming-convention.md)
+dsv_name: dsv-prod01-cac-001
+dsv_hostname: dinesafeviz.com
+# What scripts/deploy.sh deploys: main for stg envs, vX.Y.Z for prod envs.
+dsv_ref: v0.7.0
+
+ansible_user: dsv-vm-admin
+ansible_ssh_private_key_file: "{{ lookup('ansible.builtin.env', 'DSV_SSH_KEY') }}"
+# The host key comes from dsv-vm-access.sh, which read it through the Azure API.
+ansible_ssh_common_args: >-
+  -o StrictHostKeyChecking=yes
+  -o UserKnownHostsFile={{ lookup('ansible.builtin.env', 'DSV_KNOWN_HOSTS') }}
+  -o HostKeyAlias={{ inventory_hostname }}
+  -o IdentitiesOnly=yes
