@@ -17,7 +17,7 @@ instance: 001, 002
 
 environment: prod01, stg01, stg02, stg03, etc.
 
-subscription: sub-dsv-prod-cac-001, sub-dsv-stg01-cac-001
+subscription: sub-dsv-prod-cac-001, sub-dsv-stg01-cac-001, sub-dsv-stg02-cac-001
 ## Where each env sets it
 
 - `infra/terraform/dsv/envs/<env>/naming.conf` holds the env's name parts:
