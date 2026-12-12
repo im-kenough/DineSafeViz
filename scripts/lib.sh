@@ -1,18 +1,33 @@
 # shellcheck shell=bash
-# Helpers shared by the scripts in this directory.
+# Helpers shared by the scripts in this directory. infra/scripts/lib.sh
+# sources it too, for the message helpers.
 
 # The repo root (this file's parent's parent), however the script was called.
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
+# The calling script's name without .sh, like deploy. Every message starts
+# with it.
+SCRIPT_NAME=${0##*/}
+SCRIPT_NAME=${SCRIPT_NAME%.sh}
+
+# Prints "<script name>: $*" to stdout.
+info() {
+  echo "$SCRIPT_NAME: $*"
+}
+
 # Prints "<script name>: $*" to stderr.
+error() {
+  echo "$SCRIPT_NAME: $*" >&2
+}
+
+# Prints "<script name>: warning: $*" to stderr.
 warn() {
-  local name=${0##*/}
-  echo "${name%.sh}: $*" >&2
+  error "warning: $*"
 }
 
 # Prints "<script name>: $*" to stderr and exits 1.
 die() {
-  warn "$@"
+  error "$@"
   exit 1
 }
 

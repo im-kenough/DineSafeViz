@@ -34,10 +34,13 @@ STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 
 
 def make_infra_repo(tmp_path, env_names=("stg02",)):
-    """A temp repo with a copy of infra/scripts, empty STACKS and, for each
-    env, a backend.hcl and an empty .tfvars per stack. Returns the repo dir."""
+    """A temp repo with a copy of infra/scripts (plus scripts/lib.sh, which
+    its lib.sh sources), empty STACKS and, for each env, a backend.hcl and an
+    empty .tfvars per stack. Returns the repo dir."""
     repo = tmp_path / "repo"
     shutil.copytree(ROOT / "infra" / "scripts", repo / "infra" / "scripts")
+    (repo / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts" / "lib.sh", repo / "scripts" / "lib.sh")
     dsv = repo / "infra" / "terraform" / "dsv"
     for stack in STACKS:
         (dsv / stack).mkdir(parents=True)

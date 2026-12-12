@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from helpers import ROOT
+from helpers import ROOT, run
 
 TF_ENVS = ROOT / "infra" / "terraform" / "dsv" / "envs"
 INVENTORIES = ROOT / "infra" / "ansible" / "dsv" / "inventories"
@@ -13,6 +13,20 @@ ENVS = sorted(p.name for p in INVENTORIES.iterdir() if p.is_dir()) if INVENTORIE
 def tfvars(env_name, stack):
     text = (TF_ENVS / env_name / f"{stack}.tfvars").read_text()
     return dict(re.findall(r'^(\w+)\s*=\s*"([^"]*)"', text, re.M))
+
+
+def caf_name(env_name):
+    """The env's CAF name stem, built like local.name in 10-infra:
+    dsv-<env>-<region_code>-<instance>. Each part comes from the env's
+    10-infra.tfvars, or the variable's default in variables.tf."""
+    variables = (ROOT / "infra/terraform/dsv/10-infra/variables.tf").read_text()
+    settings = tfvars(env_name, "10-infra")
+
+    def value(var):
+        default = re.search(rf'variable "{var}" {{[^}}]*?default\s*=\s*"([^"]*)"', variables)[1]
+        return settings.get(var, default)
+
+    return f"dsv-{env_name}-{value('region_code')}-{value('instance')}"
 
 
 def group_vars(env_name):
@@ -30,6 +44,7 @@ def test_every_terraform_env_has_an_inventory():
 def test_inventory_names_match_terraform(env_name):
     gv = group_vars(env_name)
     assert gv["dsv_env"] == env_name
+    assert gv["dsv_name"] == caf_name(env_name)
     assert gv["ansible_user"] == tfvars(env_name, "20-vms")["admin_username"]
     assert gv["dsv_hostname"] == tfvars(env_name, "15-cloudflare")["hostname"]
 
@@ -37,10 +52,18 @@ def test_inventory_names_match_terraform(env_name):
 @pytest.mark.parametrize("env_name", ENVS)
 def test_inventory_finds_only_this_envs_vms(env_name):
     text = (INVENTORIES / env_name / "azure_rm.yml").read_text()
-    assert f"  - rg-dsv-{env_name}-cac-001\n" in text
+    assert f"  - rg-{caf_name(env_name)}\n" in text
     assert f"tags.env | default('') != '{env_name}'" in text
     assert "tags.app | default('') != 'dsv'" in text
     assert "auth_source: env" in text
+
+
+@pytest.mark.parametrize("env_name", ENVS)
+def test_infra_scripts_use_terraforms_names(env_name):
+    lib = ROOT / "infra/scripts/lib.sh"
+    result = run(["bash", "-c", f'source "{lib}" && dsv_name'], {"DSV_ENV": env_name})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == caf_name(env_name)
 
 
 def test_terraform_makes_the_secrets_fetch_secrets_reads():

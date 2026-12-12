@@ -13,6 +13,9 @@ INFRA_TOOLS := $(INFRA_VENV)/.tools-installed
 DSV_INVENTORY := infra/ansible/dsv/inventories/$(env)/azure_rm.yml
 DSV_PLAYBOOKS := infra/ansible/dsv/playbooks
 export ANSIBLE_CONFIG := $(CURDIR)/infra/ansible/ansible.cfg
+# The repo .venv's pytest (Python 3.14, like CI) if it's there, else the one
+# on PATH. scripts/local-ci.sh picks its tools the same way.
+DSV_PYTEST := $(if $(wildcard .venv/bin/python),.venv/bin/python -m pytest,pytest)
 
 .PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-app destroy-dsv-infra dsv-iac-e2e dsv-iac-e2e-clean
 
@@ -82,7 +85,7 @@ dsv-check: $(INFRA_TOOLS) ## Run every check that needs no Azure
 	cd infra/terraform && tflint --recursive --config "$$PWD/.tflint.hcl"
 	cd infra/ansible && ../.venv/bin/ansible-lint dsv/playbooks dsv/roles roles
 	git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck # same files as CI's Lint job
-	.venv/bin/python -m pytest -q tests
+	$(DSV_PYTEST) -q tests
 
 dsv-tools: $(INFRA_TOOLS) ## Install Ansible and its collections in infra/.venv
 

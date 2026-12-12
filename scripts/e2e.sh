@@ -64,7 +64,7 @@ take_snapshot() {
 check_snapshot() {
   [[ -f $SNAPSHOT ]] || die "no snapshot at $SNAPSHOT. Run make dsv-snapshot first."
   if [[ -n $(find "$SNAPSHOT" -mtime +"$MAX_SNAPSHOT_AGE_DAYS") ]]; then
-    warn "warning: the snapshot is over $MAX_SNAPSHOT_AGE_DAYS days old. Run make dsv-snapshot for fresher data."
+    warn "the snapshot is over $MAX_SNAPSHOT_AGE_DAYS days old. Run make dsv-snapshot for fresher data."
   fi
 }
 

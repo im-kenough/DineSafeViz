@@ -1,9 +1,6 @@
 ---
 # Settings that are the same in every env. Each env's own settings are in
 # ../../inventories/<env>/group_vars/all.yml.
-# CAF name stem: rg-<dsv_name>, kv-<dsv_name>, ... (docs/ref/naming/naming-convention.md)
-# Same rule as local.name in Terraform 10-infra and dsv_name in infra/scripts/lib.sh.
-dsv_name: "dsv-{{ dsv_env }}-cac-001"
 dsv_repo_url: https://github.com/im-kenough/DineSafeViz.git
 dsv_repo_dir: "/home/{{ ansible_user }}/DineSafeViz"
 # This checkout, on the machine running Ansible. dsv_host copies the systemd

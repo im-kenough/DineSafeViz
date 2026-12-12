@@ -29,7 +29,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # Prints the stack's state, then the logs of every failed service plus any
 # services named as arguments, and exits 1.
 fail() {
-  echo "deploy: FAILED. Current state:" >&2
+  error "FAILED. Current state:"
   docker compose ps -a >&2 || true
   local failed svc
   failed=$(docker compose ps -a --format json 2>/dev/null \
@@ -73,10 +73,10 @@ SQL
   ) || fail dsv-db
   # Exit 3 tells the Ansible dsv_app role to seed the raw zone and retry.
   if [[ $has_rows != t ]]; then
-    echo "deploy: the data load failed and the site has an empty database. Fix the error above, then rerun." >&2
+    error "the data load failed and the site has an empty database. Fix the error above, then rerun."
     exit 3
   fi
-  warn "warning: the data load failed; serving the data already in the database"
+  warn "the data load failed; serving the data already in the database"
 }
 
 # Reads the search table and its indexes into memory, so the first searches
@@ -90,7 +90,7 @@ SELECT pg_prewarm('inspections_establishment_name_trgm_idx'),
        pg_prewarm('inspections', 'read')
 SQL
   then
-    warn "warning: couldn't warm the search cache; the first searches may be slow"
+    warn "couldn't warm the search cache; the first searches may be slow"
   fi
 }
 
@@ -100,7 +100,7 @@ SQL
 prune_dev_images() {
   if ! docker image prune -f --filter dangling=true \
       --filter label=com.docker.compose.project=dsv >/dev/null; then
-    warn "warning: couldn't remove the old dsv images"
+    warn "couldn't remove the old dsv images"
   fi
 }
 

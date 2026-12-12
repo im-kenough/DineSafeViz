@@ -1,6 +1,6 @@
 ---
 # Terraform's names for the env's Key Vault and storage account
-# (infra/terraform/dsv/10-infra). dsv_name comes from playbooks/group_vars,
+# (infra/terraform/dsv/10-infra). dsv_name comes from the env's group_vars,
 # like dsv-stg01-cac-001. An env's group_vars can override them.
 dsv_app_key_vault: "kv-{{ dsv_name }}"
 dsv_app_storage_account: "st{{ dsv_name | replace('-', '') }}"

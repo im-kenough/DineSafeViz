@@ -64,7 +64,7 @@ take_lock() {
   flock -n 9 && return
   info "waiting for another stg02 run to finish (up to $((LOCK_WAIT / 60)) min)"
   if ! flock -w "$LOCK_WAIT" 9; then
-    warn "another stg02 run still holds $LOCK_FILE"
+    error "another stg02 run still holds $LOCK_FILE"
     exit "$EXIT_LOCK_TIMEOUT"
   fi
 }
@@ -89,8 +89,8 @@ step() {
 
 # Says which step failed, where its log is, and how to clean up. Exits 1.
 fail() {
-  warn "step $STEP_NO ($STEP_NAME) failed. Logs: $LOG_DIR"
-  warn "$CLEAN_HINT"
+  error "step $STEP_NO ($STEP_NAME) failed. Logs: $LOG_DIR"
+  error "$CLEAN_HINT"
   exit 1
 }
 
@@ -204,7 +204,7 @@ cmd_clean() {
 
 main() {
   # Ctrl-C keeps stg02 as it is, on purpose: a half-built env is evidence.
-  trap 'warn "stopped. $CLEAN_HINT"; exit 130' INT TERM
+  trap 'error "stopped. $CLEAN_HINT"; exit 130' INT TERM
   [[ $# -eq 1 ]] || usage
   case $1 in
     run) cmd_run ;;

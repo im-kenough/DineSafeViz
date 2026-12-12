@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 import app as app_module
-from db_fakes import search_conn, search_row
+from db_fakes import get_html, search_conn, search_row
 from style_css import css_rule, css_text
 
 
@@ -86,6 +86,12 @@ def test_page_two_offsets_by_fifty(client):
     assert cur.execute.call_count == 2  # count and page; no map query after page 1
     _, params = cur.execute.call_args.args
     assert params[-2:] == [50, 50]
+    assert html.count('class="result-card') == 50
+
+
+def test_get_html_fakes_the_urls_page(client):
+    # db_fakes.get_html reads ?page=, so page 2's rows reach the page query.
+    html = get_html(client, "/search?q=pizza&page=2", _page(157, 2), total=157)
     assert html.count('class="result-card') == 50
 
 

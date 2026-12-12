@@ -2,21 +2,13 @@
 import json
 import re
 from datetime import date
-from unittest.mock import patch
 
 import app as app_module
-from db_fakes import EST_ID, inspection_row, rows_conn
+from db_fakes import EST_ID, get_html, inspection_row
 
 
 def _located(day, lat=43.65, lng=-79.38, **kwargs):
     return inspection_row(day, latitude=lat, longitude=lng, **kwargs)
-
-
-def _get(client, rows):
-    with patch("app.psycopg2.connect", return_value=rows_conn(rows)):
-        resp = client.get(f"/establishment/{EST_ID}")
-    assert resp.status_code == 200
-    return resp.data.decode()
 
 
 def test_establishment_pin_uses_newest_located_row():
@@ -37,7 +29,7 @@ def test_establishment_pin_none_without_coordinates():
 
 
 def test_page_has_single_map_between_heading_and_history(client):
-    html = _get(client, [_located(date(2026, 10, 3))])
+    html = get_html(client, f"/establishment/{EST_ID}", [_located(date(2026, 10, 3))])
     assert 'class="map map-single"' in html
     assert re.search(r'<div id="map"[^>]* data-single hidden></div>', html)
     assert 'aria-label="Map of Pizza Pizza"' in html
@@ -48,14 +40,14 @@ def test_page_has_single_map_between_heading_and_history(client):
 
 
 def test_page_without_coordinates_has_no_map(client):
-    html = _get(client, [_located(date(2026, 10, 3), lat=None, lng=None)])
+    html = get_html(client, f"/establishment/{EST_ID}", [_located(date(2026, 10, 3), lat=None, lng=None)])
     assert 'id="map"' not in html
     assert "leaflet" not in html
     assert "Pizza Pizza" in html
 
 
 def test_nameless_restaurant_label(client):
-    html = _get(client, [_located(date(2026, 10, 3), name=None)])
+    html = get_html(client, f"/establishment/{EST_ID}", [_located(date(2026, 10, 3), name=None)])
     assert 'aria-label="Map of this restaurant"' in html
 
 
