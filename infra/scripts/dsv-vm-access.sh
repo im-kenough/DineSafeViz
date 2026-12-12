@@ -4,7 +4,7 @@
 # Usage, through dsv-env.sh:
 #   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-vm-access.sh add|remove|none
 #
-#   add     For each VM tagged app=dsv and env=<env> in rg-dsv-<env>-cac-001, reads
+#   add     For each VM tagged app=dsv and env=<env> in rg-<dsv_name>, reads
 #           its SSH host key through the Azure API (az vm run-command), so
 #           the key is checked, not trusted on first use. Writes the keys to
 #           ~/.config/dsv/<env>.known_hosts, and a Host entry per VM to

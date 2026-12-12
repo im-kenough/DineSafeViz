@@ -26,7 +26,7 @@ permissions: {}
 
 jobs:
   vm-power:
-    name: ${{ inputs.action || 'deallocate' }} vm-dsv-${{ matrix.env }}-cac-001
+    name: ${{ inputs.action || 'deallocate' }} the ${{ matrix.env }} VM
     # Schedule: both stg VMs (never prod). Manual: the one chosen VM.
     strategy:
       fail-fast: false
@@ -47,6 +47,13 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # The VM's names come from the env's committed naming.conf; fetch only that folder.
+      - name: Check out the env's naming file
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/terraform/dsv/envs
+
       # Inputs arrive as env vars, never inlined into the script.
       - name: Start or deallocate the VM
         env:
@@ -57,7 +64,11 @@ jobs:
             start|deallocate) ;;
             *) echo "Unknown action: ${VM_ACTION}" >&2; exit 1 ;;
           esac
-          vm=(--name "vm-dsv-${DSV_ENV}-cac-001" --resource-group "rg-dsv-${DSV_ENV}-cac-001")
+          # shellcheck source=/dev/null
+          source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"
+          prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"
+          # The app VM is the first entry (001) in 20-vms' vms map.
+          vm=(--name "vm-${prefix}-001" --resource-group "rg-${prefix}-${DSV_INSTANCE}")
           az vm "${VM_ACTION}" "${vm[@]}"
           az vm get-instance-view "${vm[@]}" \
             --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" --output tsv

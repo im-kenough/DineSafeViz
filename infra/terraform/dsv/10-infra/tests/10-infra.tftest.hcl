@@ -68,6 +68,10 @@ mock_provider "time" {
 
 variables {
   env                           = "stg02"
+  workload                      = "dsv"
+  location                      = "canadacentral"
+  region_code                   = "cac"
+  instance                      = "001"
   address_space                 = "10.20.0.0/16"
   subnet_prefix                 = "10.20.0.0/24"
   home_ip                       = "203.0.113.7"
@@ -194,6 +198,27 @@ run "lock_when_asked" {
   assert {
     condition     = length(azurerm_management_lock.rg) == 1
     error_message = "rg_lock = true locks the RG"
+  }
+}
+
+# A new region or instance is a naming.conf change only; every name follows.
+run "names_follow_workload_region_and_instance" {
+  command = plan
+
+  variables {
+    workload    = "abc"
+    location    = "canadaeast"
+    region_code = "cae"
+    instance    = "002"
+  }
+
+  assert {
+    condition     = azurerm_resource_group.this.name == "rg-abc-stg02-cae-002" && azurerm_resource_group.this.location == "canadaeast"
+    error_message = "RG must be rg-<workload>-<env>-<region_code>-<instance>, in location"
+  }
+  assert {
+    condition     = module.storage.name == "stabcstg02cae002" && azurerm_resource_group.this.tags.workload == "abc"
+    error_message = "Storage name and workload tag must use the variables"
   }
 }
 

@@ -4,7 +4,7 @@
 #   Messages     info, error, warn, die (from scripts/lib.sh)
 #   Paths        REPO_DIR, the repo root (from scripts/lib.sh)
 #   Checks       require_dsv_env
-#   Names        dsv_name
+#   Names        load_naming, dsv_name
 #   Cleanup      on_exit
 #   Azure        az_login
 
@@ -53,12 +53,25 @@ require_dsv_env() {
 # Names
 # ---------------------------------------------------------------------------
 
-# Prints the env's CAF name stem, like dsv-stg01-cac-001. Resources are
-# <type>-<stem>: rg-dsv-stg01-cac-001, kv-dsv-stg01-cac-001. Must match
-# local.name in infra/terraform/dsv/10-infra (docs/ref/naming/naming-convention.md).
+# Loads env $1's CAF name parts (DSV_WORKLOAD, DSV_LOCATION, DSV_REGION_CODE,
+# DSV_INSTANCE) from its committed infra/terraform/dsv/envs/<env>/naming.conf.
+# Exported, so dsv_name works in every script the caller runs.
+load_naming() {
+  local file=$REPO_DIR/infra/terraform/dsv/envs/$1/naming.conf
+  [[ -f $file ]] || die "$file is missing. Copy another env's naming.conf and edit it."
+
+  set -a
+  # shellcheck source=/dev/null
+  source "$file"
+  set +a
+}
+
+# Prints the env's CAF name stem, like dsv-stg01-cac-001: rg-<stem>, kv-<stem>.
+# Built like local.name in infra/terraform/dsv/10-infra
+# (docs/ref/naming/naming-convention.md).
 dsv_name() {
-  require_dsv_env DSV_ENV
-  echo "dsv-$DSV_ENV-cac-001"
+  require_dsv_env DSV_ENV DSV_WORKLOAD DSV_REGION_CODE DSV_INSTANCE
+  echo "$DSV_WORKLOAD-$DSV_ENV-$DSV_REGION_CODE-$DSV_INSTANCE"
 }
 
 # ---------------------------------------------------------------------------

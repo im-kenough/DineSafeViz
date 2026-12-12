@@ -5,7 +5,7 @@
 #   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-state-check.sh empty|gone|secrets
 #
 #   empty    Passes when no stack's state holds a resource.
-#   gone     Passes when empty passes and rg-dsv-<env>-cac-001 doesn't exist.
+#   gone     Passes when empty passes and rg-<dsv_name> doesn't exist.
 #   secrets  Passes when no stack's state holds a Key Vault secret's value
 #            or a storage account key. Names a leaked secret, never its value.
 #
