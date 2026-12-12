@@ -34,6 +34,18 @@ def test_search_terms(raw, expected):
     assert app_module.search_terms(raw) == expected
 
 
+@pytest.mark.parametrize("raw, expected", [
+    (None, ""),
+    ("  pizza  ", "pizza"),
+    ("piz\x00za\tqueen", "piz za queen"),
+    ("x" * 150, "x" * 100),
+    # The cut lands on a space: no trailing space is left behind.
+    ("x" * 99 + "  pizza", "x" * 99),
+])
+def test_clean_query(raw, expected):
+    assert app_module.clean_query(raw) == expected
+
+
 @pytest.mark.parametrize("term, prefix, expected", [
     ("pizza", False, "%pizza%"),
     ("pizza", True, "pizza%"),

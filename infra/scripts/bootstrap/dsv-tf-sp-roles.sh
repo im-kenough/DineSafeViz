@@ -36,8 +36,6 @@ TF_ROLE="dsv Terraform Contributor"
 LIST_KEYS="Microsoft.Storage/storageAccounts/listKeys/action"
 REGENERATE_KEY="Microsoft.Storage/storageAccounts/regeneratekey/action"
 
-GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
-
 usage() {
   echo "usage: dsv-tf-sp-roles.sh <subscription-id> <sp-app-id>" >&2
   exit 2

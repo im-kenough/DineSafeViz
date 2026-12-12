@@ -1,12 +1,11 @@
 """Search results sit in a 3/2/1 column grid of stacked cards, CSS only (#363)."""
 import re
 from functools import cache
-from unittest.mock import patch
 
 import pytest
 
 import app as app_module
-from db_fakes import search_conn, search_row
+from db_fakes import get_html, search_conn, search_row
 from style_css import block_end, css_decls, css_rules, css_text, media_block
 
 _GRID_SELECTORS = (".results", ".results > li", ".result-card")
@@ -14,10 +13,7 @@ _GRID_SELECTORS = (".results", ".results > li", ".result-card")
 
 def _search(client, q="pizza", page=None, total=157, rows=()):
     query_string = {"q": q} if page is None else {"q": q, "page": page}
-    with patch("app.psycopg2.connect", return_value=search_conn(list(rows), total)):
-        resp = client.get("/search", query_string=query_string)
-    assert resp.status_code == 200
-    return resp.data.decode()
+    return get_html(client, "/search", search_conn(list(rows), total), query_string)
 
 
 @cache

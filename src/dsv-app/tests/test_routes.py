@@ -7,7 +7,8 @@ import psycopg2
 import pytest
 
 from app import quarter_of
-from db_fakes import inspection_row, rows_conn
+from db_fakes import get_html, inspection_row, rows_conn
+from style_css import STYLE_CSS
 
 
 def _row(name="Pasta Palace", address="99 King St W", est_type="Restaurant",
@@ -24,9 +25,7 @@ def _row(name="Pasta Palace", address="99 King St W", est_type="Restaurant",
 
 def _render(client, rows):
     """Render the February 2024 month fragment, which holds _row()'s date."""
-    with patch("app.psycopg2.connect", return_value=rows_conn(rows)):
-        resp = client.get("/inspections/month?year=2024&m=2")
-    return resp.data.decode()
+    return get_html(client, "/inspections/month?year=2024&m=2", rows_conn(rows))
 
 
 def _render_page(client, db=None, url="/inspections?year=2024&q=1"):
@@ -67,7 +66,7 @@ def test_nav_has_no_social_links(client):
 
 
 def test_css_nav_search_right_aligned_without_social_links():
-    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    css = STYLE_CSS.read_text()
     assert ".social-links" not in css
     assert ".link-label" not in css
     assert "margin-left: 0" not in css.split(".nav-search {", 2)[2].split("}")[0]

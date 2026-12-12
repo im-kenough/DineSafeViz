@@ -26,7 +26,6 @@ REGION_CODE="cac"
 INSTANCE="001"
 CONTAINER="tfstate"
 DATA_ROLE="Storage Blob Data Contributor"
-GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
 
 usage() {
   echo "usage: dsv-tf-state.sh <env> <subscription-id> [sp-app-id]" >&2

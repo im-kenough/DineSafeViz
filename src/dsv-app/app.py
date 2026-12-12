@@ -351,6 +351,13 @@ LIMIT %s
 """)
 
 
+def clean_query(raw: Optional[str]) -> str:
+    """The ?q= search text: control characters turned into spaces, trimmed,
+    and cut to SEARCH_MAX_LEN. Trimmed again after the cut, so it never ends
+    in a space."""
+    return _CONTROL_CHARS_RE.sub(" ", raw or "").strip()[:SEARCH_MAX_LEN].rstrip()
+
+
 def search_terms(raw: Optional[str]) -> List[str]:
     """Split a search query into the words to match.
 
@@ -959,8 +966,8 @@ def establishment(establishment_id):
     days = build_history(rows)
     pin = establishment_pin(rows)
     # Opened from the search results: link back to the same query and page.
-    # Cleaned like search(); the target is always /search, never a user URL.
-    q = _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+    # The target is always /search, never a user URL.
+    q = clean_query(request.args.get("q"))
     back_url = url_for("search", q=q, page=parse_page(request.args.get("page"))) if q else None
     return render_template(
         "establishment.html", est=days[0][1][0], days=days, map_pins=[pin] if pin else [],
@@ -975,7 +982,7 @@ def search():
     Queries the database only when q has a word of SEARCH_MIN_TERM or more
     characters; otherwise the page shows a hint.
     """
-    q = _CONTROL_CHARS_RE.sub(" ", request.args.get("q") or "").strip()[:SEARCH_MAX_LEN]
+    q = clean_query(request.args.get("q"))
     terms = search_terms(q)
     page = parse_page(request.args.get("page"))
     total, results, pins = _search_establishments(terms, page) if terms else (0, [], [])

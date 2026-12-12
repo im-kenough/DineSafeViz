@@ -1,16 +1,13 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
-from pathlib import Path
-
 import pytest
 
-from helpers import MIGRATE, calls, first, ran, run, write_settings
+from helpers import MIGRATE, ROOT, calls, first, ran, run, write_settings
 
 SHA = "abc1234def5678900000000000000000000000000"
 # tests/fakes/docker prints these for buildx imagetools inspect.
 APP_DIGEST = "sha256:" + "a" * 64
 PIPELINE_DIGEST = "sha256:" + "b" * 64
 INSPECT = "docker buildx imagetools inspect --format {{.Manifest.Digest}}"
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def deploy(repo, env, *args):

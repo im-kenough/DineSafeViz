@@ -52,7 +52,7 @@ unit_tests() {
 app_changed() {
   local changed
   if ! changed=$(git diff --name-only --merge-base origin/main 2>/dev/null); then
-    echo "local-ci: can't diff against origin/main, running the browser tests anyway"
+    info "can't diff against origin/main, running the browser tests anyway"
     return 0
   fi
   changed+=$'\n'$(git ls-files --others --exclude-standard)
@@ -77,6 +77,6 @@ unit_tests
 if [[ $run_e2e == true ]] && app_changed; then
   scripts/e2e.sh run || die "the browser tests failed"
 else
-  echo "local-ci: skipping the browser tests"
+  info "skipping the browser tests"
 fi
-echo "local-ci: all checks passed"
+info "all checks passed"
