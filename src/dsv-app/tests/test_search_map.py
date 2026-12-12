@@ -4,7 +4,7 @@ import re
 from unittest.mock import patch
 
 import app as app_module
-from db_fakes import search_conn, search_row
+from db_fakes import get_html, search_conn, search_row
 from style_css import STYLE_CSS, css_rule, css_rules, media_block
 
 MAP_JS = STYLE_CSS.with_name("map.js")
@@ -18,10 +18,8 @@ def _pin_row(n=1, name="Starbucks", status="Pass", unit=None, lat=43.65, lng=-79
 def _get(client, pins, total=None, rows=None, query_string=None):
     rows = [search_row(name="Starbucks")] if rows is None else rows
     conn = search_conn(rows, total=len(pins) if total is None else total, pins=pins)
-    with patch("app.psycopg2.connect", return_value=conn):
-        resp = client.get("/search", query_string=query_string or {"q": "starbucks"})
-    assert resp.status_code == 200
-    return resp.data.decode(), conn.cursor.return_value
+    html = get_html(client, "/search", conn, query_string or {"q": "starbucks"})
+    return html, conn.cursor.return_value
 
 
 def _map_data(html):
@@ -129,10 +127,7 @@ MAP_SQL = app_module.search_map_query(["starbucks"])[0].as_string(None)
 def _get_later_page(client, total, rows, page="2", q="starbucks"):
     """GET /search?page=2+: the fake answers the count, then the page query (no map query)."""
     conn = search_conn(rows, total=total, page=int(page))
-    with patch("app.psycopg2.connect", return_value=conn):
-        resp = client.get("/search", query_string={"q": q, "page": page})
-    assert resp.status_code == 200
-    return resp.data.decode(), conn.cursor.return_value
+    return get_html(client, "/search", conn, {"q": q, "page": page}), conn.cursor.return_value
 
 
 def test_later_page_skips_map_query(client):

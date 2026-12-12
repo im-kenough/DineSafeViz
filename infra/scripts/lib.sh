@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Helpers shared by the scripts in infra/scripts. Source it; don't run it.
 #
-#   Messages     info, warn, die
+#   Messages     info, error, warn, die (from scripts/lib.sh)
+#   Paths        REPO_DIR, the repo root (from scripts/lib.sh)
 #   Checks       require_dsv_env
 #   Names        dsv_name
 #   Cleanup      on_exit
@@ -15,15 +16,6 @@
 # still stops at its first failed command.
 shopt -s inherit_errexit
 
-# The repo root, however the script was called. Used by the scripts that
-# source this file.
-# shellcheck disable=SC2034
-INFRA_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-
-# The calling script's name without .sh. Every message starts with it.
-INFRA_SCRIPT=${0##*/}
-INFRA_SCRIPT=${INFRA_SCRIPT%.sh}
-
 # Commands to run when the script exits, in the order they were added.
 INFRA_EXIT_CMDS=()
 
@@ -33,25 +25,16 @@ INFRA_EXIT_CMDS=()
 # shellcheck disable=SC2034
 readonly STATE_CHECK_FAILED=10
 
+# A lowercase Azure GUID (subscription, tenant or app ID), for [[ =~ ]] checks.
+# shellcheck disable=SC2034
+readonly GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------
 
-# Prints "<script name>: $*" to stdout.
-info() {
-  echo "$INFRA_SCRIPT: $*"
-}
-
-# Prints "<script name>: $*" to stderr.
-warn() {
-  echo "$INFRA_SCRIPT: $*" >&2
-}
-
-# Prints "<script name>: $*" to stderr and exits 1.
-die() {
-  warn "$@"
-  exit 1
-}
+# info, error, warn and die: one copy for every script in the repo.
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
 
 # ---------------------------------------------------------------------------
 # Checks

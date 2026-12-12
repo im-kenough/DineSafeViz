@@ -18,7 +18,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # The Terraform root: one directory per stack, and envs/ for their settings.
-DSV_TF_ROOT=$INFRA_REPO/infra/terraform/dsv
+DSV_TF_ROOT=$REPO_DIR/infra/terraform/dsv
 
 # terraform plan -detailed-exitcode results.
 PLAN_NO_CHANGES=0

@@ -1,6 +1,6 @@
 """Test doubles for psycopg2 connections, and the rows they return."""
 from datetime import date
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from psycopg2.extensions import TRANSACTION_STATUS_IDLE
 
@@ -89,3 +89,12 @@ def stats_conn(total, min_date, max_date):
     conn = fake_conn()
     conn.cursor.return_value.fetchone.return_value = (total, min_date, max_date)
     return conn
+
+
+def get_html(client, url, conn, query_string=None):
+    """GET url (plus query_string, if given) with the database faked by conn,
+    like rows_conn(...) or search_conn(...); assert 200, return the HTML."""
+    with patch("app.psycopg2.connect", return_value=conn):
+        resp = client.get(url, query_string=query_string)
+    assert resp.status_code == 200
+    return resp.data.decode()

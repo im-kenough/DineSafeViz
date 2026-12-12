@@ -110,4 +110,4 @@ trap 'rm -f "$tmp"' EXIT
 } >"$tmp"
 mv "$tmp" "$REPO_DIR/.env"
 trap - EXIT
-echo "fetch-secrets: wrote .env for $env_name from $source_label"
+info "wrote .env for $env_name from $source_label"
