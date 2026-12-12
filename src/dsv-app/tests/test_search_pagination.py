@@ -1,6 +1,5 @@
 """Search shows the total match count and pages through results, 50 per page (#353)."""
 import re
-from unittest.mock import patch
 
 import pytest
 
@@ -20,10 +19,7 @@ def _search(client, q="pizza", page=None, total=157, rows=None):
     query_string = {"q": q} if page is None else {"q": q, "page": page}
     page_number = 1 if page is None else app_module.parse_page(page)
     conn = search_conn(_page(total, 1) if rows is None else rows, total, page=page_number)
-    with patch("app.psycopg2.connect", return_value=conn):
-        resp = client.get("/search", query_string=query_string)
-    assert resp.status_code == 200
-    return resp.data.decode(), conn.cursor.return_value
+    return get_html(client, "/search", conn, query_string), conn.cursor.return_value
 
 
 def _pager(html):
@@ -86,12 +82,6 @@ def test_page_two_offsets_by_fifty(client):
     assert cur.execute.call_count == 2  # count and page; no map query after page 1
     _, params = cur.execute.call_args.args
     assert params[-2:] == [50, 50]
-    assert html.count('class="result-card') == 50
-
-
-def test_get_html_fakes_the_urls_page(client):
-    # db_fakes.get_html reads ?page=, so page 2's rows reach the page query.
-    html = get_html(client, "/search?q=pizza&page=2", _page(157, 2), total=157)
     assert html.count('class="result-card') == 50
 
 

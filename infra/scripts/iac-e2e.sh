@@ -100,13 +100,13 @@ fail() {
 
 # Runs make target $1 for stg02, answering yes to every Terraform plan.
 make_stg02() {
-  AUTO_APPROVE=1 make -C "$INFRA_REPO" --no-print-directory "$1" env="$E2E_ENV"
+  AUTO_APPROVE=1 make -C "$REPO_DIR" --no-print-directory "$1" env="$E2E_ENV"
 }
 
 # Runs read-only check $1 (empty, gone or secrets) on stg02's state.
 state_check() {
-  "$INFRA_REPO/infra/scripts/dsv-env.sh" "$E2E_ENV" \
-    "$INFRA_REPO/infra/scripts/dsv-state-check.sh" "$1"
+  "$REPO_DIR/infra/scripts/dsv-env.sh" "$E2E_ENV" \
+    "$REPO_DIR/infra/scripts/dsv-state-check.sh" "$1"
 }
 
 # Runs make target $1 again. Fails if Ansible changed anything: a second run
@@ -127,7 +127,7 @@ rerun_unchanged() {
 browser_tests() {
   local artifacts=$LOG_DIR/browser
   (
-    cd "$INFRA_REPO"
+    cd "$REPO_DIR"
     # Skipped for now: the tests that search (search, establishment, and the
     # /search?q=pizza header check). Right after a deploy, search times out on
     # stg02's 1 GiB VM (memory pressure). They still run locally (make dsv-e2e).

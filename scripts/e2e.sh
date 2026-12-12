@@ -48,7 +48,7 @@ take_snapshot() {
   [[ $(docker inspect -f '{{.State.Running}}' "$DEV_DB_CONTAINER" 2>/dev/null) == true ]] \
     || die "the dev database isn't running. Start it with: scripts/deploy.sh dev"
   mkdir -p "$CACHE_DIR"
-  echo "e2e: copying the dev database (this takes a minute)"
+  info "copying the dev database (this takes a minute)"
   # Write to .tmp first, so a failed dump leaves the old snapshot as it was.
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
   if ! docker exec "$DEV_DB_CONTAINER" sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$SNAPSHOT.tmp"; then
@@ -56,7 +56,7 @@ take_snapshot() {
     die "pg_dump failed. The old snapshot (if any) is unchanged."
   fi
   mv "$SNAPSHOT.tmp" "$SNAPSHOT"
-  echo "e2e: snapshot saved: $SNAPSHOT ($(du -h "$SNAPSHOT" | cut -f1))"
+  info "snapshot saved: $SNAPSHOT ($(du -h "$SNAPSHOT" | cut -f1))"
 }
 
 # ---- Run: checks before starting -----------------------------------------------
@@ -75,7 +75,7 @@ check_test_tools() {
 # ---- Run: the throwaway stack ---------------------------------------------------
 
 start_stack() {
-  echo "e2e: building this checkout and starting $PROJECT"
+  info "building this checkout and starting $PROJECT"
   if ! e2e_compose up -d --build --wait --wait-timeout 600; then
     e2e_compose logs --no-color --tail 50 >&2 || true
     die "the $PROJECT stack didn't start (logs above)"
@@ -87,12 +87,12 @@ find_port() {
   local address
   address=$(e2e_compose port dsv-nginx 80) || die "can't find the $PROJECT stack's port"
   PORT=${address##*:}
-  echo "e2e: $PROJECT is on http://localhost:$PORT"
+  info "$PROJECT is on http://localhost:$PORT"
 }
 
 # init.sql has already created the roles, so the grants come back as they were.
 load_snapshot() {
-  echo "e2e: loading the snapshot (this takes a minute)"
+  info "loading the snapshot (this takes a minute)"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
   e2e_compose exec -T dsv-db sh -c \
     'pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
@@ -100,14 +100,14 @@ load_snapshot() {
 }
 
 migrate() {
-  echo "e2e: applying this checkout's migrations to the real data"
+  info "applying this checkout's migrations to the real data"
   apply_migrations || die "a migration failed on the real data"
 }
 
 # Screenshots and the failure files (tests/e2e/conftest.py) go to one dir.
 run_browser_tests() {
   local artifacts=tests/e2e/.artifacts
-  echo "e2e: running the browser tests"
+  info "running the browser tests"
   DSV_E2E_URL="http://localhost:$PORT" DSV_E2E_ARTIFACTS=$artifacts "$E2E_PYTHON" -m pytest tests/e2e \
     --browser chromium --output "$artifacts" --screenshot only-on-failure
 }
@@ -115,7 +115,7 @@ run_browser_tests() {
 # --rmi local also deletes the images this run built; the build cache stays,
 # so the next build is still fast.
 teardown() {
-  echo "e2e: removing $PROJECT and its data"
+  info "removing $PROJECT and its data"
   e2e_compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || true
 }
 
@@ -144,7 +144,7 @@ clean_all() {
   local name
   for name in $(docker compose ls -a -q --filter name=dsv-e2e-); do
     [[ $name == dsv-e2e-* ]] || continue
-    echo "e2e: removing $name"
+    info "removing $name"
     docker compose -p "$name" down -v --rmi local --remove-orphans >/dev/null 2>&1 || true
   done
 }

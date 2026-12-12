@@ -1,11 +1,11 @@
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from unittest.mock import patch
 
 import psycopg2
 
 import app as app_module
 from db_fakes import stats_conn
+from style_css import STYLE_CSS
 
 
 def test_get_home_stats_fetches_and_caches_results(empty_stats_cache):
@@ -117,7 +117,7 @@ def test_home_renders_about_card(client):
 
 
 def test_about_heading_is_centred():
-    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    css = STYLE_CSS.read_text()
     rule = css[css.rindex(".about h2 {"):]
     rule = rule[:rule.index("}")]
     assert "justify-content: center" in rule
@@ -152,7 +152,7 @@ def test_home_search_form_sits_in_its_own_search_card(client):
 
 
 def test_search_card_shares_explore_card_css():
-    css = (Path(__file__).parent.parent / "static" / "style.css").read_text()
+    css = STYLE_CSS.read_text()
     assert ".search-card,\n.explore,\n.about {\n    margin-bottom: 0;\n    border-left: 4px solid var(--accent);" in css
     assert ".search-card h2,\n.explore h2,\n.about h2 {" in css
     assert ".search-card,\n.explore {\n    padding: 1.5rem;" in css

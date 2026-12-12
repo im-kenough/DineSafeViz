@@ -43,7 +43,7 @@ usage() {
 pull_states() {
   local dir=$1 stack
   for stack in "${STACKS[@]}"; do
-    "$INFRA_REPO/infra/scripts/dsv-tf.sh" "$stack" pull > "$dir/$stack.json"
+    "$REPO_DIR/infra/scripts/dsv-tf.sh" "$stack" pull > "$dir/$stack.json"
   done
 }
 

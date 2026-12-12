@@ -2,6 +2,7 @@
 # Helpers shared by the scripts in infra/scripts. Source it; don't run it.
 #
 #   Messages     info, error, warn, die (from scripts/lib.sh)
+#   Paths        REPO_DIR, the repo root (from scripts/lib.sh)
 #   Checks       require_dsv_env
 #   Names        dsv_name
 #   Cleanup      on_exit
@@ -14,11 +15,6 @@
 # Keep set -e on inside $(...), so a function whose output a script captures
 # still stops at its first failed command.
 shopt -s inherit_errexit
-
-# The repo root, however the script was called. Used by the scripts that
-# source this file.
-# shellcheck disable=SC2034
-INFRA_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 # Commands to run when the script exits, in the order they were added.
 INFRA_EXIT_CMDS=()

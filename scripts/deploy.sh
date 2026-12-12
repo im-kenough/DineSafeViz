@@ -104,6 +104,16 @@ prune_dev_images() {
   fi
 }
 
+# Prints the GHCR digest of image $1 at tag $2, or dies if it isn't published.
+image_digest() {
+  local image=ghcr.io/im-kenough/$1:$2 digest
+  digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) \
+    || die "$image isn't published. Wait for the CI workflow (ci.yml) to finish, then rerun."
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || die "$image returned no valid digest: '$digest'"
+  printf '%s\n' "$digest"
+}
+
 # Writes .env, builds and starts the stack, loads stg's raw zone, then
 # removes the old dsv images.
 deploy_dev() {
@@ -111,7 +121,7 @@ deploy_dev() {
   start_stack --build
   load_data dev
   prune_dev_images
-  echo "deploy: dev is running on http://localhost:8080"
+  info "dev is running on http://localhost:8080"
 }
 
 main() {
@@ -153,15 +163,9 @@ $dirty"
   # 2. Stop before changing anything if the images aren't published yet.
   # Read each image's digest now, so the deploy runs exactly the image checked
   # here even if someone pushes the tag again later.
-  local image digest app_digest pipeline_digest
-  for image in dsv-app dsv-pipeline; do
-    digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' \
-      "ghcr.io/im-kenough/$image:$tag" 2>/dev/null) \
-      || die "ghcr.io/im-kenough/$image:$tag isn't published. Wait for the CI workflow (ci.yml) to finish, then rerun."
-    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] \
-      || die "ghcr.io/im-kenough/$image:$tag returned no valid digest: '$digest'"
-    if [[ $image == dsv-app ]]; then app_digest=$digest; else pipeline_digest=$digest; fi
-  done
+  local app_digest pipeline_digest
+  app_digest=$(image_digest dsv-app "$tag")
+  pipeline_digest=$(image_digest dsv-pipeline "$tag")
 
   # 3. Check out the code that matches the images.
   git checkout --quiet --detach "$commit" \
@@ -202,7 +206,7 @@ $dirty"
   # No container keeps the pipeline image (compose run --rm), so prune
   # removed it. Pull it back so the timer doesn't depend on GHCR at 07:30.
   docker compose --profile pipeline pull --quiet dsv-pipeline
-  echo "deploy: $env_name is running $tag ($commit)"
+  info "$env_name is running $tag ($commit)"
 }
 
 main "$@"
