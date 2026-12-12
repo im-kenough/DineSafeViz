@@ -18,7 +18,7 @@ onto a VM, and an operator runs it.
 
 ## Workflows
 
-All automation lives in `.github/`. There are four workflows and one
+All automation lives in `.github/`. There are seven workflows and one
 Dependabot configuration. Each file name matches its workflow name in the
 Actions tab. CodeQL runs from `code-scanning.yml`, so GitHub's
 CodeQL default setup must stay off. While it's on, GitHub rejects the
@@ -26,11 +26,13 @@ workflow's uploads.
 
 | File                                    | Name            | Triggers                           | Does                                                  |
 | --------------------------------------- | --------------- | ---------------------------------- | ----------------------------------------------------- |
-| `.github/workflows/ci.yml`              | CI              | PR, push to `main`, `v*` tag       | Lints, tests, reviews new dependencies, and builds and scans the owned images; on a push, publishes them; on a `v*` tag, then publishes the matching draft release |
+| `.github/workflows/ci.yml`              | CI              | PR, push to `main`, `v*` tag, manual | Lints, tests, reviews new dependencies, and builds and scans the owned images; on a push or manual run, publishes them |
 | `.github/workflows/code-scanning.yml`   | Code scanning   | PR, push to `main`, weekly, manual | Runs CodeQL and reports every Trivy IaC finding       |
 | `.github/workflows/rescan-images.yml`   | Rescan images   | Weekly, manual                     | Rescans the published and pinned upstream images      |
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
 | `.github/workflows/rel-notes-summary.yml` | Release notes summary | Manual, called by the release flow | Has Claude write a short grouped summary of the changes since the last `v*` tag |
+| `.github/workflows/rel-promote.yml`     | Release promote | Manual (`release_version`)         | Checks the version against `VERSION.txt` on `main`, tags `main` as `vX.Y.Z`, and starts `ci.yml` on the tag |
+| `.github/workflows/rel-prod.yml`        | Release prod    | Manual (`release_version`)         | Checks the tag, draft and images exist, adds the summary, and publishes the draft release |
 | `.github/dependabot.yml`                | n/a             | Weekly                             | Opens PRs for outdated dependencies                   |
 
 ## Pre-merge checks
@@ -134,9 +136,8 @@ refers to:
 | `dependency-review` (Dependency review) | PR                                       | Reviews new dependencies                                     |
 | `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy     |
 | `publish-images` (Publish images)     | Push, after `lint`, `test`, and `build-scan` pass | Rebuilds from the `build-scan` layer cache, pushes to GHCR |
-| `publish-release` (Publish release)   | `v*` tag, after both `publish-images` legs pass | Publishes the draft release that matches the tag        |
 
-On a PR, the two publish jobs show as skipped.
+On a PR, the publish job shows as skipped.
 
 ### Build and scan: gate every build
 
@@ -185,17 +186,29 @@ fails the run. Read the findings in **Security > Code scanning**.
 
 ## Releases
 
-Release notes build up automatically, and a tag publishes them.
+Release notes build up automatically. They go public only through `rel-prod`.
 
-1. On every push to `main`, `release-drafter.yml` regenerates
-   one draft release. PR labels set the section (for example, `fix` goes to
-   **Bug Fixes**) and the next version (`breaking` is major, `feature` is
-   minor, and `fix` or `infosec` is patch).
-2. To release, push a `v*` tag that matches the draft's version.
-3. The tag starts `ci.yml`, which pushes the `X.Y.Z` and `X.Y` images.
-4. Once both images are pushed, its `publish-release` job finds the draft
-   with that tag and publishes it. If lint, tests, the scan, or the push
-   fails, the draft stays a draft. If there's no matching draft, the job fails.
+On every push to `main`, `release-drafter.yml` regenerates one draft
+release. PR labels set the section (for example, `fix` goes to
+**Bug Fixes**) and the next version (`breaking` is major, `feature` is
+minor, and `fix` or `infosec` is patch).
+
+To release (steps in [Deploy to prod](../how-to/deploy/deploy-prod.md)):
+
+1. Merge a release PR. It bumps `src/dsv-app/VERSION.txt` and `dsv_ref` in
+   `infra/ansible/dsv/inventories/prod01/group_vars/all.yml`.
+2. Run `rel-promote.yml` with `release_version` (like `0.9.0`).
+   - It checks the format, that `VERSION.txt` on `main` matches, and that
+     the tag doesn't exist yet.
+   - Then it tags `main` as `vX.Y.Z` and starts `ci.yml` on the tag, which
+     pushes the `X.Y.Z` and `X.Y` images.
+   - It never moves a tag. If CI fails, fix it on `main` and release a new
+     patch version.
+3. Deploy that version to prod and verify it.
+4. Run `rel-prod.yml` with the same `release_version`: it checks the tag,
+   the draft and both images exist, puts the `rel-notes-summary.yml` summary
+   on top of the notes, and publishes the draft.
+   - If the summary fails, it still goes ahead, without the summary.
 
 ## Dependency updates
 
