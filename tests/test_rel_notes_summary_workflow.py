@@ -135,9 +135,8 @@ def test_summary_is_checked_and_becomes_job_output():
     script = next(b for b in run_blocks() if "SUMMARY" in b and "RELEASE_VERSION" not in b)
     assert '[ -z "${SUMMARY}" ]' in script
     assert "exit 1" in script
-    job_out = re.search(r"^    outputs:\n      summary: \$\{\{ steps\.(\w+)\.outputs\.summary \}\}$", TEXT, re.MULTILINE)
-    assert job_out
-    assert has_line(rf"^        id: {job_out.group(1)}$")
+    summary = rf"\$\{{\{{ fromJSON\(steps\.{m.group(1)}\.outputs\.structured_output\)\.summary \}}\}}"
+    assert has_line(rf"^    outputs:\n      summary: {summary}$")
 
 
 def test_manual_run_writes_step_summary():

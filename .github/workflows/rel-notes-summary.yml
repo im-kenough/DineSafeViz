@@ -38,7 +38,7 @@ jobs:
     # A stuck Claude run can't burn more than this.
     timeout-minutes: 15
     outputs:
-      summary: ${{ steps.check.outputs.summary }}
+      summary: ${{ fromJSON(steps.claude.outputs.structured_output).summary }}
     permissions:
       contents: read
       id-token: write # OIDC exchange for the Claude GitHub App token
@@ -129,7 +129,6 @@ jobs:
 
       # An empty summary fails the job, so the caller knows to skip it.
       - name: Check the summary
-        id: check
         env:
           SUMMARY: ${{ fromJSON(steps.claude.outputs.structured_output).summary }}
         run: |
@@ -137,16 +136,10 @@ jobs:
             echo "::error::Claude returned an empty summary"
             exit 1
           fi
-          delimiter="EOF_$(openssl rand -hex 8)"
-          {
-            echo "summary<<${delimiter}"
-            echo "${SUMMARY}"
-            echo "${delimiter}"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Show the summary on a manual run
         if: github.event_name == 'workflow_dispatch'
         env:
-          SUMMARY: ${{ steps.check.outputs.summary }}
+          SUMMARY: ${{ fromJSON(steps.claude.outputs.structured_output).summary }}
         run: |
           echo "${SUMMARY}" >> "$GITHUB_STEP_SUMMARY"
