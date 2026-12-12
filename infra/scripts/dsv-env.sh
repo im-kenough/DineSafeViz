@@ -71,6 +71,10 @@ set_extra_vars() {
   TF_VAR_admin_ssh_public_key=$(<"$DSV_SSH_KEY.pub")
   export TF_VAR_admin_ssh_public_key
 
+  # Terraform reads naming.conf's name parts (load_naming) under these names.
+  export TF_VAR_workload=$DSV_WORKLOAD TF_VAR_location=$DSV_LOCATION
+  export TF_VAR_region_code=$DSV_REGION_CODE TF_VAR_instance=$DSV_INSTANCE
+
   # The Ansible azure_rm inventory reads the same login under these names.
   export AZURE_CLIENT_ID=$ARM_CLIENT_ID AZURE_SECRET=$ARM_CLIENT_SECRET
   export AZURE_TENANT=$ARM_TENANT_ID AZURE_SUBSCRIPTION_ID=$ARM_SUBSCRIPTION_ID
@@ -90,6 +94,7 @@ main() {
 
   load_settings "$settings"
   check_settings "$settings"
+  load_naming "$env_name"
   set_extra_vars "$env_name" "$config_dir"
   exec "$@"
 }

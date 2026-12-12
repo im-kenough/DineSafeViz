@@ -65,6 +65,11 @@ def test_runs_the_command_with_settings_and_derived_values(config):
     assert out["ARM_CLIENT_SECRET"] == "sp~secret.value-1"
     assert out["DSV_ENV"] == "stg02"
     assert out["TF_VAR_env"] == "stg02"
+    # From the committed infra/terraform/dsv/envs/stg02/naming.conf.
+    assert out["DSV_WORKLOAD"] == out["TF_VAR_workload"] == "dsv"
+    assert out["DSV_LOCATION"] == out["TF_VAR_location"] == "canadacentral"
+    assert out["DSV_REGION_CODE"] == out["TF_VAR_region_code"] == "cac"
+    assert out["DSV_INSTANCE"] == out["TF_VAR_instance"] == "001"
     assert out["TF_VAR_admin_ssh_public_key"] == "ssh-ed25519 AAAATEST test"
     assert out["DSV_KNOWN_HOSTS"] == f"{home}/.config/dsv/stg02.known_hosts"
     assert out["AZURE_CONFIG_DIR"] == f"{home}/.config/dsv/az/stg02"
@@ -117,6 +122,15 @@ def test_ssh_key_needs_its_public_half(config):
     result = dsv_env(env, "stg02", "true")
     assert result.returncode == 1
     assert "DSV_SSH_KEY" in result.stderr
+
+
+def test_env_without_a_naming_file_is_refused(config):
+    env, settings = config
+    settings.unlink()
+    key = os.path.join(env["HOME"], "id_test")
+    result = dsv_env(env | SETTINGS | {"DSV_SSH_KEY": key}, "stg99", "true")
+    assert result.returncode == 1
+    assert "envs/stg99/naming.conf is missing" in result.stderr
 
 
 def test_ci_needs_no_settings_file(config):

@@ -31,14 +31,18 @@ def fake_env(tmp_path):
 
 @pytest.fixture
 def sp_env(tmp_path, fake_env):
-    """fake_env plus what dsv-env.sh sets for stg02: DSV_ENV and the service
-    principal's ARM_* keys, already signed in to the fake az.
+    """fake_env plus what dsv-env.sh sets for stg02: DSV_ENV, the name parts
+    from envs/stg02/naming.conf, and the service principal's ARM_* keys,
+    already signed in to the fake az.
 
     Returns (env, log_path).
     """
     env, log = fake_env
     env |= {
         "DSV_ENV": "stg02",
+        "DSV_WORKLOAD": "dsv",
+        "DSV_REGION_CODE": "cac",
+        "DSV_INSTANCE": "001",
         "ARM_CLIENT_ID": "app-id-1",
         "ARM_CLIENT_SECRET": "sp-secret",
         "ARM_TENANT_ID": "tenant-1",

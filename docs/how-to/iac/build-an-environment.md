@@ -180,8 +180,10 @@ asks nothing.
 ## Change something
 
 To change an environment, edit its settings, then run the same target
-again. Terraform settings are in `infra/terraform/dsv/envs/stg01/`. Ansible
-settings are in `infra/ansible/dsv/inventories/stg01/group_vars/all.yml`.
+again. Terraform settings are in `infra/terraform/dsv/envs/stg01/`; the
+resource name parts (workload, region, instance) are in `naming.conf` there
+([naming convention](../../ref/naming/naming-convention.md#where-each-env-sets-it)).
+Ansible settings are in `infra/ansible/dsv/inventories/stg01/group_vars/all.yml`.
 
 To preview a change to one stack, run:
 

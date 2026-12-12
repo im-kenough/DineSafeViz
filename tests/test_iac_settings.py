@@ -15,18 +15,25 @@ def tfvars(env_name, stack):
     return dict(re.findall(r'^(\w+)\s*=\s*"([^"]*)"', text, re.M))
 
 
+def naming(env_name):
+    """The env's name parts from envs/<env>/naming.conf, like {"DSV_WORKLOAD": "dsv"}."""
+    text = (TF_ENVS / env_name / "naming.conf").read_text()
+    return dict(re.findall(r"^(DSV_\w+)=(\S+)$", text, re.M))
+
+
 def caf_name(env_name):
     """The env's CAF name stem, built like local.name in 10-infra:
-    dsv-<env>-<region_code>-<instance>. Each part comes from the env's
-    10-infra.tfvars, or the variable's default in variables.tf."""
-    variables = (ROOT / "infra/terraform/dsv/10-infra/variables.tf").read_text()
-    settings = tfvars(env_name, "10-infra")
+    <workload>-<env>-<region_code>-<instance>, from the env's naming.conf."""
+    n = naming(env_name)
+    return f"{n['DSV_WORKLOAD']}-{env_name}-{n['DSV_REGION_CODE']}-{n['DSV_INSTANCE']}"
 
-    def value(var):
-        default = re.search(rf'variable "{var}" {{[^}}]*?default\s*=\s*"([^"]*)"', variables)[1]
-        return settings.get(var, default)
 
-    return f"dsv-{env_name}-{value('region_code')}-{value('instance')}"
+@pytest.mark.parametrize("env_name", ENVS)
+def test_naming_has_every_part(env_name):
+    n = naming(env_name)
+    assert sorted(n) == ["DSV_INSTANCE", "DSV_LOCATION", "DSV_REGION_CODE", "DSV_WORKLOAD"]
+    assert re.fullmatch(r"[a-z0-9]+", n["DSV_WORKLOAD"])
+    assert re.fullmatch(r"[0-9]{3}", n["DSV_INSTANCE"])
 
 
 def group_vars(env_name):
@@ -61,7 +68,7 @@ def test_inventory_finds_only_this_envs_vms(env_name):
 @pytest.mark.parametrize("env_name", ENVS)
 def test_infra_scripts_use_terraforms_names(env_name):
     lib = ROOT / "infra/scripts/lib.sh"
-    result = run(["bash", "-c", f'source "{lib}" && dsv_name'], {"DSV_ENV": env_name})
+    result = run(["bash", "-c", f'source "{lib}" && dsv_name'], {"DSV_ENV": env_name} | naming(env_name))
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == caf_name(env_name)
 

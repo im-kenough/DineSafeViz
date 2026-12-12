@@ -14,10 +14,10 @@ data "terraform_remote_state" "infra" {
 locals {
   # CAF naming: vm-dsv-stg01-cac-001. The VM's key in var.vms is the instance.
   # docs/ref/naming/naming-convention.md
-  base = "dsv-${var.env}-${var.region_code}"
+  base = "${var.workload}-${var.env}-${var.region_code}"
   tags = {
     app        = "dsv"
-    workload   = "dsv"
+    workload   = var.workload
     env        = var.env
     managed_by = "terraform"
   }

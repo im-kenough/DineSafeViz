@@ -3,10 +3,10 @@ data "azurerm_client_config" "current" {}
 locals {
   # CAF naming: {type}-{workload}-{env}-{region}-{instance}, like rg-dsv-stg01-cac-001.
   # docs/ref/naming/naming-convention.md
-  name = "dsv-${var.env}-${var.region_code}-${var.instance}"
+  name = "${var.workload}-${var.env}-${var.region_code}-${var.instance}"
   tags = {
     app        = "dsv"
-    workload   = "dsv"
+    workload   = var.workload
     env        = var.env
     managed_by = "terraform"
   }

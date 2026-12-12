@@ -36,6 +36,8 @@ variables {
   storage_account_name = "stdsvtfstate"
   container_name       = "tfstate"
   env                  = "stg02"
+  workload             = "dsv"
+  region_code          = "cac"
   admin_username       = "dsv-vm-admin"
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test"
   trusted_launch       = true

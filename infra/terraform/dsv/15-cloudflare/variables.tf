@@ -10,16 +10,24 @@ variable "env" {
 
 # CAF naming: {type}-{workload}-{env}-{region}-{instance}, like rg-dsv-stg01-cac-001.
 # docs/ref/naming/naming-convention.md
-variable "region_code" {
-  description = "Short region name in resource names, like cac for canadacentral."
+variable "workload" {
+  description = "Workload name in resource names, like dsv. From envs/<env>/naming.conf (TF_VAR_workload)."
   type        = string
-  default     = "cac"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]+$", var.workload))
+    error_message = "workload must be lowercase letters and digits only (storage account names allow nothing else)."
+  }
+}
+
+variable "region_code" {
+  description = "Short region name in resource names, like cac for canadacentral. From envs/<env>/naming.conf (TF_VAR_region_code)."
+  type        = string
 }
 
 variable "instance" {
-  description = "Three-digit instance number at the end of resource names."
+  description = "Three-digit instance number at the end of resource names. From envs/<env>/naming.conf (TF_VAR_instance)."
   type        = string
-  default     = "001"
 
   validation {
     condition     = can(regex("^[0-9]{3}$", var.instance))

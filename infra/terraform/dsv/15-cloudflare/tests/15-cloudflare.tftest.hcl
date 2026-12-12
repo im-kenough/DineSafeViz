@@ -8,6 +8,9 @@ mock_provider "cloudflare" {
 
 variables {
   env                   = "stg02"
+  workload              = "dsv"
+  region_code           = "cac"
+  instance              = "001"
   cloudflare_account_id = "0123456789abcdef0123456789abcdef"
   zone_name             = "dinesafeviz.com"
   hostname              = "stg02.dinesafeviz.com"
