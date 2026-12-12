@@ -65,8 +65,9 @@ def test_power_state_check_skips_when_vm_off():
 def test_vm_names_come_from_the_envs_naming_file():
     assert has_line(r"^          sparse-checkout: infra/terraform/dsv/envs$")
     assert 'source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"' in JOB
-    assert 'echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001"' in JOB
-    assert 'echo "rg=rg-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-${DSV_INSTANCE}"' in JOB
+    assert 'prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"' in JOB
+    assert 'echo "vm=vm-${prefix}-001"' in JOB
+    assert 'echo "rg=rg-${prefix}-${DSV_INSTANCE}"' in JOB
     assert "cac-001" not in JOB
 
 

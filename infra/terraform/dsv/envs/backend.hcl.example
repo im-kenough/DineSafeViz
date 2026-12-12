@@ -3,7 +3,8 @@
 # Copy to envs/<env>/backend.hcl (gitignored) and fill it in.
 # infra/scripts/dsv-tf.sh adds key = "dsv/<env>/<stack>.tfstate".
 # The subscription comes from ARM_SUBSCRIPTION_ID.
+# <region_code> and <instance> are the env's, from envs/<env>/naming.conf.
 
-resource_group_name  = "rg-iac-<env>-cac-001"
-storage_account_name = "stiac<env>cac001"
+resource_group_name  = "rg-iac-<env>-<region_code>-<instance>"
+storage_account_name = "stiac<env><region_code><instance>"
 container_name       = "tfstate"

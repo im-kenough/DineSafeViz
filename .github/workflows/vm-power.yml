@@ -47,9 +47,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # The VM's names come from the env's committed naming file
-      # (infra/terraform/dsv/envs/<env>/naming.conf), so a new region or
-      # instance needs no workflow change. Only that folder is fetched.
+      # The VM's names come from the env's committed naming.conf; fetch only that folder.
       - name: Check out the env's naming file
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

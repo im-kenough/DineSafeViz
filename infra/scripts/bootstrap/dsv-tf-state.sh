@@ -105,10 +105,7 @@ main() {
   [[ -z $app || $app =~ $GUID ]] || usage
 
   # The env's location, region code and instance (DSV_* variables).
-  local naming=$REPO_DIR/infra/terraform/dsv/envs/$env_name/naming.conf
-  [[ -f $naming ]] || die "$naming is missing. Copy another env's naming.conf and edit it."
-  # shellcheck source=/dev/null
-  source "$naming"
+  load_naming "$env_name"
 
   local rg="rg-iac-${env_name}-${DSV_REGION_CODE}-${DSV_INSTANCE}"
   local sa="stiac${env_name}${DSV_REGION_CODE}${DSV_INSTANCE}"
