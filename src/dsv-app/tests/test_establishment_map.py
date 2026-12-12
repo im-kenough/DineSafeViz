@@ -25,7 +25,7 @@ def test_establishment_pin_uses_newest_located_row():
 
 def test_establishment_pin_none_without_coordinates():
     with app_module.app.test_request_context():
-        assert app_module.establishment_pin(rows_conn([_located(date(2026, 10, 3), lat=None, lng=None)])) is None
+        assert app_module.establishment_pin([_located(date(2026, 10, 3), lat=None, lng=None)]) is None
 
 
 def test_page_has_single_map_between_heading_and_history(client):
