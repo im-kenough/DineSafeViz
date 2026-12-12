@@ -28,7 +28,7 @@ in `infra/ansible/dsv/inventories/prod01/group_vars/all.yml`.
 ```bash
 gh release list --limit 3    # next version is on the draft
 gh workflow run rel-promote.yml -f release_version=0.5.0
-gh run list --workflow ci.yml --branch v0.5.0   # find the CI run on the tag
+gh run list --workflow ci.yml --branch v0.5.0   # find the CI run on the tag; retry if empty
 gh run watch <run-id>        # wait for it to finish
 ```
 
