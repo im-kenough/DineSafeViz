@@ -1,7 +1,8 @@
 # Checks, builds, and publishes the two owned images (dsv-app, dsv-pipeline).
 # Every pull request, push to main, and v* tag runs lint, tests, and an image
 # build and scan. Pushes also publish to GHCR once all of those pass, and a v*
-# tag then publishes the matching draft release.
+# tag then publishes the matching draft release. A manual run (or one started
+# by rel-promote.yml) on a v* tag publishes images the same way.
 # Tags: main gets `main` and `sha-<7>`; v* tags get `X.Y.Z` and `X.Y`.
 # CodeQL and the full Trivy IaC report are in code-scanning.yml, and the weekly
 # rescan of published images is in rescan-images.yml.
@@ -13,6 +14,7 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -193,7 +195,7 @@ jobs:
     # Nothing reaches GHCR unless lint, tests, and both image scans pass, even
     # for a v* tag on a commit that never went through a PR.
     needs: [lint, test, build-scan]
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
