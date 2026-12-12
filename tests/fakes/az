@@ -4,8 +4,8 @@
 # infra/scripts tests (tests/test_dsv_*.py).
 #
 # `account show` returns $FAKE_AZ_USER when asked for user.name. `role
-# assignment list` an all-zero assignment ID at the given scope, or nothing
-# for a role named in $FAKE_AZ_MISSING_ROLE. `login --service-principal`
+# assignment list` and `create` an all-zero assignment ID at the given scope;
+# `list` prints nothing for a role named in $FAKE_AZ_MISSING_ROLE. `login --service-principal`
 # fails unless the @file given as --password holds $FAKE_AZ_SP_SECRET. The
 # Key Vault secret lives in the file $FAKE_AZ_KV_SECRET. `vm list` prints
 # $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
@@ -20,7 +20,11 @@
 # "role-definition: ..." lines. The command whose first two words are
 # $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
 # set, keyvault secret show prints the file named after -n in that dir.
-# `ad app list` prints $FAKE_AZ_APP_ID.
+# `ad app list` prints $FAKE_AZ_APP_ID. `account show` prints
+# $FAKE_AZ_USER_TYPE (default user) when asked for user.type. `storage blob
+# list` prints the account's blob count from $FAKE_AZ_BLOBS, like
+# "stdsvprod01=3" (default 0); after `upload-batch`, the target account
+# has $FAKE_AZ_UPLOAD_COUNT blobs.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -48,6 +52,8 @@ case "$1 $2" in
   "account show")
     if [[ " $* " == *" user.name "* ]]; then
       echo "${FAKE_AZ_USER:-}"
+    elif [[ " $* " == *" user.type "* ]]; then
+      echo "${FAKE_AZ_USER_TYPE:-user}"
     fi
     ;;
   "account set")
@@ -63,7 +69,7 @@ case "$1 $2" in
     fi
     ;;
   "role assignment")
-    role="" scope=""
+    action=$3 role="" scope=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --role) role=$2; shift ;;
@@ -71,7 +77,7 @@ case "$1 $2" in
       esac
       shift
     done
-    if [[ $role != "${FAKE_AZ_MISSING_ROLE:-}" ]]; then
+    if [[ $action != list || $role != "${FAKE_AZ_MISSING_ROLE:-}" ]]; then
       echo "$scope/providers/Microsoft.Authorization/roleAssignments/00000000-0000-0000-0000-000000000001"
     fi
     ;;
@@ -133,6 +139,19 @@ case "$1 $2" in
     ;;
   "ad app")
     echo "${FAKE_AZ_APP_ID-}"
+    ;;
+  "storage blob")
+    account=$(opt --account-name "$@")
+    uploaded=${FAKE_LOG:-/dev/null}.uploaded
+    if [[ $3 == upload-batch ]]; then
+      echo "$account=${FAKE_AZ_UPLOAD_COUNT:-0}" >> "$uploaded"
+    elif [[ $3 == list ]]; then
+      count=0
+      for pair in ${FAKE_AZ_BLOBS:-} $(cat "$uploaded" 2>/dev/null); do
+        [[ ${pair%%=*} == "$account" ]] && count=${pair#*=}
+      done
+      echo "$count"
+    fi
     ;;
   "group exists")
     echo "${FAKE_AZ_GROUP_EXISTS:-true}"

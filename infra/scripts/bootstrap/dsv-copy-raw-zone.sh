@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Copies the raw zone (the CSV history) from an old storage account into an
+# env's empty raw zone, so the env's first deploy loads the full history
+# instead of only today's Toronto Open Data file.
+#
+# Usage, signed in as dsv-admin01 (Owner), once, after make dsv-infra and
+# before the env's first make deploy-dsv-app:
+#   infra/scripts/bootstrap/dsv-copy-raw-zone.sh <env> <subscription-id> <source-account>
+#
+# Both accounts must be in <subscription-id> and allow your IP. For the copy,
+# you get Storage Blob Data Reader on the source container and Storage Blob
+# Data Contributor on the env's container; the script removes the ones it
+# added when it exits. It refuses an env whose raw zone already has blobs.
+# See docs/how-to/iac/cut-over-prod01.md.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+# The raw zone container (container_name in infra/terraform/dsv/10-infra).
+CONTAINER=dinesafe
+
+usage() {
+  echo "usage: dsv-copy-raw-zone.sh <env> <subscription-id> <source-account>" >&2
+  exit 2
+}
+
+# ---------------------------------------------------------------------------
+# Access
+# ---------------------------------------------------------------------------
+
+# Gives you role $1 on scope $2 until the script exits, unless you have it.
+grant_for_this_run() {
+  local role=$1 scope=$2 id
+  if [[ -n $(az role assignment list --assignee "$ME" --role "$role" --scope "$scope" \
+    --query '[0].id' -o tsv) ]]; then
+    info "you already have $role on $scope"
+    return
+  fi
+  id=$(az role assignment create --assignee-object-id "$ME" --assignee-principal-type User \
+    --role "$role" --scope "$scope" --query id -o tsv)
+  on_exit "az role assignment delete --ids '$id' && info 'removed your $role'"
+  info "gave you $role on $scope for this run"
+}
+
+# ---------------------------------------------------------------------------
+# Blobs
+# ---------------------------------------------------------------------------
+
+# Prints the number of blobs in account $1's container.
+count_blobs() {
+  az storage blob list --auth-mode login --account-name "$1" -c "$CONTAINER" \
+    --num-results '*' --query 'length(@)' -o tsv 2>/dev/null
+}
+
+# Prints the blob count of account $1 once you can read it. New role
+# assignments can take a few minutes to apply, so it retries for 5 minutes.
+wait_for_access() {
+  local try count
+  for try in {1..10}; do
+    if count=$(count_blobs "$1"); then
+      echo "$count"
+      return
+    fi
+    error "waiting for access to $1 ($try/10)"
+    sleep 30
+  done
+  die "can't list blobs in $1. Check its firewall allows your IP, then rerun"
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+main() {
+  local env_name=${1:-} src=${3:-}
+  SUB=${2:-}
+  [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID && $src =~ ^[a-z0-9]{3,24}$ ]] || usage
+
+  # The env's names, built like Terraform's (rg-<name>, st<name without dashes>).
+  load_naming "$env_name"
+  export DSV_ENV=$env_name
+  local name dest src_id dest_id src_count dest_count dir
+  name=$(dsv_name)
+  dest=st${name//-/}
+  [[ $src != "$dest" ]] || die "the source is the env's own account, $dest"
+
+  # Only a user can assign roles here; the Terraform SP can't.
+  [[ $(az account show --query user.type -o tsv) == user ]] \
+    || die "sign in as dsv-admin01, not a service principal"
+  ME=$(az ad signed-in-user show --query id -o tsv)
+  az account set --subscription "$SUB"
+
+  src_id=$(az storage account list --subscription "$SUB" --query "[?name=='$src'].id | [0]" -o tsv)
+  [[ -n $src_id ]] || die "no storage account $src in subscription $SUB"
+  dest_id=$(az storage account show --subscription "$SUB" -g "rg-$name" -n "$dest" --query id -o tsv) \
+    || die "no storage account $dest in rg-$name. Run make dsv-infra env=$env_name first"
+
+  grant_for_this_run "Storage Blob Data Reader" "$src_id/blobServices/default/containers/$CONTAINER"
+  grant_for_this_run "Storage Blob Data Contributor" "$dest_id/blobServices/default/containers/$CONTAINER"
+
+  src_count=$(wait_for_access "$src")
+  dest_count=$(wait_for_access "$dest")
+  [[ $dest_count == 0 ]] || die "$dest already has $dest_count blobs. It copies only into an empty raw zone"
+  [[ $src_count -gt 0 ]] || die "$src has no blobs to copy"
+
+  # Copies through this machine: simple, and the raw zone is under 1 GB.
+  dir=$(mktemp -d)
+  on_exit "rm -rf '$dir'"
+  info "downloading $src_count blobs from $src"
+  az storage blob download-batch --auth-mode login --account-name "$src" -s "$CONTAINER" \
+    -d "$dir" -o none
+  info "uploading them to $dest"
+  az storage blob upload-batch --auth-mode login --account-name "$dest" -d "$CONTAINER" \
+    -s "$dir" -o none
+
+  dest_count=$(count_blobs "$dest")
+  [[ $dest_count == "$src_count" ]] || die "$dest has $dest_count blobs, expected $src_count. Check it, then rerun"
+  info "copied $src_count blobs from $src to $dest"
+}
+
+main "$@"

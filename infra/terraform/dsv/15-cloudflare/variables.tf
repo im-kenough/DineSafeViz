@@ -54,3 +54,9 @@ variable "hostname" {
     error_message = "hostname must be in zone_name."
   }
 }
+
+variable "www_redirect" {
+  description = "Redirect www.<hostname> to https://<hostname> with a 301. For the apex hostname (prod)."
+  type        = bool
+  default     = false
+}

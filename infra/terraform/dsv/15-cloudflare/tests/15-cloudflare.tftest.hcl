@@ -34,3 +34,36 @@ run "rejects_a_hostname_outside_the_zone" {
 
   expect_failures = [var.hostname]
 }
+
+run "no_www_redirect_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(cloudflare_dns_record.www) == 0 && length(cloudflare_ruleset.www_redirect) == 0
+    error_message = "only envs that set www_redirect get the www record and redirect"
+  }
+}
+
+run "www_redirects_to_the_hostname" {
+  command = plan
+
+  variables {
+    hostname     = "dinesafeviz.com"
+    www_redirect = true
+  }
+
+  assert {
+    condition     = cloudflare_dns_record.www[0].name == "www.dinesafeviz.com" && cloudflare_dns_record.www[0].proxied
+    error_message = "www needs a proxied record, so Cloudflare sees its requests"
+  }
+
+  assert {
+    condition     = cloudflare_ruleset.www_redirect[0].rules[0].expression == "(http.host eq \"www.dinesafeviz.com\")"
+    error_message = "the rule matches only www"
+  }
+
+  assert {
+    condition     = cloudflare_ruleset.www_redirect[0].rules[0].action_parameters.from_value.status_code == 301
+    error_message = "the redirect is permanent"
+  }
+}
