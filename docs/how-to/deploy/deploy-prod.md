@@ -20,19 +20,25 @@ Prod only runs `v*` tags. Release a `main` commit only after it works on stg.
 - `dsv-tunnel-token` in `kv-dsv-prod01` is the real prod tunnel token, see
   [Load the Cloudflare tunnel token](../initial-setup/set-tunnel-token.md).
 
-## 1. Tag the release
+## 1. Promote the release
+
+First merge the release PR. It bumps `src/dsv-app/VERSION.txt` and `dsv_ref`
+in `infra/ansible/dsv/inventories/prod01/group_vars/all.yml`.
 
 ```bash
 gh release list --limit 3    # next version is on the draft
-git switch main && git pull
-git tag v0.5.0 && git push origin v0.5.0
-gh run watch                 # wait for ci.yml on v0.5.0
+gh workflow run rel-promote.yml -f release_version=0.5.0
+gh run list --workflow ci.yml --branch v0.5.0   # find the CI run on the tag; retry if empty
+gh run watch <run-id>        # wait for it to finish
 ```
 
-- `ci.yml` builds and scans the images, pushes `0.5.0` and `0.5` to GHCR,
-  and publishes the draft release.
-- On failure nothing is pushed. Fix it on `main` and tag a new patch
-  version. Don't move a pushed tag.
+- `rel-promote` checks that `release_version` matches `VERSION.txt` on
+  `main` and that the tag doesn't exist, tags `main` as `v0.5.0`, and
+  starts `ci.yml` on the tag.
+- `ci.yml` builds and scans the images, then pushes `0.5.0` and `0.5` to
+  GHCR. The release stays a draft until step 5.
+- On failure nothing is pushed. Fix it on `main` and release a new patch
+  version. Never move a tag.
 
 ## 2. Snapshot the OS disk
 
@@ -86,6 +92,20 @@ cd ~/DineSafeViz && ./scripts/deploy.sh prod v0.5.0
 - `https://dinesafeviz.com/analytics/`: Grafana loads.
 - `systemctl list-timers dsv-pipeline.timer` on the VM shows the next run.
 
+## 5. Publish the release
+
+Only after step 4 passes:
+
+```bash
+gh workflow run rel-prod.yml -f release_version=0.5.0
+gh release view v0.5.0       # no longer a draft
+```
+
+- `rel-prod` checks that the tag, the draft and both GHCR images exist, puts
+  the `rel-notes-summary.yml` summary on top of the notes, and publishes the
+  release.
+- If the summary fails, it still goes ahead, without the summary.
+
 ## Roll back
 
 - **Bad release**: deploy the previous tag.
@@ -106,7 +126,11 @@ cd ~/DineSafeViz && ./scripts/deploy.sh prod v0.5.0
 | Error | Fix |
 | --- | --- |
 | `usage: deploy.sh ...` | Use a full `vX.Y.Z` tag. |
-| `tag v0.5.0 doesn't exist` | Push the tag (step 1). |
+| `tag v0.5.0 doesn't exist` | Run rel-promote (step 1). |
+| `VERSION.txt on main is '...', not '0.5.0'; merge the release PR first.` | Merge the release PR, or use the version on `main`. |
+| `Tag v0.5.0 already exists. Pick a new version; ...` | Use the next patch version. Never move a tag. |
+| `No draft release v0.5.0 (already published, or missing).` | Check `gh release list`. If it's already out, there's nothing to do. |
+| `Image ... not found in GHCR. Did CI finish on the tag?` | Wait for `ci.yml` on the tag, or fix it and release a new patch version. |
 | `... isn't published` | `ci.yml` is still running on the tag, or failed. Check `gh run list --branch v0.5.0`. |
 | `deploy/prod.env is missing` | `cp deploy/prod.env-example deploy/prod.env` |
 | `the checkout has local changes` | `git status` on the VM, then discard the changes. |
