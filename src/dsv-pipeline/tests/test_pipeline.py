@@ -1,5 +1,6 @@
 import pytest
 
+import fakes
 import pipeline
 from data import DataError
 

@@ -399,6 +399,49 @@ def _download_historical(url, tmp, download):
     return zip_path, [staged[k] for k in sorted(staged)]
 
 
+def _stage_recent(url, tmp, newest, download):
+    """Download the recent CSV into tmp and validate it. Returns (path, md5),
+    or None, with the file deleted, when it matches the newest recent blob."""
+    path = os.path.join(tmp, RECENT_NAME)
+    print(f"Downloading {url} ...")
+    download(url, path)
+    with open(path, "rb") as f:
+        encoding, md5, _ = _scan_bytes(f, RECENT_NAME)
+    rows = validate_csv(path, RECENT_COLUMN_MAP, MIN_RECENT_ROWS, encoding=encoding)
+    if newest and newest[1].md5 == md5:
+        print(f"Recent file unchanged since {newest[0]}; not uploading it.")
+        os.remove(path)  # free the tmpfs during the historical upload
+        return None
+    print(f"  {RECENT_NAME}: {rows} rows, valid")
+    return path, md5
+
+
+def _upload_historical(store, stamp, zip_path, staged):
+    """Upload the staged historical members straight from the ZIP, delete the
+    ZIP, then write _SUCCESS last to mark the folder complete."""
+    with zipfile.ZipFile(zip_path) as zf:
+        for name, info, md5, size in staged:
+            with _open_member(zf, info) as body:
+                store.upload(f"{HISTORICAL_PREFIX}{stamp}/{name}", body, md5, length=size)
+    os.remove(zip_path)
+    store.upload(
+        f"{HISTORICAL_PREFIX}{stamp}/{SUCCESS_MARKER}",
+        io.BytesIO(b""),
+        md5_b64(b""),
+        length=0,
+    )
+    print(f"Uploaded {len(staged)} historical files to {HISTORICAL_PREFIX}{stamp}/")
+
+
+def _upload_recent(store, stamp, path, md5, source):
+    """Upload the recent CSV with its source_last_modified metadata. Returns
+    the new blob's name."""
+    name = f"{RECENT_PREFIX}{stamp}/{RECENT_NAME}"
+    store.upload(name, path, md5, metadata={SOURCE_MODIFIED_KEY: source})
+    print(f"Uploaded {name}")
+    return name
+
+
 def ingest(store, force=False, historical=False, resolve=resolve_resources,
            download=http_download, now=None):
     """Toronto Open Data -> raw zone. Returns the new recent blob path, or
@@ -429,40 +472,14 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
             zip_path, staged_historical = _download_historical(
                 resources["historical"]["url"], tmp, download
             )
-        recent_path = None
+        staged_recent = None
         if need_recent:
-            recent_path = os.path.join(tmp, RECENT_NAME)
-            print(f"Downloading {resources['recent']['url']} ...")
-            download(resources["recent"]["url"], recent_path)
-            with open(recent_path, "rb") as f:
-                encoding, recent_md5, _ = _scan_bytes(f, RECENT_NAME)
-            rows = validate_csv(recent_path, RECENT_COLUMN_MAP, MIN_RECENT_ROWS, encoding=encoding)
-            if newest and newest[1].md5 == recent_md5:
-                print(f"Recent file unchanged since {newest[0]}; not uploading it.")
-                os.remove(recent_path)  # free the tmpfs during the historical upload
-                recent_path = None
-            else:
-                print(f"  {RECENT_NAME}: {rows} rows, valid")
-
+            staged_recent = _stage_recent(resources["recent"]["url"], tmp, newest, download)
         if staged_historical:
-            with zipfile.ZipFile(zip_path) as zf:
-                for name, info, md5, size in staged_historical:
-                    with _open_member(zf, info) as body:
-                        store.upload(f"{HISTORICAL_PREFIX}{stamp}/{name}", body, md5, length=size)
-            os.remove(zip_path)
-            store.upload(
-                f"{HISTORICAL_PREFIX}{stamp}/{SUCCESS_MARKER}",
-                io.BytesIO(b""),
-                md5_b64(b""),
-                length=0,
-            )
-            print(f"Uploaded {len(staged_historical)} historical files to {HISTORICAL_PREFIX}{stamp}/")
-
-        if recent_path is None:
+            _upload_historical(store, stamp, zip_path, staged_historical)
+        if staged_recent is None:
             return None
-        name = f"{RECENT_PREFIX}{stamp}/{RECENT_NAME}"
-        store.upload(name, recent_path, recent_md5, metadata={SOURCE_MODIFIED_KEY: source})
-        print(f"Uploaded {name}")
+        name = _upload_recent(store, stamp, *staged_recent, source)
     prune_recent(store)
     return name
 
