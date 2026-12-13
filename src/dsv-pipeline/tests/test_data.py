@@ -1,5 +1,6 @@
 import datetime
 import http.server
+import inspect
 import io
 import json
 import shutil
@@ -16,6 +17,7 @@ from fakes import (
 )
 from data import (
     KEEP_RECENT, MIN_HISTORICAL_ROWS, MIN_RECENT_ROWS, BlobStore, DataError, _open_member,
+    _download_historical, _stage_recent, _upload_historical,
     check_fresh, folders, http_download, ingest, md5_b64, newest_historical, newest_recent,
     prune_recent, resolve_resources, validate_csv,
 )
@@ -626,3 +628,42 @@ class TestCheckFresh:
     def test_empty_zone_is_an_error(self):
         with pytest.raises(DataError, match="recent/ is empty"):
             check_fresh(FakeStore(), now=NOW)
+
+
+class TestIngestSteps:
+    def test_ingest_body_is_short(self):
+        lines = inspect.getsource(ingest).splitlines()
+        docstring_end = next(i for i, line in enumerate(lines) if line.rstrip().endswith('"""') and i > 2)
+        assert len(lines[docstring_end + 1:]) < 30
+
+    def test_stage_recent_returns_path_and_md5_for_a_changed_file(self, tmp_path):
+        store = seeded(tmp_path)
+        tmp = tmp_path / "tmp"
+        tmp.mkdir()
+        staged = _stage_recent("https://t.test/dinesafe.csv", str(tmp), newest_recent(store),
+                               downloader(tmp_path, recent_extra=b"x\n"))
+        path, md5 = staged
+        assert path == str(tmp / "Dinesafe.csv")
+        with open(path, "rb") as f:
+            assert md5 == b64md5(f.read())
+
+    def test_stage_recent_deletes_an_unchanged_file(self, tmp_path):
+        store = seeded(tmp_path)
+        tmp = tmp_path / "tmp"
+        tmp.mkdir()
+        assert _stage_recent("https://t.test/dinesafe.csv", str(tmp), newest_recent(store),
+                             downloader(tmp_path)) is None
+        assert list(tmp.iterdir()) == []
+
+    def test_upload_historical_uploads_members_then_success_and_removes_zip(self, tmp_path):
+        tmp = tmp_path / "tmp"
+        tmp.mkdir()
+        zip_path, staged = _download_historical("https://t.test/hist.zip", str(tmp), downloader(tmp_path))
+        store = FakeStore()
+        _upload_historical(store, STAMP, zip_path, staged)
+        assert store.uploads == [
+            f"historical/{STAMP}/dinesafe_hist_2001.csv",
+            f"historical/{STAMP}/dinesafe_hist_2002.csv",
+            f"historical/{STAMP}/_SUCCESS",
+        ]
+        assert list(tmp.iterdir()) == []
