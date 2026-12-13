@@ -34,6 +34,9 @@ readonly GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
 # ---------------------------------------------------------------------------
 
 # info, error, warn and die: one copy for every script in the repo.
+# The path is from the repo root. Without it, shellcheck reads this line
+# relative to bootstrap/ scripts and loops, taking ~45s per script.
+# shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
 
 # ---------------------------------------------------------------------------
