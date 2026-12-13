@@ -26,10 +26,10 @@ be added later without changing this design.
 Search adds two pages to the Flask app. Both reuse the existing styles, error
 pages, and database connection pool.
 
-| Route                               | Shows                                                                                                                       | Database work                                                                                                                       |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/search?q=pizza&page=2`            | The number of matching restaurants, and one page of 50 of them, each with its latest result, address, and inspection count. | A count and a page query, only when `q` has a word of 3 or more characters. The page query is skipped when the page would be empty. |
-| `/establishment/<establishment_id>` | Every inspection for one establishment ID, newest first, in the `/inspections` day boxes.                                   | One lookup by ID. A malformed ID returns 404 without a query.                                                                       |
+| Route                               | Shows                                                                                                                       | Database work                                                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/search?q=pizza&page=2`            | The number of matching restaurants, and one page of 50 of them, each with its latest result, address, and inspection count. | A page query, only when `q` has a word of 3 or more characters. Page 1 with matches adds the map query; a page past the end adds a count query. |
+| `/establishment/<establishment_id>` | Every inspection for one establishment ID, newest first, in the `/inspections` day boxes.                                   | One lookup by ID. A malformed ID returns 404 without a query.                                                                                   |
 
 On `/inspections`, each restaurant name links to its restaurant page.
 
@@ -87,18 +87,25 @@ The `page` parameter picks which 50 results to show (`parse_page()`). It
 must be plain ASCII digits. A missing, empty, or `0` page, or anything else
 (for example, `-1`, `+2`, `1.5`, or `²`), shows page 1.
 
-### The count query
+### The total
 
-`_SEARCH_COUNT_QUERY` counts the matching restaurants with
-`COUNT(DISTINCT establishment_id)`, using the same `WHERE` as the `ids` step
-below. The results heading shows this total, for example `157 restaurants`.
-The total also sets the page count: 50 per page, rounded up.
+The results heading shows how many restaurants match, for example
+`157 restaurants`. The total also sets the page count: 50 per page, rounded
+up. The app reads it from the search query below, so most searches need no
+separate count (`_search_establishments()`):
 
-When the total is 0, or the page is past the last one, the app skips the
-search query. A huge `page` never reaches Postgres as an `OFFSET`.
-
-The count and the page are two statements, so a data load that lands between
-them can shift the results by a row. That's accepted.
+- **Page with results:** every row carries `total`, so the app reads it from
+  the first row. The rows and the total come from one statement, so they
+  always agree.
+- **Page 1 with no rows:** nothing matches, so the total is 0. No more queries.
+- **Later page with no rows:** the page is past the end. The app runs the
+  count query, `_SEARCH_COUNT_QUERY`, as a fallback. It counts the matching
+  restaurants with `COUNT(DISTINCT establishment_id)`, using the same `WHERE`
+  as the `ids` step below. The heading shows the full total, with a link back
+  to page 1.
+- **Huge `page`:** an `OFFSET` past Postgres' `bigint` would be an error, so
+  the app skips the search query and runs only the count query. A huge
+  `page` never reaches Postgres as an `OFFSET`.
 
 ### The search query
 
@@ -111,6 +118,7 @@ One SQL statement, `_SEARCH_QUERY`, fetches one page in four steps:
 3. **`page`:** sort the latest rows, skip the earlier pages, and keep the
    next 50 (`LIMIT 50 OFFSET (page - 1) * 50`). Names that start with the first
    word sort first, then the most recently inspected, then name and ID.
+   Before the limit, `COUNT(*) OVER ()` counts every match into `total`.
 4. **`totals`:** for each of those 50 IDs, across all its rows, count the
    inspections and find the first date and the type.
 

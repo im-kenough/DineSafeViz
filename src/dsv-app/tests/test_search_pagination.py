@@ -22,6 +22,16 @@ def _search(client, q="pizza", page=None, total=157, rows=None):
     return get_html(client, "/search", conn, query_string), conn.cursor.return_value
 
 
+# The SQL text of each query (same for any page: LIMIT and OFFSET are params).
+_PAGE_SQL = app_module.search_query(["pizza"])[0].as_string(None)
+_COUNT_SQL = app_module.search_count_query(["pizza"])[0].as_string(None)
+
+
+def _sqls(cur):
+    """The SQL text of each query the cursor ran, in order."""
+    return [c.args[0].as_string(None) for c in cur.execute.call_args_list]
+
+
 def _pager(html):
     match = re.search(r'<nav class="pager" aria-label="Search result pages">(.*?)</nav>', html, flags=re.S)
     return match.group(1) if match else None
@@ -54,7 +64,7 @@ def test_page_query_limit_and_offset_are_params(page, offset):
 @pytest.mark.parametrize("raw", [None, "", "abc", "-1", "+2", "1.5", "²", "0", " 2", "1e3"])
 def test_bad_page_gives_page_one(client, raw):
     html, cur = _search(client, page=raw)
-    _, params = cur.execute.call_args.args
+    _, params = cur.execute.call_args_list[0].args
     assert params[-1] == 0
     assert '<span class="nav-btn active" aria-current="page">1</span>' in html
 
@@ -65,9 +75,10 @@ def test_parse_page(raw, page):
 
 
 def test_huge_page_never_reaches_the_db(client):
-    # Past the end, so no OFFSET too big for Postgres' bigint is ever sent.
+    # No OFFSET too big for Postgres' bigint is ever sent: only the count runs.
     html, cur = _search(client, page="9" * 30, rows=[])
-    assert cur.execute.call_count == 1
+    assert _sqls(cur) == [_COUNT_SQL]
+    assert '<span class="heading-dates">157 restaurants</span>' in html
     assert f'<p class="no-data">No results on page {"9" * 30}.' in html
 
 
@@ -79,28 +90,37 @@ def test_page_too_long_for_int_is_not_a_500(client):
 
 def test_page_two_offsets_by_fifty(client):
     html, cur = _search(client, page="2", rows=_page(157, 2))
-    assert cur.execute.call_count == 2  # count and page; no map query after page 1
+    assert _sqls(cur) == [_PAGE_SQL]  # the total comes from its rows; no map query after page 1
+    assert '<span class="heading-dates">157 restaurants</span>' in html
     _, params = cur.execute.call_args.args
     assert params[-2:] == [50, 50]
     assert html.count('class="result-card') == 50
 
 
 @pytest.mark.parametrize("page", ["5", "9"])
-def test_past_the_end_skips_the_page_query(client, page):
+def test_past_the_end_falls_back_to_the_count(client, page):
     html, cur = _search(client, page=page, rows=[])
-    assert cur.execute.call_count == 1
+    assert _sqls(cur) == [_PAGE_SQL, _COUNT_SQL]
     assert '<span class="heading-dates">157 restaurants</span>' in html
     assert f'<p class="no-data">No results on page {page}.' in html
     assert 'href="/search?q=pizza&amp;page=1"' in html
     assert _pager(html) is None
 
 
-def test_zero_matches_runs_only_the_count(client):
+def test_zero_matches_runs_only_the_page_query(client):
     html, cur = _search(client, q="zzzz", total=0)
-    assert cur.execute.call_count == 1
+    assert _sqls(cur) == [_PAGE_SQL]
     assert '<span class="heading-dates">0 restaurants</span>' in html
     assert 'No restaurants match "zzzz".' in html
     assert _pager(html) is None
+    assert 'id="map"' not in html
+
+
+def test_page_one_runs_page_then_map_query(client):
+    html, cur = _search(client)
+    assert _sqls(cur) == [_PAGE_SQL, app_module.search_map_query(["pizza"])[0].as_string(None)]
+    assert '<span class="heading-dates">157 restaurants</span>' in html
+    assert _pager(html) is not None
 
 
 # -- heading -------------------------------------------------------------------
