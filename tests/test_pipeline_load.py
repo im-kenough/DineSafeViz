@@ -1,18 +1,11 @@
 """pipeline.load() against the real Postgres image, with an in-memory raw zone."""
-import sys
-
 import psycopg2
 import pytest
 
 from db_helpers import MIGRATOR_PW, connect
-from helpers import ROOT
-
-sys.path.insert(0, str(ROOT / "src" / "dsv-pipeline" / "tests"))
-sys.path.insert(0, str(ROOT / "src" / "dsv-pipeline"))
-
-from fakes import FakeStore, historical_csv, historical_row, recent_csv, recent_row  # noqa: E402
-import pipeline  # noqa: E402
-from data import DataError  # noqa: E402
+from fakes import FakeStore, historical_csv, historical_row, recent_csv, recent_row
+import pipeline
+from data import DataError
 
 HIST = "historical/20260601T113002Z/"
 OLD = "recent/20261009T113005Z/Dinesafe.csv"

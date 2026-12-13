@@ -4,11 +4,8 @@ import csv
 import hashlib
 import io
 import os
-import sys
 from email.message import Message
 from urllib.error import HTTPError
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from data import BlobInfo, DataError
 from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP
