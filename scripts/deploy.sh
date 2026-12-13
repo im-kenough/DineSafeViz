@@ -182,8 +182,9 @@ $dirty"
   load_data "$env_name"
   warm_search_cache
 
-  # 6. Smoke test: start_stack checked nginx reaches the app; check the VM's
-  # network isolation and that the tunnel is connected.
+  # 6. Smoke test: start_stack checked nginx reaches the app, and its
+  # `up --wait` waited for the tunnel's Compose health check (connected to
+  # Cloudflare). Check the VM's network isolation.
   # Containers must not reach IMDS (dsv-imds-block.service).
   # IMDS answers 400 without the header and api-version, which wget would
   # report as a failure, so ask properly: success means it's reachable.
@@ -191,16 +192,6 @@ $dirty"
       "http://169.254.169.254/metadata/instance?api-version=2021-02-01" 2>/dev/null; then
     die "a container reached IMDS. Run: sudo systemctl restart dsv-imds-block"
   fi
-  # cloudflared's /ready returns 200 only while it has a live connection to
-  # Cloudflare. (Searching its logs would match old lines, and grep -q on a
-  # long log stream fails under pipefail.)
-  local tunnel_ready=(docker compose exec -T dsv-nginx wget -q -O /dev/null
-    http://dsv-tunnel:2000/ready)
-  for _ in {1..14}; do
-    "${tunnel_ready[@]}" 2>/dev/null && break
-    sleep 2
-  done
-  "${tunnel_ready[@]}" 2>/dev/null || fail dsv-tunnel
 
   docker image prune -af >/dev/null
   # No container keeps the pipeline image (compose run --rm), so prune

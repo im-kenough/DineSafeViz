@@ -208,9 +208,28 @@ def test_vm_pipeline_memory_covers_the_seed(vm):
     assert int(vm["services"]["dsv-pipeline"]["mem_limit"]) >= 256 * 1024 * 1024
 
 
-def test_vm_tunnel_serves_readiness_for_deploy_sh(vm):
-    # deploy.sh asks http://dsv-tunnel:2000/ready from dsv-nginx (edge network).
+def test_vm_tunnel_serves_metrics_on_the_edge_network(vm):
+    # cloudflared's metrics server, which also serves /ready, listens here.
     assert vm["services"]["dsv-tunnel"]["environment"]["TUNNEL_METRICS"] == "0.0.0.0:2000"
+
+
+def test_vm_tunnel_health_comes_from_cloudflared_ready(vm):
+    # The image is distroless (no shell, no wget), so the check runs the binary.
+    check = vm["services"]["dsv-tunnel"]["healthcheck"]
+    assert check["test"] == ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+
+
+def seconds(duration):
+    # Compose prints durations like "1m30s" or "10s".
+    minutes, _, rest = duration.rpartition("m")
+    return int(minutes or 0) * 60 + int(rest.rstrip("s") or 0)
+
+
+def test_vm_tunnel_gets_time_to_connect_before_unhealthy(vm):
+    # A tunnel can take ~28 s to connect to Cloudflare.
+    check = vm["services"]["dsv-tunnel"]["healthcheck"]
+    grace = seconds(check["start_period"]) + seconds(check["interval"]) * check["retries"]
+    assert grace >= 28
 
 
 def test_pipeline_runs_only_when_asked():
