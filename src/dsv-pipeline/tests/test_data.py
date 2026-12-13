@@ -243,6 +243,17 @@ class TestBlobStore:
         store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
         assert (tmp_path / "out").read_bytes() == b"csv"
 
+    @pytest.mark.parametrize("body,encoding", [
+        (b"a,b\n", "utf-8-sig"),
+        (b"\xef\xbb\xbfa,b\n", "utf-8-sig"),
+        ("CAFÉ MONTRÉAL\n".encode("cp1252"), "cp1252"),
+    ])
+    def test_download_to_returns_the_encoding(self, tmp_path, body, encoding):
+        # load reuses it, so it doesn't read each file again to detect it.
+        store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): FakeResponse(body)})
+        assert store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out")) == encoding
+        assert (tmp_path / "out").read_bytes() == body
+
     def test_download_that_stalls_mid_body_is_a_data_error(self, tmp_path):
         store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): StallingResponse()})
         with pytest.raises(DataError, match="Dinesafe.csv"):

@@ -114,3 +114,53 @@ def test_missing_token_file_is_a_clear_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DSV_TOKEN_FILE", str(tmp_path / "nope"))
     assert pipeline.main(["load"]) == 1
     assert "token" in capsys.readouterr().err
+
+
+class SeedConn:
+    """Just enough of a connection for pipeline.load."""
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        pass
+
+    def commit(self):
+        pass
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_load_passes_the_downloaded_encodings_to_the_loader(monkeypatch, empty):
+    store = fakes.FakeStore()
+    store.put(R1, b"\xef\xbb\xbfrecent")
+    store.put("historical/a/2001.csv", b"plain")
+    store.put("historical/a/2023.csv", "café".encode("cp1252"))
+    store.put("historical/a/_SUCCESS", b"")
+    calls = {}
+
+    def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
+        calls["seed"] = (recent_encoding, [(p.rsplit("/", 1)[-1], e) for p, e in historical_csvs])
+        return 0, 0
+
+    def refresh(conn, recent_csv, recent_encoding=None):
+        calls["refresh"] = recent_encoding
+        return 0, 0
+
+    monkeypatch.setattr(pipeline.loader, "seed", seed)
+    monkeypatch.setattr(pipeline.loader, "refresh", refresh)
+    monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: empty)
+    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: (None, "historical/a/"))
+    monkeypatch.setattr(pipeline.loader, "record_load", lambda *args: None)
+    action = pipeline.load(store, SeedConn())
+    if empty:
+        assert action == "seed"
+        assert calls == {"seed": ("utf-8-sig", [("2001.csv", "utf-8-sig"), ("2023.csv", "cp1252")])}
+    else:
+        assert action == "refresh"
+        assert calls == {"refresh": "utf-8-sig"}

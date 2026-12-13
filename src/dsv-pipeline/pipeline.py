@@ -56,12 +56,13 @@ def decide(table_empty, loaded, newest, force):
 
 
 def _download_each(store, names, tmp):
-    """Yield a local path for each blob, downloading it just before it's
-    read and deleting it after, so /tmp holds one historical file at a time."""
+    """Yield a (local path, encoding) pair for each blob, downloading it just
+    before it's read and deleting it after, so /tmp holds one historical file
+    at a time."""
     for name in names:
         path = os.path.join(tmp, os.path.basename(name))
-        store.download_to(name, path)
-        yield path
+        encoding = store.download_to(name, path)
+        yield path, encoding
         os.remove(path)
 
 
@@ -89,12 +90,13 @@ def load(store, conn, force=False):
 
     with tempfile.TemporaryDirectory() as tmp:
         recent_csv = os.path.join(tmp, RECENT_NAME)
-        store.download_to(recent_path, recent_csv)
+        recent_encoding = store.download_to(recent_path, recent_csv)
         if action == "seed":
             print(f"Seeding from {historical_path} and {recent_path} ...")
-            deleted, inserted = loader.seed(conn, recent_csv, _download_each(store, historical_names, tmp))
+            deleted, inserted = loader.seed(conn, recent_csv, _download_each(store, historical_names, tmp),
+                                            recent_encoding)
         else:
-            deleted, inserted = loader.refresh(conn, recent_csv)
+            deleted, inserted = loader.refresh(conn, recent_csv, recent_encoding)
     # Only seeds record a historical folder.
     loader.record_load(conn, action, recent_path,
                        historical_path if action == "seed" else None, deleted, inserted)
