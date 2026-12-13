@@ -132,3 +132,21 @@ while you're testing; everything else persists.
       - `stdsvstg01cac001`: StorageV2 account with shared keys and public
         access off, reachable only from the VM subnet and your home IP address.
         - `dinesafe`: private blob container for the DineSafe CSVs.
+
+## Stg02
+
+Stg02 is the throwaway env for `make dsv-iac-e2e`. It has its own
+subscription, laid out like stg01, with `stg02` in place of `stg01` in every
+name.
+
+- **Subscription `sub-dsv-stg02-cac-001`**: billing boundary for stg02.
+  - `budget-dsv-stg02-monthly`: copy of stg01's budget.
+  - `sg-dsv-stg02-operators` (Entra group): same members and access as
+    stg01's group, in stg02.
+  - `sp-iac-stg02-cac-001` (Entra service principal): the login Terraform
+    and Ansible run as. Has rights only in this subscription.
+  - **Resource group `rg-iac-stg02-cac-001`** (`iac` workload): Terraform
+    state in `stiacstg02cac001`, with `lock-tfstate`.
+  - **Resource group `rg-dsv-stg02-cac-001`** (`dsv` workload): the app,
+    built and destroyed by Terraform. Address space `10.20.0.0/16`;
+    hostname `stg02.dinesafeviz.com`.
