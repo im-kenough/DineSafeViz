@@ -33,8 +33,17 @@ services:
     command: ["tunnel", "run"]
     environment:
       TUNNEL_TOKEN: ${DSV_TUNNEL_TOKEN:?}
-      # /ready on this port is deploy.sh's smoke check. Reachable on edge only.
+      # Metrics server, which also serves /ready. Reachable on edge only.
       TUNNEL_METRICS: 0.0.0.0:2000
+    # Readiness: `up --wait` in deploy.sh waits for this check. `tunnel ready`
+    # fails unless cloudflared has a live connection to Cloudflare. The image
+    # has no shell, so the check calls the binary directly.
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks: [edge]
     read_only: true
     tmpfs: [/tmp]

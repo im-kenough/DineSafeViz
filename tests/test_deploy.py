@@ -170,22 +170,26 @@ def test_repeated_deploys_keep_one_version_line(vm_repo):
     assert text.count("COMPOSE_FILE=") == 1
 
 
-# A tunnel's logs grow between deploys, and grep -q on a long docker logs
-# stream fails under pipefail. Readiness comes from cloudflared's /ready.
-def test_tunnel_readiness_comes_from_its_ready_endpoint(vm_repo):
+# Tunnel readiness comes from its Compose health check, which up --wait waits on.
+def test_deploy_has_no_tunnel_retry_loop(vm_repo):
     repo, env, log = vm_repo
+    text = (ROOT / "scripts" / "deploy.sh").read_text()
+    for gone in ("dsv-tunnel:2000/ready", "tunnel_ready", "fail dsv-tunnel"):
+        assert gone not in text
     assert deploy(repo, env, "stg", "main").returncode == 0
     lines = calls(log)
-    assert ("docker compose exec -T dsv-nginx wget -q -O /dev/null "
-            "http://dsv-tunnel:2000/ready") in lines
+    assert not [line for line in lines if line.startswith("docker compose exec") and "dsv-tunnel" in line]
     assert not ran(lines, "docker compose logs")
 
 
-def test_tunnel_not_ready_fails_the_deploy_with_its_logs(vm_repo):
+def test_unhealthy_tunnel_fails_the_deploy_with_its_logs(vm_repo):
     repo, env, log = vm_repo
-    result = deploy(repo, env | {"FAKE_TUNNEL_NOT_READY": "1"}, "stg", "main")
+    result = deploy(repo, env | {
+        "FAKE_UP_EXIT": "1",
+        "FAKE_PS_JSON": '{"Service":"dsv-tunnel","State":"running","ExitCode":0,"Health":"unhealthy"}',
+    }, "stg", "main")
     assert result.returncode == 1
-    assert result.stderr.rstrip().endswith("fake logs for dsv-tunnel")
+    assert "fake logs for dsv-tunnel" in result.stderr
     assert not ran(calls(log), "docker image prune")
 
 
