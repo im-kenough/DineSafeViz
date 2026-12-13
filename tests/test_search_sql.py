@@ -1,13 +1,9 @@
 """The app's search SQL against the real Postgres image, migrated."""
-import sys
 from datetime import date, timedelta
 
 import pytest
 
 from db_helpers import app_query, replace_inspections
-from helpers import ROOT
-
-sys.path.insert(0, str(ROOT / "src" / "dsv-app"))
 import app as app_module
 
 # (establishment_id, name, type, address/street, unit, status, date). A1 has
