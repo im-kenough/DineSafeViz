@@ -117,15 +117,15 @@ def test_no_note_when_every_match_is_on_the_map(client):
 def test_page_past_end_still_has_map(client):
     html, cur = _get_later_page(client, total=1, rows=[], page="99")
     assert 'id="map"' in html
-    # count query only; the map query is skipped after page 1, the page query past the end.
-    assert cur.execute.call_count == 1
+    # page query, then the count fallback; the map query is skipped after page 1.
+    assert cur.execute.call_count == 2
 
 
 MAP_SQL = app_module.search_map_query(["starbucks"])[0].as_string(None)
 
 
 def _get_later_page(client, total, rows, page="2", q="starbucks"):
-    """GET /search?page=2+: the fake answers the count, then the page query (no map query)."""
+    """GET /search?page=2+: the fake answers the page query, then the count past the end (no map query)."""
     conn = search_conn(rows, total=total, page=int(page))
     return get_html(client, "/search", conn, {"q": q, "page": page}), conn.cursor.return_value
 
@@ -133,7 +133,7 @@ def _get_later_page(client, total, rows, page="2", q="starbucks"):
 def test_later_page_skips_map_query(client):
     _, cur = _get_later_page(client, total=80, rows=[search_row()])
     sqls = [c.args[0].as_string(None) for c in cur.execute.call_args_list]
-    assert len(sqls) == 2 and MAP_SQL not in sqls
+    assert len(sqls) == 1 and MAP_SQL not in sqls
 
 
 def test_search_establishments_runs_map_on_page_1():
@@ -176,7 +176,7 @@ def test_map_js_keeps_pins_in_session_storage():
 
 def test_map_query_params(client):
     _, cur = _get(client, [_pin_row()])
-    _, (pins_sql, pin_params), _ = (c.args for c in cur.execute.call_args_list)
+    _, (pins_sql, pin_params) = (c.args for c in cur.execute.call_args_list)
     assert "starbucks" not in pins_sql.as_string(None)
     assert pin_params == ["%starbucks%", "%starbucks%", "starbucks%", app_module.SEARCH_MAP_LIMIT]
     assert app_module.SEARCH_MAP_LIMIT == 1000

@@ -106,9 +106,8 @@ def test_no_matches_shows_message_and_hint(client):
 
 def test_search_sql_has_no_user_input(client):
     _, _, cur = _search(client, "Pizza'; DROP TABLE inspections;--", [search_row()])
-    (count, count_params), (pins, pin_params), (query, params) = (
-        c.args for c in cur.execute.call_args_list
-    )
+    (query, params), (pins, pin_params) = (c.args for c in cur.execute.call_args_list)
+    count, count_params = app_module.search_count_query(app_module.search_terms("Pizza'; DROP TABLE inspections;--"))
     for sql_text in (count.as_string(None), pins.as_string(None), query.as_string(None)):
         assert "drop table" not in sql_text.lower()
         assert "pizza" not in sql_text
@@ -142,7 +141,7 @@ def test_control_characters_are_stripped_before_searching(client, q):
     html, connect, cur = _search(client, q)
     connect.assert_called_once()
     _, params = cur.execute.call_args.args
-    assert params == ["%abc%", "%abc%"]
+    assert params == ["%abc%", "%abc%", "abc%", 50, 0]
     assert 'No restaurants match "abc".' in html
 
 
