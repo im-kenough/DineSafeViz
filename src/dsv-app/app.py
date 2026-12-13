@@ -282,7 +282,8 @@ def _fetch_establishment(establishment_id: str) -> List[Dict]:
 # One per search word: the word is in the name or the address.
 _SEARCH_MATCH = sql.SQL("(establishment_name ILIKE %s OR establishment_address ILIKE %s)")
 
-# How many establishments match, for the heading and the page count.
+# How many establishments match, for the heading, when the page query returns
+# no rows to read the total from (a page past the end).
 _SEARCH_COUNT_QUERY = sql.SQL(
     "SELECT COUNT(DISTINCT establishment_id) AS total FROM inspections WHERE {match}"
 )
@@ -312,17 +313,20 @@ _SEARCH_RANK = sql.SQL(
 # One page of results, summarizing all of each one's rows: a match on one row
 # (say, before a rename) still counts every inspection. Ranking and
 # LIMIT/OFFSET need only each one's latest row, so the totals are counted for
-# the page alone.
+# the page alone. Each row also carries total, every match counted before
+# LIMIT, so the heading needs no separate count query.
 _SEARCH_QUERY = sql.SQL("""{latest},
 page AS (
-    SELECT latest.*, ROW_NUMBER() OVER (ORDER BY {rank}) AS rank
+    SELECT latest.*, ROW_NUMBER() OVER (ORDER BY {rank}) AS rank,
+           COUNT(*) OVER () AS total
     FROM latest
     ORDER BY rank
     LIMIT %s OFFSET %s
 )
 SELECT page.establishment_id, page.establishment_name, page.street, page.unit,
        page.establishment_status, page.last_inspected,
-       totals.inspection_count, totals.first_inspected, totals.establishment_type
+       totals.inspection_count, totals.first_inspected, totals.establishment_type,
+       page.total
 FROM page CROSS JOIN LATERAL (
     SELECT COUNT(DISTINCT inspection_date) AS inspection_count,
            MIN(inspection_date) AS first_inspected,
@@ -477,23 +481,27 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
     """Return how many establishments match every term, the page's rows, best
     first, and the map's rows.
 
-    Skips the map and page queries when there are no matches, the map query
-    after page 1 (map.js keeps page 1's pins), and the page query when page
-    is past the end.
+    Runs the page query first and reads the total from its rows. Then runs
+    the map query only on page 1 with matches (map.js keeps page 1's pins),
+    and the count query only when a later page has no rows (past the end).
     """
     with _db_cursor(cursor_factory=RealDictCursor) as cur:
-        cur.execute(*search_count_query(terms))
-        total = cur.fetchone()["total"]
-        if not total:
-            return 0, [], []
-        pins = []
+        rows = []
+        # An OFFSET past Postgres' bigint is an error: such a page is past the
+        # end anyway, so skip straight to the count.
+        if (page - 1) * SEARCH_LIMIT <= 2**63 - 1:
+            cur.execute(*search_query(terms, page))
+            rows = cur.fetchall()
+        if rows:
+            pins = []
+            if page == 1:
+                cur.execute(*search_map_query(terms))
+                pins = cur.fetchall()
+            return rows[0]["total"], rows, pins
         if page == 1:
-            cur.execute(*search_map_query(terms))
-            pins = cur.fetchall()
-        if page > page_count(total):
-            return total, [], pins
-        cur.execute(*search_query(terms, page))
-        return total, cur.fetchall(), pins
+            return 0, [], []
+        cur.execute(*search_count_query(terms))
+        return cur.fetchone()["total"], [], []
 
 
 # ---------------------------------------------------------------------------

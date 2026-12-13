@@ -85,7 +85,7 @@ def test_result_columns_match_the_template(search_db):
     assert list(search(search_db, ["sushi"])[0]) == [
         "establishment_id", "establishment_name", "street", "unit",
         "establishment_status", "last_inspected", "inspection_count",
-        "first_inspected", "establishment_type",
+        "first_inspected", "establishment_type", "total",
     ]
 
 
@@ -110,6 +110,17 @@ def test_count_is_every_matching_establishment(search_db):
     assert count(search_db, ["pizza"]) == 3
     assert count(search_db, ["sushi", "queen"]) == 1
     assert count(search_db, ["nomatch"]) == 0
+
+
+@pytest.mark.parametrize("terms, page", [(["pizza"], 1), (["sushi", "queen"], 1), (["zorbo"], 1), (["zorbo"], 2)])
+def test_page_rows_carry_the_full_count(search_db, terms, page):
+    results = search(search_db, terms, page)
+    assert results
+    assert {r["total"] for r in results} == {count(search_db, terms)}
+
+
+def test_page_query_counts_every_match_in_a_window():
+    assert "COUNT(*) OVER () AS total" in app_module.search_query(["pizza"])[0].as_string(None)
 
 
 def test_page_two_has_the_rest(search_db):
