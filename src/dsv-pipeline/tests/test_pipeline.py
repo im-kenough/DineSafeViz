@@ -1,6 +1,5 @@
 import pytest
 
-import fakes  # noqa: F401  (puts src/dsv-pipeline on sys.path)
 import pipeline
 from data import DataError
 

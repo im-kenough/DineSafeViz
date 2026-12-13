@@ -1,12 +1,7 @@
 """The app's map query against the real Postgres image, migrated."""
-import sys
-
 import pytest
 
 from db_helpers import app_query, replace_inspections
-from helpers import ROOT
-
-sys.path.insert(0, str(ROOT / "src" / "dsv-app"))
 import app as app_module
 
 # (establishment_id, name, street, status, date, latitude, longitude).
