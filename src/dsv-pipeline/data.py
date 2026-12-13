@@ -234,14 +234,20 @@ class BlobStore:
                 return blobs
 
     def download_to(self, name, path):
+        """Download a blob to path and return its CSV encoding. Detecting it
+        while the bytes stream past saves the loader a full read per file."""
         resp = self._request("GET", self._blob_url(name))
         if resp is None:
             raise DataError(f"{name} isn't in the container")
+        detector = EncodingDetector()
         with resp, open(path, "wb") as out:
             try:
-                shutil.copyfileobj(resp, out)
+                for chunk in iter(lambda: resp.read(1 << 20), b""):
+                    out.write(chunk)
+                    detector.feed(chunk)
             except OSError as e:  # the transfer stalled or was reset
                 raise DataError(f"download of {name} failed: {e}") from e
+        return detector.result()
 
     def upload(self, name, source, md5, metadata=None, length=None):
         # Streams a file path or binary stream. Put Blob needs Content-Length;
@@ -379,6 +385,9 @@ def _download_historical(url, tmp, download):
             if base in staged:
                 raise DataError(f"the historical ZIP has more than one {base}")
             try:
+                # Validation stays a second pass: the encoding is only known
+                # after the last byte, and validating raw bytes in the scan
+                # pass would mean stripping the BOM and checking cp1252 by hand.
                 encoding, md5, size = _scan_member(zf, info, base)
                 with _open_member(zf, info) as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as text:
                     validate_csv(text, HISTORICAL_COLUMN_MAP, MIN_HISTORICAL_ROWS, name=base)

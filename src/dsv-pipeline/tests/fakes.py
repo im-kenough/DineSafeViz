@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from data import BlobInfo, DataError
-from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP
+from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, EncodingDetector
 
 RECENT_FIELDS = ["_id", "phone", "observation", *RECENT_COLUMN_MAP]
 HISTORICAL_FIELDS = ["Rec #", *HISTORICAL_COLUMN_MAP]
@@ -108,8 +108,12 @@ class FakeStore:
     def download_to(self, name, path):
         if name not in self.blobs:
             raise DataError(f"{name} isn't in the container")
+        body = self.blobs[name][0]
         with open(path, "wb") as f:
-            f.write(self.blobs[name][0])
+            f.write(body)
+        detector = EncodingDetector()
+        detector.feed(body)
+        return detector.result()
 
     def upload(self, name, source, md5, metadata=None, length=None):
         assert name not in self.blobs, f"overwrote {name}"
