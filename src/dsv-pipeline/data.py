@@ -433,6 +433,15 @@ def _upload_historical(store, stamp, zip_path, staged):
     print(f"Uploaded {len(staged)} historical files to {HISTORICAL_PREFIX}{stamp}/")
 
 
+def _upload_recent(store, stamp, path, md5, source):
+    """Upload the recent CSV with its source_last_modified metadata. Returns
+    the new blob's name."""
+    name = f"{RECENT_PREFIX}{stamp}/{RECENT_NAME}"
+    store.upload(name, path, md5, metadata={SOURCE_MODIFIED_KEY: source})
+    print(f"Uploaded {name}")
+    return name
+
+
 def ingest(store, force=False, historical=False, resolve=resolve_resources,
            download=http_download, now=None):
     """Toronto Open Data -> raw zone. Returns the new recent blob path, or
@@ -460,7 +469,9 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
     with tempfile.TemporaryDirectory() as tmp:
         zip_path, staged_historical = None, []
         if need_historical:
-            zip_path, staged_historical = _download_historical(resources["historical"]["url"], tmp, download)
+            zip_path, staged_historical = _download_historical(
+                resources["historical"]["url"], tmp, download
+            )
         staged_recent = None
         if need_recent:
             staged_recent = _stage_recent(resources["recent"]["url"], tmp, newest, download)
@@ -468,10 +479,7 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
             _upload_historical(store, stamp, zip_path, staged_historical)
         if staged_recent is None:
             return None
-        recent_path, recent_md5 = staged_recent
-        name = f"{RECENT_PREFIX}{stamp}/{RECENT_NAME}"
-        store.upload(name, recent_path, recent_md5, metadata={SOURCE_MODIFIED_KEY: source})
-        print(f"Uploaded {name}")
+        name = _upload_recent(store, stamp, *staged_recent, source)
     prune_recent(store)
     return name
 
