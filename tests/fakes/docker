@@ -54,10 +54,6 @@ case "$1 $2" in
         exit 0
       fi
     fi
-    if [[ $* == *"dsv-tunnel:2000/ready"* && -n ${FAKE_TUNNEL_NOT_READY:-} ]]; then
-      echo "wget: server returned error: HTTP/1.1 503 Service Unavailable" >&2
-      exit 1
-    fi
     if [[ $* == *"169.254.169.254"* ]]; then
       # The real check expects wget to fail; FAKE_IMDS_REACHABLE makes it succeed.
       [[ -n ${FAKE_IMDS_REACHABLE:-} ]] && exit 0
