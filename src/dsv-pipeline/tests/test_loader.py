@@ -1,6 +1,8 @@
 import pytest
 
-from fakes import historical_csv, historical_row, recent_csv, recent_row
+import dinesafe_csv
+import loader
+from fakes import FakeStore, historical_csv, historical_row, recent_csv, recent_row
 
 from dinesafe_csv import (
     HISTORICAL_COLUMN_MAP,
@@ -389,14 +391,14 @@ class FakeConn:
         self.commits += 1
 
 
-def files(tmp_path):
-    """The recent CSV and the historical CSVs, in load order."""
+def files(tmp_path, encoding=None):
+    """The recent CSV and the historical (path, encoding) pairs, in load order."""
     recent = recent_csv(tmp_path / "Dinesafe.csv",
                         [recent_row("1", "2023-05-01"), recent_row("2", "2024-01-02")])
     h22 = historical_csv(tmp_path / "dinesafe_hist_2022.csv", [historical_row("9", "2022-03-01")])
     h23 = historical_csv(tmp_path / "dinesafe_hist_2023.csv",
                          [historical_row("8", "2023-04-30"), historical_row("7", "2023-05-01")])
-    return str(recent), [str(h22), str(h23)]
+    return str(recent), [(str(h22), encoding), (str(h23), encoding)]
 
 
 class TestBulkInsert:
@@ -434,9 +436,9 @@ class TestSeedAndRefresh:
         seen = []
 
         def lazily():
-            for path in historical:
+            for pair in historical:
                 seen.append(conn.copied)
-                yield path
+                yield pair
 
         seed(conn, recent, lazily())
         assert seen == [0, 1]  # the 2023 file was fetched after 2022's rows went in
@@ -463,6 +465,76 @@ class TestSeedAndRefresh:
         seed(conn, recent, historical)
         refresh(conn, recent)
         assert conn.commits == 0
+
+
+def count_opens(monkeypatch):
+    """Spy on loader.open_csv, and make any encoding detection fail.
+    Returns {file name: times opened}."""
+    opens = {}
+    real_open_csv = loader.open_csv
+
+    def spy(csv_path, encoding=None):
+        name = csv_path.rsplit("/", 1)[-1]
+        opens[name] = opens.get(name, 0) + 1
+        return real_open_csv(csv_path, encoding)
+
+    def no_detection(path):
+        raise AssertionError(f"detected the encoding of {path} again")
+
+    monkeypatch.setattr(loader, "open_csv", spy)
+    monkeypatch.setattr(loader, "csv_encoding", no_detection)
+    monkeypatch.setattr(dinesafe_csv, "csv_encoding", no_detection)
+    return opens
+
+
+class TestKnownEncodings:
+    # pipeline.py passes the encodings download_to found, so each file
+    # isn't read once more just to detect its encoding.
+    def test_refresh_opens_the_recent_csv_twice(self, tmp_path, monkeypatch):
+        recent, _ = files(tmp_path)
+        opens = count_opens(monkeypatch)
+        refresh(FakeConn(), recent, recent_encoding="utf-8-sig")
+        assert opens == {"Dinesafe.csv": 2}
+
+    def test_seed_opens_each_historical_csv_once(self, tmp_path, monkeypatch):
+        recent, historical = files(tmp_path, encoding="utf-8-sig")
+        opens = count_opens(monkeypatch)
+        assert seed(FakeConn(), recent, historical, recent_encoding="utf-8-sig") == (0, 4)
+        assert opens == {"Dinesafe.csv": 2, "dinesafe_hist_2022.csv": 1, "dinesafe_hist_2023.csv": 1}
+
+
+class TestMixedEncodings:
+    # DineSafe exports mix UTF-8, UTF-8 with a BOM and Windows-1252.
+    @pytest.mark.parametrize("detected", [True, False])
+    def test_seed_decodes_each_file(self, tmp_path, monkeypatch, detected):
+        recent = recent_csv(tmp_path / "r.csv", [recent_row("1", "2024-01-02", estName="CRÊPE CAFÉ")])
+        bom = historical_csv(tmp_path / "h1.csv", [historical_row("2", "2022-01-01",
+                                                                   **{"Establishment Name": "NAÏVE BAR"})])
+        win = historical_csv(tmp_path / "h2.csv", [historical_row("3", "2022-01-01",
+                                                                   **{"Establishment Name": "CAFÉ MONTRÉAL"})])
+        store = FakeStore()
+        store.put("recent.csv", recent.read_bytes())
+        store.put("bom.csv", b"\xef\xbb\xbf" + bom.read_bytes())
+        store.put("win.csv", win.read_text(encoding="utf-8").encode("cp1252"))
+
+        def download(name):
+            encoding = store.download_to(name, str(tmp_path / name))
+            return str(tmp_path / name), encoding if detected else None
+
+        recent_path, recent_encoding = download("recent.csv")
+        historical = [download("bom.csv"), download("win.csv")]
+        if detected:
+            assert [e for _, e in historical] == ["utf-8-sig", "cp1252"]
+        names = []
+
+        def collect(conn, rows):
+            rows = list(rows)
+            names.extend(r["establishment_name"] for r in rows)
+            return len(rows)
+
+        monkeypatch.setattr(loader, "bulk_insert", collect)
+        seed(FakeConn(), recent_path, historical, recent_encoding=recent_encoding)
+        assert names == ["NAÏVE BAR", "CAFÉ MONTRÉAL", "CRÊPE CAFÉ"]
 
 
 class TestGetConnection:

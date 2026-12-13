@@ -213,15 +213,17 @@ def _read_csv_rows(csv_path, column_map, encoding=None):
             yield map_row(r, column_map)
 
 
-def _insert_historical_csv(conn, csv_path, cutoff):
-    """Stream one historical CSV file into inspections.
+def _insert_historical_csv(conn, csv_path, cutoff, encoding=None):
+    """Stream one historical CSV file into inspections. encoding None means
+    detect it.
 
     Drops rows on or after cutoff: newer historical archives now extend into
     the recent CSV's date window (for example a 2023 historical file
     alongside a recent feed that also starts in 2023), and inserting both
     would double-count the overlapping inspections.
     """
-    inserted = bulk_insert(conn, exclude_on_or_after(_read_csv_rows(csv_path, HISTORICAL_COLUMN_MAP), cutoff))
+    rows = _read_csv_rows(csv_path, HISTORICAL_COLUMN_MAP, encoding)
+    inserted = bulk_insert(conn, exclude_on_or_after(rows, cutoff))
     print(f"  Loaded {os.path.basename(csv_path)}: {inserted} rows")
     return inserted
 
@@ -238,11 +240,13 @@ class RecentScan(NamedTuple):
 _RECENT_HEADER = {db_col: csv_col for csv_col, db_col in RECENT_COLUMN_MAP.items()}
 
 
-def scan_recent(csv_path):
+def scan_recent(csv_path, encoding=None):
     """First pass over the recent CSV, so the insert pass can stream. Reads
-    only the four columns it needs, rather than mapping whole rows."""
+    only the four columns it needs, rather than mapping whole rows.
+    encoding None means detect it."""
     print(f"Reading recent data from {csv_path} ...")
-    encoding = csv_encoding(csv_path)
+    if encoding is None:
+        encoding = csv_encoding(csv_path)
     est_col, old_col, date_col, address_col = (_RECENT_HEADER[c] for c in (
         "establishment_id", "old_establishment_id", "inspection_date", "establishment_address"))
     cutoff, keys, total, unparsed = None, set(), 0, 0
@@ -273,23 +277,25 @@ def _insert_recent(conn, csv_path, scan):
     return inserted
 
 
-def seed(conn, recent_csv, historical_csvs):
+def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
     """Full seed: empty the table, load historical data before the recent
     CSV's date window, then the recent data, so overlapping inspections
-    aren't double-counted. historical_csvs is an iterable of paths, read one
-    at a time, so the caller can fetch each just before it's needed.
-    Doesn't commit. Returns (rows deleted, rows inserted).
+    aren't double-counted. historical_csvs is an iterable of (path,
+    encoding) pairs, read one at a time, so the caller can fetch each just
+    before it's needed. An encoding of None means detect it, which costs
+    one more read of the file. Doesn't commit. Returns (rows deleted, rows
+    inserted).
     """
-    scan = scan_recent(recent_csv)
+    scan = scan_recent(recent_csv, recent_encoding)
     with conn.cursor() as cur:
         cur.execute("DELETE FROM inspections")
         deleted = cur.rowcount
-    inserted = sum(_insert_historical_csv(conn, path, scan.cutoff) for path in historical_csvs)
+    inserted = sum(_insert_historical_csv(conn, path, scan.cutoff, encoding) for path, encoding in historical_csvs)
     inserted += _insert_recent(conn, recent_csv, scan)
     return deleted, inserted
 
 
-def refresh(conn, recent_csv):
+def refresh(conn, recent_csv, recent_encoding=None):
     """Replace all recent data: delete every row on or after the earliest
     date in the fresh CSV, then insert the CSV. The cutoff tracks the
     upstream data window automatically. Recent rows with no date are deleted
@@ -297,9 +303,10 @@ def refresh(conn, recent_csv):
     inspection_id (the recent feed has no such column), and historical rows
     always do, so that tells them apart. Doesn't commit, so the caller's
     single transaction covers the delete, the insert, and the log row.
-    Returns (rows deleted, rows inserted).
+    recent_encoding None means detect it. Returns (rows deleted, rows
+    inserted).
     """
-    scan = scan_recent(recent_csv)
+    scan = scan_recent(recent_csv, recent_encoding)
     with conn.cursor() as cur:
         cur.execute(
             "DELETE FROM inspections WHERE inspection_date >= %s "
