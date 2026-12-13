@@ -1,6 +1,6 @@
 // Builds the Leaflet map from the #map-data JSON block (templates/_map.html).
 // Search: every pin, opening on all of Toronto; a pin's popup is its result
-// card. Restaurant page (data-single): one pin at zoom 16, no popup.
+// card. Restaurant page (data-single): one pin at zoom 16, same popup.
 (function () {
     'use strict';
     var box = document.getElementById('map');
@@ -72,7 +72,7 @@
             fillOpacity: 0.9
         }).addTo(map);
         // Auto-pan keeps an opened popup clear of the 44px zoom buttons (style.css).
-        if (!single) marker.bindPopup(function () { return card(p); }, { autoPanPaddingTopLeft: [60, 10] });
+        marker.bindPopup(function () { return card(p); }, { autoPanPaddingTopLeft: [60, 10] });
     });
 
     if (single) map.setView([pins[0].lat, pins[0].lng], 16);
