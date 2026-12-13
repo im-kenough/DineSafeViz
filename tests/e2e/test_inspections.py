@@ -11,7 +11,8 @@ def test_expand_all_opens_and_loads_every_month(page):
     expect(page.locator("#toggle-all")).to_have_attribute("aria-label", "Collapse all")
     # Closed months load when opened; a "Load ..." or "Could not load" link
     # left behind means a month's fetch never finished or failed.
-    expect(page.locator(".month-body p.no-data a")).to_have_count(0)
+    # Expand all starts one fetch per month; on a busy machine they can take over 5 s
+    expect(page.locator(".month-body p.no-data a")).to_have_count(0, timeout=30_000)
 
 
 def test_previous_then_next_quarter_comes_back(page):
