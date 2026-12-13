@@ -5,6 +5,9 @@ from datetime import date
 
 import app as app_module
 from db_fakes import EST_ID, get_html, inspection_row, rows_conn
+from style_css import STYLE_CSS
+
+MAP_JS = STYLE_CSS.with_name("map.js")
 
 
 def _located(day, lat=43.65, lng=-79.38, **kwargs):
@@ -49,6 +52,12 @@ def test_page_without_coordinates_has_no_map(client):
 def test_nameless_restaurant_label(client):
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn([_located(date(2026, 10, 3), name=None)]))
     assert 'aria-label="Map of this restaurant"' in html
+
+
+def test_map_js_binds_popup_on_single_pin_too():
+    js = MAP_JS.read_text()
+    assert "if (!single) marker.bindPopup" not in js
+    assert re.search(r"marker\.bindPopup\(.*autoPanPaddingTopLeft: \[60, 10\]", js)
 
 
 def test_select_fetches_coordinates():
