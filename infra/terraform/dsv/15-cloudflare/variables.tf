@@ -1,3 +1,5 @@
+# Inputs for the 15-cloudflare stack. Each env sets them in envs/<env>/15-cloudflare.tfvars.
+
 variable "env" {
   description = "Environment name, like stg01. dsv-env.sh sets it as TF_VAR_env."
   type        = string

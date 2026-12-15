@@ -97,7 +97,9 @@ def migrated_db():
         assert result.returncode == 0, result.stderr
         yield name
     finally:
-        docker("rm", "-f", name, check=False)
+        # -v also removes the container's anonymous data volume. Without it,
+        # every test run left one behind.
+        docker("rm", "-f", "-v", name, check=False)
 
 
 @functools.cache

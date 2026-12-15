@@ -80,8 +80,10 @@ def vm():
 def test_local_stack_is_unaffected_by_the_vm_file(local):
     services = local["services"]
     assert "dsv-tunnel" not in services
-    assert [p["published"] for p in services["dsv-nginx"]["ports"]] == ["8080"]
-    assert [p["published"] for p in services["dsv-analytics"]["ports"]] == ["3000"]
+    # Bound to this machine only: Grafana lets anonymous viewers edit and
+    # run SQL in dev, so nothing else on the network may reach it.
+    assert [(p["host_ip"], p["published"]) for p in services["dsv-nginx"]["ports"]] == [("127.0.0.1", "8080")]
+    assert [(p["host_ip"], p["published"]) for p in services["dsv-analytics"]["ports"]] == [("127.0.0.1", "3000")]
     assert "build" in services["dsv-app"]
     assert "build" in services["dsv-pipeline"]
 

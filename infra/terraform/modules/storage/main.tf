@@ -1,3 +1,6 @@
+# storage module: the raw-zone storage account and container, its lifecycle
+# rules, and the data roles on the container.
+
 resource "azurerm_storage_account" "this" {
   name                             = var.name
   resource_group_name              = var.resource_group_name

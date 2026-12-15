@@ -75,9 +75,12 @@ def test_config_is_valid(with_snippets):
     assert result.returncode == 0, result.stderr
 
 
-def test_vm_hides_grafana_login(vm_nginx):
+# Grafana 13.3.2 also signs in on a POST to /analytics/login/ (checked
+# against the real image), so the block must cover more than the exact path.
+@pytest.mark.parametrize("path", ["/analytics/login", "/analytics/login/", "/analytics/login/x"])
+def test_vm_hides_grafana_login(vm_nginx, path):
     _, url = vm_nginx
-    assert get(url + "/analytics/login")[0] == 404
+    assert get(url + path)[0] == 404
 
 
 def test_vm_still_proxies_the_rest_of_analytics(vm_nginx):

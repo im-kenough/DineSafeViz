@@ -1,3 +1,5 @@
+# Values the linux-vm module returns to the stack that calls it.
+
 output "name" {
   description = "VM name."
   value       = azurerm_linux_virtual_machine.this.name

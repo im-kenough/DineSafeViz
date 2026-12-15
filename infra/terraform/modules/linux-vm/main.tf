@@ -1,3 +1,6 @@
+# linux-vm module: one Linux VM with its public IP, network interface, and
+# maintenance window.
+
 resource "azurerm_public_ip" "this" {
   name                = var.pip_name
   location            = var.location

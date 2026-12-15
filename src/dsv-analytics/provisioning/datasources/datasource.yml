@@ -1,3 +1,6 @@
+# Grafana provisioning: the PostgreSQL data source the dashboards query,
+# with dsv-analytics' DB settings from docker-compose.yml.
+
 apiVersion: 1
 
 datasources:

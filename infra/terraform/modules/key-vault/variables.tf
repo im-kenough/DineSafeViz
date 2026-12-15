@@ -1,3 +1,5 @@
+# Inputs for the key-vault module.
+
 variable "name" {
   description = "Vault name, like kv-dsv-stg02."
   type        = string

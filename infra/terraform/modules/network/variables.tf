@@ -1,3 +1,5 @@
+# Inputs for the network module.
+
 variable "name" {
   description = "Name stem, like dsv-stg01-cac-001. Makes vnet-<name>, snet-<name>, and nsg-<name>."
   type        = string

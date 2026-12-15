@@ -1,3 +1,5 @@
+# Values the network module returns to the stack that calls it.
+
 output "subnet_id" {
   description = "ID of the app subnet."
   # Read from the NSG association, not the subnet, so anything using this ID

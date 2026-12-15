@@ -1,3 +1,5 @@
+# Terraform and provider versions the network module needs.
+
 terraform {
   required_version = "~> 1.17"
 
