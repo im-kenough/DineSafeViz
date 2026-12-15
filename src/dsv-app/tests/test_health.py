@@ -124,6 +124,27 @@ def test_pool_retries_once_when_idle_connection_dies_on_execute(client):
     fresh_conn.close.assert_not_called()
 
 
+def test_retry_after_a_dead_connection_opens_a_new_one():
+    """After a DB restart every idle connection is dead, but psycopg2 only
+    notices when one is used. The retry must not pick the next dead one."""
+    dead_curs = [MagicMock(), MagicMock()]
+    dead = [fake_conn(cur) for cur in dead_curs]
+    fresh = fake_conn()
+    with patch("app.psycopg2.connect", side_effect=[*dead, fresh]):
+        first, second = app_module._db_cursor(), app_module._db_cursor()
+        first.__enter__()
+        second.__enter__()
+        first.__exit__(None, None, None)
+        second.__exit__(None, None, None)
+        for conn, cur in zip(dead, dead_curs, strict=True):
+            cur.execute.side_effect = _dropped_connection(conn)
+        with app_module._db_cursor() as cur:
+            cur.execute("SELECT 1")
+            assert cur.conn is fresh
+    for conn in dead:
+        conn.close.assert_called_once()
+
+
 def test_statement_timeout_is_not_retried():
     mock_cur = MagicMock()
     mock_cur.execute.side_effect = psycopg2.errors.QueryCanceled("canceling statement due to statement timeout")

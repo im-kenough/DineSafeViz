@@ -57,6 +57,20 @@ def test_establishment_page_without_address_has_no_stray_comma(client):
     assert ", Toronto, ON" not in html
 
 
+# A row with no inspection_date can't be placed in the history. The pipeline
+# keeps such rows, so the page must skip them, not crash.
+def test_undated_rows_are_left_out_of_the_history(client):
+    rows = [inspection_row(date(2026, 10, 3)), inspection_row(None, status="Closed")]
+    resp, _ = _get(client, f"/establishment/{EST_ID}", rows)
+    assert resp.status_code == 200
+    assert "1 inspection, October 3, 2026" in resp.data.decode()
+
+
+def test_only_undated_rows_is_404(client):
+    resp, _ = _get(client, f"/establishment/{EST_ID}", [inspection_row(None)])
+    assert resp.status_code == 404
+
+
 def test_unknown_id_is_404(client):
     resp, connect = _get(client, "/establishment/12345", [])
     assert resp.status_code == 404

@@ -2,6 +2,7 @@
 
 pipeline.py uses this module. The raw zone, in the dinesafe container:
   recent/<YYYYMMDDTHHMMSSZ>/Dinesafe.csv          metadata: source_last_modified
+                                                  (moved forward when Toronto republishes the same file)
   historical/<YYYYMMDDTHHMMSSZ>/<year>.csv         plus _SUCCESS, written last
 Blobs are never overwritten. The newest folder is the last in sorted order,
 because the folder names are UTC timestamps.
@@ -259,13 +260,23 @@ class BlobStore:
             return
         if length is None:
             raise ValueError(f"upload of {name} from a stream needs a length")
+        # If-None-Match: * makes Azure refuse to replace a blob that already
+        # exists, so the raw zone really is append-only.
         headers = {"x-ms-blob-type": "BlockBlob", "Content-MD5": md5, "Content-Type": "text/csv",
-                   "Content-Length": str(length)}
+                   "Content-Length": str(length), "If-None-Match": "*"}
         for key, value in (metadata or {}).items():
             headers[f"x-ms-meta-{key}"] = value
         resp = self._request("PUT", self._blob_url(name), data=source, headers=headers)
         if resp is None:
             raise DataError(f"PUT {name}: container not found")
+        resp.close()
+
+    def set_metadata(self, name, metadata):
+        """Replace a blob's metadata. The blob's content doesn't change."""
+        headers = {f"x-ms-meta-{key}": value for key, value in metadata.items()}
+        resp = self._request("PUT", f"{self._blob_url(name)}?comp=metadata", headers=headers)
+        if resp is None:
+            raise DataError(f"{name} isn't in the container")
         resp.close()
 
     def delete(self, name):
@@ -433,6 +444,15 @@ def _upload_historical(store, stamp, zip_path, staged):
     print(f"Uploaded {len(staged)} historical files to {HISTORICAL_PREFIX}{stamp}/")
 
 
+def _record_republished(store, newest, newest_source, source):
+    """Toronto published the newest blob's content again, with a newer
+    last_modified: record that date on the blob. Then the next run doesn't
+    download the same file again, and check_fresh sees Toronto still publishes."""
+    if source > newest_source:
+        store.set_metadata(newest[0], {SOURCE_MODIFIED_KEY: source})
+        print(f"Recorded {SOURCE_MODIFIED_KEY} {source} on {newest[0]}.")
+
+
 def _upload_recent(store, stamp, path, md5, source):
     """Upload the recent CSV with its source_last_modified metadata. Returns
     the new blob's name."""
@@ -448,8 +468,9 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
     None when no recent file was uploaded.
 
     Downloads the recent CSV only when CKAN's last_modified is newer than the
-    newest blob's source_last_modified, or with force. With force, skips the
-    upload when the content matches the newest blob. Downloads the historical
+    newest blob's source_last_modified, or with force. Skips the upload when
+    the content matches the newest blob, and records the newer
+    last_modified on that blob instead. Downloads the historical
     ZIP only when there's no complete historical folder, or with historical.
     Every file is validated before anything is uploaded. Historical files go
     up first and _SUCCESS last, then the recent file, then prune_recent.
@@ -478,6 +499,7 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
         if staged_historical:
             _upload_historical(store, stamp, zip_path, staged_historical)
         if staged_recent is None:
+            _record_republished(store, newest, newest_source, source)
             return None
         name = _upload_recent(store, stamp, *staged_recent, source)
     prune_recent(store)
