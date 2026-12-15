@@ -1,3 +1,5 @@
+# Inputs for the storage module.
+
 variable "name" {
   description = "Storage account name, like stdsvstg02: 3 to 24 lowercase letters and digits, globally unique."
   type        = string

@@ -1,3 +1,5 @@
+# 20-vms stack: the env's VMs, built on 10-infra's network and identity.
+
 # Reads 10-infra's outputs (resource group, subnet, identity, maintenance
 # configuration) from its state, so a rename there reaches this stack.
 data "terraform_remote_state" "infra" {

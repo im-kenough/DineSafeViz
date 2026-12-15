@@ -1,3 +1,6 @@
+# network module: a virtual network, the app subnet, and the subnet's
+# network security group with its SSH rule.
+
 resource "azurerm_virtual_network" "this" {
   name                = "vnet-${var.name}"
   location            = var.location

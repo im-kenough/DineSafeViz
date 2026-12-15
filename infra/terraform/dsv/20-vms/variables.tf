@@ -1,3 +1,5 @@
+# Inputs for the 20-vms stack. Each env sets them in envs/<env>/20-vms.tfvars.
+
 variable "env" {
   description = "Environment name, like stg01. dsv-env.sh sets it as TF_VAR_env."
   type        = string

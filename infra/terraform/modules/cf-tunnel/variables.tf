@@ -1,3 +1,5 @@
+# Inputs for the cf-tunnel module.
+
 variable "account_id" {
   description = "Cloudflare account ID."
   type        = string

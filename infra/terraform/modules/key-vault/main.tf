@@ -1,3 +1,6 @@
+# key-vault module: a Key Vault, RBAC roles for its officers and users, and
+# its secrets.
+
 resource "azurerm_key_vault" "this" {
   name                          = var.name
   location                      = var.location

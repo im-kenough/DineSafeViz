@@ -1,3 +1,5 @@
+# Terraform and provider versions the 15-cloudflare stack needs.
+
 terraform {
   required_version = "~> 1.17"
 

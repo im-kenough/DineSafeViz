@@ -1,3 +1,5 @@
+# Inputs for the 10-infra stack. Each env sets them in envs/<env>/10-infra.tfvars.
+
 variable "env" {
   description = "Environment name, like stg01. dsv-env.sh sets it as TF_VAR_env."
   type        = string

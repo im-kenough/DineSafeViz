@@ -1,3 +1,5 @@
+# Outputs of the 10-infra stack. 20-vms reads them from this stack's state.
+
 output "resource_group_name" {
   description = "The env's resource group."
   value       = azurerm_resource_group.this.name
