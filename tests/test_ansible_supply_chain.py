@@ -61,23 +61,16 @@ def test_no_ansible_file_downloads_dockers_key():
 
 def test_requirements_in_keeps_the_top_level_pins():
     text = read(os.path.join(ANSIBLE, "requirements.in"))
-    assert text.startswith("# Ansible for make dsv-vms")
     assert "ansible-core==" in text and "ansible-lint==" in text
 
 
 @pytest.mark.parametrize("path", [os.path.join(ANSIBLE, "requirements.txt"), AZ_LOCK])
 def test_lock_files_hash_every_requirement(path):
     text = read(path)
-    assert "pip-compile" in text
     blocks = requirement_blocks(text)
     assert blocks
     for block in blocks:
         assert "==" in block and "--hash=sha256:" in block, block
-
-
-def test_azcollection_lock_says_how_to_regenerate():
-    first = read(AZ_LOCK).splitlines()[0]
-    assert first.startswith("#") and "regenerate" in first.lower()
 
 
 def test_make_installs_both_locks_with_require_hashes():

@@ -8,12 +8,25 @@ from email.message import Message
 from urllib.error import HTTPError
 
 from data import BlobInfo, DataError
-from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, EncodingDetector
+from dinesafe_csv import EncodingDetector
 
-RECENT_FIELDS = ["_id", "phone", "observation", *RECENT_COLUMN_MAP]
-HISTORICAL_FIELDS = ["Rec #", *HISTORICAL_COLUMN_MAP]
-RECENT_HEADER = ",".join(RECENT_FIELDS)
-HIST_HEADER = ",".join(f'"{c}"' for c in HISTORICAL_FIELDS)
+# The header lines of the real files, written out in full on purpose: if
+# Toronto changes a header, the tests should break, not follow the code.
+# Recent Dinesafe.csv:
+RECENT_HEADER = ("_id,unique_id,estId,oldEstId,estName,address,inspectionStatus,phone,inspectionDate,"
+                 "observation,typeDesc,deficiencyDesc,severity,OutcomeDate,OutcomeDesc,amountFined,"
+                 "latitude,longitude")
+# Historical 2001 to 2019: every name in quotes.
+HIST_HEADER = ('"Rec #","Establishment ID","Inspection ID","Establishment Name","Establishment Type",'
+               '"Establishment Address","Latitude","Longitude","Establishment Status",'
+               '"Min. Inspections Per Year","Infraction Details","Inspection Date","Severity","Action",'
+               '"Outcome","Amount Fined"')
+# Historical 2020 to 2022: the first name has a stray extra quote.
+HIST_HEADER_2020_2022 = '"' + HIST_HEADER
+# Historical 2023: no quotes at all.
+HIST_HEADER_2023 = HIST_HEADER.replace('"', "")
+RECENT_FIELDS = RECENT_HEADER.split(",")
+HISTORICAL_FIELDS = HIST_HEADER_2023.split(",")
 
 
 def b64md5(data):
@@ -37,15 +50,28 @@ def _write_dicts(path, fields, rows):
 
 
 def recent_row(est_id, date, **extra):
-    return {"estId": est_id, "estName": f"Place {est_id}",
-            "address": "1 Main St M5V 1A1", "inspectionDate": date,
-            "latitude": "43.6", "longitude": "-79.4", **extra}
+    """A recent-feed row shaped like the real one (8-decimal coordinates,
+    "None" for empty values). Pass any column to override it."""
+    return {"_id": "1", "unique_id": "0e2432862e567ea16f7020ed88c7776c", "estId": est_id, "oldEstId": "None",
+            "estName": "# HASHTAG INDIA RESTAURANT", "address": "1871 O'Connor Dr None M4A 1X1",
+            "inspectionStatus": "Pass", "phone": "4167522786", "inspectionDate": date,
+            "observation": "One or more minor infractions were observed under the Food Premises Regulation during an inspection.",
+            "typeDesc": "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22",
+            "deficiencyDesc": "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT",
+            "severity": "M - Minor", "OutcomeDate": "", "OutcomeDesc": "None", "amountFined": "",
+            "latitude": "43.72198563", "longitude": "-79.30349182", **extra}
 
 
 def historical_row(est_id, date, **extra):
-    return {"Establishment ID": est_id, "Establishment Name": f"Place {est_id}",
-            "Establishment Address": "1 Main St", "Inspection Date": date,
-            "Latitude": "43.6", "Longitude": "-79.4", **extra}
+    """A historical row shaped like the real 2022 one (5-decimal coordinates,
+    empty strings for empty values). Pass any column to override it."""
+    return {"Rec #": "2", "Establishment ID": est_id, "Inspection ID": "104965345",
+            "Establishment Name": "# HASHTAG INDIA RESTAURANT", "Establishment Type": "Food Take Out",
+            "Establishment Address": "1871 O'CONNOR DR", "Latitude": "43.72199", "Longitude": "-79.30349",
+            "Establishment Status": "Conditional Pass", "Min. Inspections Per Year": "3",
+            "Infraction Details": "FOOD PREMISE NOT MAINTAINED WITH FOOD HANDLING ROOM IN SANITARY CONDITION - SEC. 7(1)(E) ",
+            "Inspection Date": date, "Severity": "M - Minor", "Action": "Notice to Comply",
+            "Outcome": "", "Amount Fined": "", **extra}
 
 
 def recent_csv(path, rows):

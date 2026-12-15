@@ -43,12 +43,12 @@ def sp_env(tmp_path, fake_env):
         "DSV_WORKLOAD": "dsv",
         "DSV_REGION_CODE": "cac",
         "DSV_INSTANCE": "001",
-        "ARM_CLIENT_ID": "app-id-1",
+        "ARM_CLIENT_ID": "3f6a9c52-8d17-4be0-a2c4-71e5d0b8f396",
         "ARM_CLIENT_SECRET": "sp-secret",
-        "ARM_TENANT_ID": "tenant-1",
-        "ARM_SUBSCRIPTION_ID": "sub-1",
+        "ARM_TENANT_ID": "b91e47d3-52c8-4a60-9f1b-e3d7a08c4f25",
+        "ARM_SUBSCRIPTION_ID": "7c04e8a1-d6b3-4f92-85a7-2e19f0c3b648",
         "AZURE_CONFIG_DIR": str(tmp_path / "az"),
-        "FAKE_AZ_USER": "app-id-1",  # already signed in, so az_login skips login
+        "FAKE_AZ_USER": "3f6a9c52-8d17-4be0-a2c4-71e5d0b8f396",  # already signed in, so az_login skips login
     }
     return env, log
 

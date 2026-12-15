@@ -55,16 +55,16 @@ def test_result_card_badge_hugs_its_text():
     assert "align-self:" in rule
 
 
-# Unknown statuses get no status-* class, so the badge keeps the var(--border) fallback.
+# Unknown statuses (a real one from the recent feed) get no status-* class, so the badge keeps the var(--border) fallback.
 def test_unknown_status_inspection_card_renders_in_badge(client):
-    html = get_html(client, "/inspections/month?year=2024&m=2", rows_conn([inspection_row(status="Out of Business")]))
-    assert '<strong class="status-badge">OUT OF BUSINESS</strong>' in html
+    html = get_html(client, "/inspections/month?year=2024&m=2", rows_conn([inspection_row(status="Temporarily Not Operating")]))
+    assert '<strong class="status-badge">TEMPORARILY NOT OPERATING</strong>' in html
     assert 'class="est-card "' in html
 
 
 def test_unknown_status_search_result_renders_in_badge(client):
-    html = get_html(client, "/search?q=pizza", search_conn([search_row(status="Out of Business")]))
-    assert '<strong class="status-badge">OUT OF BUSINESS</strong>' in html
+    html = get_html(client, "/search?q=pizza", search_conn([search_row(status="Temporarily Not Operating")]))
+    assert '<strong class="status-badge">TEMPORARILY NOT OPERATING</strong>' in html
     assert 'class="result-card "' in html
 
 

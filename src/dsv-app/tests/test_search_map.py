@@ -3,22 +3,26 @@ import json
 import re
 from unittest.mock import patch
 
+import pytest
+
 import app as app_module
-from db_fakes import get_html, search_conn, search_row
+from db_fakes import REAL_EST_IDS, get_html, search_conn, search_row
 from style_css import STYLE_CSS, css_rule, css_rules, media_block
 
 MAP_JS = STYLE_CSS.with_name("map.js")
 
 
-def _pin_row(n=1, name="Starbucks", status="Pass", unit=None, lat=43.65, lng=-79.38):
-    """One row as returned by the map query's RealDictCursor."""
-    return search_row(n, name, status, unit=unit) | {"latitude": lat, "longitude": lng}
+def _pin_row(n=3, name="ALI'S WRAPS", status="Pass", unit=None, lat=43.659706, lng=-79.396866):
+    """One row as returned by the map query's RealDictCursor. The defaults are the
+    real ALI'S WRAPS (n=3 is its ID in REAL_EST_IDS)."""
+    return search_row(n, name, status, unit=unit) | {
+        "street": "40 St George St", "latitude": lat, "longitude": lng}
 
 
 def _get(client, pins, total=None, rows=None, query_string=None):
-    rows = [search_row(name="Starbucks")] if rows is None else rows
+    rows = [_pin_row()] if rows is None else rows
     conn = search_conn(rows, total=len(pins) if total is None else total, pins=pins)
-    html = get_html(client, "/search", conn, query_string or {"q": "starbucks"})
+    html = get_html(client, "/search", conn, query_string or {"q": "wraps"})
     return html, conn.cursor.return_value
 
 
@@ -30,13 +34,13 @@ def _map_data(html):
 
 def test_map_pin_shape():
     with app_module.app.test_request_context():
-        pin = app_module.map_pin(_pin_row(unit="Unit 2", status="Conditional Pass"))
+        pin = app_module.map_pin(_pin_row(unit="Unit-442", status="Conditional Pass"))
     assert pin == {
-        "lat": 43.65, "lng": -79.38,
-        "name": "Starbucks", "addr": "123 Queen St W Unit 2",
+        "lat": 43.659706, "lng": -79.396866,
+        "name": "ALI'S WRAPS", "addr": "40 St George St Unit-442",
         "status": "Conditional Pass", "cls": "status-conditional",
         "last": "October 3, 2026",
-        "url": "/establishment/001Vo0000000000001",
+        "url": f"/establishment/{REAL_EST_IDS[2]}",
     }
 
 
@@ -49,7 +53,7 @@ def test_map_pin_survives_null_street_status_and_date():
     row = _pin_row(status=None) | {"street": None, "last_inspected": None}
     with app_module.app.test_request_context():
         pin = app_module.map_pin(row)
-        assert app_module.map_pin(row | {"unit": "Unit 2"})["addr"] == "Unit 2"
+        assert app_module.map_pin(row | {"unit": "Unit-442"})["addr"] == "Unit-442"
     assert (pin["addr"], pin["status"], pin["cls"], pin["last"]) == ("", None, "", "—")
 
 
@@ -96,8 +100,8 @@ def test_no_map_when_no_match_has_coordinates(client):
     assert 'id="map"' not in html
 
 
-def test_map_data_escapes_script_close(client):
-    name = "</script><script>alert(1)</script> & 'Joe's'"
+@pytest.mark.parametrize("name", ["</script><script>alert(1)</script> & 'Joe's'", "ALI'S WRAPS"])
+def test_map_data_escapes_script_close(client, name):
     html, _ = _get(client, [_pin_row(name=name)])
     assert "<script>alert(1)" not in html
     assert _map_data(html)[0]["name"] == name
@@ -121,10 +125,10 @@ def test_page_past_end_still_has_map(client):
     assert cur.execute.call_count == 2
 
 
-MAP_SQL = app_module.search_map_query(["starbucks"])[0].as_string(None)
+MAP_SQL = app_module.search_map_query(["wraps"])[0].as_string(None)
 
 
-def _get_later_page(client, total, rows, page="2", q="starbucks"):
+def _get_later_page(client, total, rows, page="2", q="wraps"):
     """GET /search?page=2+: the fake answers the page query, then the count past the end (no map query)."""
     conn = search_conn(rows, total=total, page=int(page))
     return get_html(client, "/search", conn, {"q": q, "page": page}), conn.cursor.return_value
@@ -139,7 +143,7 @@ def test_later_page_skips_map_query(client):
 def test_search_establishments_runs_map_on_page_1():
     conn = search_conn([search_row()], total=80, pins=[_pin_row()])
     with patch("app.psycopg2.connect", return_value=conn):
-        _, _, pins = app_module._search_establishments(["starbucks"], 1)
+        _, _, pins = app_module._search_establishments(["wraps"], 1)
         sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
         assert MAP_SQL in sqls and len(pins) == 1
 
@@ -147,14 +151,14 @@ def test_search_establishments_runs_map_on_page_1():
 def test_search_establishments_skips_map_on_page_2():
     conn = search_conn([search_row()], total=80, page=2)
     with patch("app.psycopg2.connect", return_value=conn):
-        _, rows, pins = app_module._search_establishments(["starbucks"], 2)
+        _, rows, pins = app_module._search_establishments(["wraps"], 2)
         sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
     assert pins == [] and len(rows) == 1 and MAP_SQL not in sqls
 
 
 def test_page_1_map_has_pins_key(client):
-    html, _ = _get(client, [_pin_row()], total=3, query_string={"q": "  starbucks "})
-    assert re.search(r'<div id="map"[^>]* data-pins-key="starbucks"[^>]* hidden>', html)
+    html, _ = _get(client, [_pin_row()], total=3, query_string={"q": "  wraps "})
+    assert re.search(r'<div id="map"[^>]* data-pins-key="wraps"[^>]* hidden>', html)
     assert len(_map_data(html)) == 1
     assert "Showing 1 of 3 on the map." in html
 
@@ -162,7 +166,7 @@ def test_page_1_map_has_pins_key(client):
 def test_later_page_has_empty_hidden_map_with_key(client):
     html, _ = _get_later_page(client, total=80, rows=[search_row()])
     assert "/static/map.js" in html and "leaflet.css" in html
-    assert re.search(r'<div id="map"[^>]* data-pins-key="starbucks"[^>]* hidden>', html)
+    assert re.search(r'<div id="map"[^>]* data-pins-key="wraps"[^>]* hidden>', html)
     assert _map_data(html) == []
     assert "map-note" not in html
     assert 'aria-label="Map of the search results. The list below has the same results."' in html
@@ -172,14 +176,6 @@ def test_map_js_keeps_pins_in_session_storage():
     js = MAP_JS.read_text()
     assert "sessionStorage" in js
     assert "data-pins-key" in js
-
-
-def test_map_query_params(client):
-    _, cur = _get(client, [_pin_row()])
-    _, (pins_sql, pin_params) = (c.args for c in cur.execute.call_args_list)
-    assert "starbucks" not in pins_sql.as_string(None)
-    assert pin_params == ["%starbucks%", "%starbucks%", "starbucks%", app_module.SEARCH_MAP_LIMIT]
-    assert app_module.SEARCH_MAP_LIMIT == 1000
 
 
 def _css_bodies(selector, css=None):

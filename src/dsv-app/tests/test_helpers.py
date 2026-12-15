@@ -5,7 +5,7 @@ import psycopg2
 import pytest
 
 import app as app_module
-from db_fakes import stats_conn
+from db_fakes import REAL_EST_IDS, inspection_row, stats_conn
 from app import (
     DATA_START, build_days, get_adjacent_quarters, get_data_range, get_quarter_bounds, get_quarter_months,
     get_valid_quarters, get_valid_years, parse_year_quarter, quarter_of, sort_rows,
@@ -130,48 +130,49 @@ def test_data_range_falls_back_when_db_unreachable_and_does_not_cache(empty_stat
     assert app_module._stats_cache["fetched_at"] is None
 
 
+# Real infractions from the recent DineSafe feed, as (details, category, severity).
+SANITIZE = ("FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22",
+            "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT", "M - Minor")
+FLOORS = ("FOOD PREMISE NOT MAINTAINED WITH CLEAN FLOORS IN FOOD-HANDLING ROOM - SEC. 7(1)(G)",
+          "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT", "M - Minor")
+THERMOMETER = ("FAIL TO PROVIDE THERMOMETER IN REFRIGERATION EQUIPMENT - SEC. 30(B)",
+               "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT", "S - Significant")
+HAIR = ("FAIL TO ENSURE FOOD HANDLER IN FOOD PREMISE PROTECTS AGAINST CONTAMINATION BY HAIR - SEC.  33(1)(D)",
+        "03. EMPLOYEE HYGIENE AND HANDWASHING", "M - Minor")
+HOT_HOLDING = ("Hot-holding potentially hazardous foods at internal temperature below 60°C - Sec. 30(a)",
+               "01. FOOD TEMPERATURE CONTROL / FOOD PROCESSING", "C - Crucial")
+
+
+def _infraction_row(day, infraction, status="Conditional Pass", **columns):
+    """An inspection_row carrying one (details, category, severity) infraction."""
+    details, category, severity = infraction
+    return inspection_row(day, status=status, details=details, severity=severity,
+                          infraction_category=category, **columns)
+
+
+# A second real establishment, so two rows can land in different groups.
+ALIS_WRAPS = {"establishment_id": REAL_EST_IDS[2], "name": "ALI'S WRAPS"}
+
+
 def test_sort_rows_closed_first():
     rows = [
         {"establishment_status": "Pass", "action": "a"},
         {"establishment_status": "Closed", "action": "b"},
         {"establishment_status": "Conditional Pass", "action": "c"},
+        {"establishment_status": "Temporarily Not Operating", "action": "e"},
         {"establishment_status": None, "action": "d"},
     ]
     result = sort_rows(rows)
+    # Statuses the app doesn't rank (and no status) go after Pass, in their original order.
     assert [r["establishment_status"] for r in result] == [
-        "Closed", "Conditional Pass", "Pass", None
+        "Closed", "Conditional Pass", "Pass", "Temporarily Not Operating", None
     ]
-
-
-def test_sort_rows_pass_last():
-    rows = [
-        {"establishment_status": "Pass", "action": "a"},
-        {"establishment_status": "Conditional Pass", "action": "b"},
-    ]
-    result = sort_rows(rows)
-    assert result[0]["establishment_status"] == "Conditional Pass"
-    assert result[1]["establishment_status"] == "Pass"
-
-
-def _row(d, est_id, status, **extra):
-    row = {
-        "inspection_date": d,
-        "establishment_id": est_id,
-        "establishment_status": status,
-        "establishment_name": f"Est {est_id}",
-        "establishment_address": "1 Main St",
-        "establishment_type": "Restaurant",
-        "infraction_details": None,
-        "severity": None,
-    }
-    row.update(extra)
-    return row
 
 
 def test_build_days_newest_first():
     rows = [
-        _row(date(2024, 1, 2), "1", "Pass"),
-        _row(date(2024, 1, 1), "2", "Closed"),
+        inspection_row(date(2024, 1, 2), status="Pass"),
+        inspection_row(date(2024, 1, 1), status="Closed", **ALIS_WRAPS),
     ]
     start = date(2024, 1, 1)
     end = date(2024, 1, 3)
@@ -183,7 +184,7 @@ def test_build_days_newest_first():
 
 
 def test_build_days_no_data_day_is_empty_list():
-    rows = [_row(date(2024, 1, 1), "1", "Pass")]
+    rows = [inspection_row(date(2024, 1, 1), status="Pass")]
     start = date(2024, 1, 1)
     end = date(2024, 1, 2)
     days = build_days(rows, start, end)
@@ -193,8 +194,8 @@ def test_build_days_no_data_day_is_empty_list():
 
 def test_build_days_establishments_sorted_within_day():
     rows = [
-        _row(date(2024, 1, 1), "1", "Pass"),
-        _row(date(2024, 1, 1), "2", "Closed"),
+        inspection_row(date(2024, 1, 1), status="Pass"),
+        inspection_row(date(2024, 1, 1), status="Closed", **ALIS_WRAPS),
     ]
     start = end = date(2024, 1, 1)
     days = build_days(rows, start, end)
@@ -205,71 +206,63 @@ def test_build_days_establishments_sorted_within_day():
 def test_build_days_groups_infractions_by_establishment():
     d = date(2024, 1, 1)
     rows = [
-        _row(d, "1", "Conditional Pass", infraction_details="Minor thing", severity="M - Minor"),
-        _row(d, "1", "Conditional Pass", infraction_details="Crucial thing", severity="C - Crucial"),
-        _row(d, "2", "Pass"),
+        _infraction_row(d, SANITIZE),
+        _infraction_row(d, HOT_HOLDING),
+        inspection_row(d, status="Pass", **ALIS_WRAPS),
     ]
     days = build_days(rows, d, d)
     groups = days[0][1]
     assert len(groups) == 2
     first = groups[0]
-    assert first["establishment_name"] == "Est 1"
+    assert first["establishment_name"] == "#DESI"
     # infractions sorted most severe first
-    assert [i["infraction_details"] for i in first["infractions"]] == [
-        "Crucial thing", "Minor thing"
-    ]
+    assert [i["infraction_details"] for i in first["infractions"]] == [HOT_HOLDING[0], SANITIZE[0]]
 
 
 def test_build_days_clean_pass_has_no_infractions():
     d = date(2024, 1, 1)
-    days = build_days([_row(d, "1", "Pass")], d, d)
+    days = build_days([inspection_row(d, status="Pass")], d, d)
     assert days[0][1][0]["infractions"] == []
     assert days[0][1][0]["infraction_groups"] == []
 
 
 def test_sort_rows_ties_broken_by_name():
     rows = [
-        {"establishment_status": "Pass", "establishment_name": "Zed Cafe"},
+        {"establishment_status": "Pass", "establishment_name": "ALI'S WRAPS"},
         {"establishment_status": "Pass", "establishment_name": None},
-        {"establishment_status": "Pass", "establishment_name": "Able Diner"},
+        {"establishment_status": "Pass", "establishment_name": "#DESI"},
     ]
-    assert [r["establishment_name"] for r in sort_rows(rows)] == [None, "Able Diner", "Zed Cafe"]
+    assert [r["establishment_name"] for r in sort_rows(rows)] == [None, "#DESI", "ALI'S WRAPS"]
 
 
 def test_build_days_infraction_ties_broken_by_category_then_details():
     d = date(2024, 1, 1)
-    rows = [
-        _row(d, "1", "Pass", infraction_details="b", infraction_category="05", severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="z", infraction_category="02", severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="a", infraction_category="05", severity="M - Minor"),
-    ]
+    rows = [_infraction_row(d, FLOORS), _infraction_row(d, HAIR), _infraction_row(d, SANITIZE)]
     infractions = build_days(rows, d, d)[0][1][0]["infractions"]
-    assert [i["infraction_details"] for i in infractions] == ["z", "a", "b"]
+    # Same severity: category 03 first, then category 05 in details order.
+    assert [i["infraction_details"] for i in infractions] == [HAIR[0], SANITIZE[0], FLOORS[0]]
 
 
 def test_build_days_groups_infractions_by_severity_and_category():
     d = date(2024, 1, 1)
-    rows = [
-        _row(d, "1", "Pass", infraction_details="b", infraction_category="05", severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="c", infraction_category="05", severity="S - Significant"),
-        _row(d, "1", "Pass", infraction_details="a", infraction_category="05", severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="z", infraction_category="02", severity="M - Minor"),
-    ]
+    rows = [_infraction_row(d, FLOORS), _infraction_row(d, THERMOMETER),
+            _infraction_row(d, SANITIZE), _infraction_row(d, HAIR)]
     groups = build_days(rows, d, d)[0][1][0]["infraction_groups"]
     assert [(g["severity"], g["category"], [i["infraction_details"] for i in g["infractions"]])
             for g in groups] == [
-        ("S - Significant", "05", ["c"]),
-        ("M - Minor", "02", ["z"]),
-        ("M - Minor", "05", ["a", "b"]),
+        ("S - Significant", THERMOMETER[1], [THERMOMETER[0]]),
+        ("M - Minor", HAIR[1], [HAIR[0]]),
+        ("M - Minor", SANITIZE[1], [SANITIZE[0], FLOORS[0]]),
     ]
 
 
 def test_build_days_blank_category_forms_one_group():
     d = date(2024, 1, 1)
     rows = [
-        _row(d, "1", "Pass", infraction_details="a", infraction_category=None, severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="b", infraction_category="", severity="M - Minor"),
-        _row(d, "1", "Pass", infraction_details="c", infraction_category=None, severity="M - Minor"),
+        inspection_row(d, details=SANITIZE[0], infraction_category=None, severity="M - Minor"),
+        inspection_row(d, details=FLOORS[0], infraction_category="", severity="M - Minor"),
+        inspection_row(d, details=HAIR[0], infraction_category=None, severity="M - Minor"),
     ]
     groups = build_days(rows, d, d)[0][1][0]["infraction_groups"]
-    assert [[i["infraction_details"] for i in g["infractions"]] for g in groups] == [["a", "b", "c"]]
+    assert [[i["infraction_details"] for i in g["infractions"]] for g in groups] == [
+        [SANITIZE[0], HAIR[0], FLOORS[0]]]

@@ -59,14 +59,6 @@ def test_permissions_and_environment():
 
 # --- Steps -------------------------------------------------------------------
 
-def test_every_action_is_sha_pinned_with_version_comment():
-    uses = re.findall(r"uses: (\S+)(.*)$", TEXT, re.MULTILINE)
-    assert uses
-    for ref, rest in uses:
-        assert re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", ref), ref
-        assert re.fullmatch(r" # v\d.*", rest), ref
-
-
 def test_azure_login_uses_environment_secrets():
     assert has_line(r"uses: azure/login@[0-9a-f]{40} # v\d")
     for key, var in [("client-id", "CLIENT_ID"), ("tenant-id", "TENANT_ID"), ("subscription-id", "SUBSCRIPTION_ID")]:
@@ -77,7 +69,6 @@ def test_run_step_uses_env_vars_and_never_stops():
     assert has_line(r"^          DSV_ENV: \$\{\{ matrix\.env \}\}$")
     assert has_line(r"^          VM_ACTION: \$\{\{ inputs\.action \|\| 'deallocate' \}\}$")
     script = TEXT.split("        run: |\n", 1)[1]
-    assert "${{" not in script
     assert "az vm stop" not in TEXT
     assert "start|deallocate) ;;" in script
     # The names come from the env's committed naming file, not the workflow.

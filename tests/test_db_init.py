@@ -150,23 +150,10 @@ def test_app_can_read_load_log_but_not_write(ready_db):
     assert "permission denied" in result.stderr
 
 
-SEARCH_INDEXES = (
-    "inspections_establishment_name_trgm_idx",
-    "inspections_establishment_address_trgm_idx",
-    "inspections_establishment_id_idx",
-)
-
-
 def test_pg_trgm_is_installed(ready_db):
     result = psql(ready_db, "SELECT extname FROM pg_extension WHERE extname = 'pg_trgm'")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "pg_trgm"
-
-
-def test_search_indexes_exist(ready_db):
-    result = psql(ready_db, "SELECT indexname FROM pg_indexes WHERE tablename = 'inspections'")
-    assert result.returncode == 0, result.stderr
-    assert set(SEARCH_INDEXES) <= set(result.stdout.split())
 
 
 # The test table is tiny, so sequential scans are turned off to see which

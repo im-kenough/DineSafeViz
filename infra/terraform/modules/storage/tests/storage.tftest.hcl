@@ -2,20 +2,20 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_storage_account" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Storage/storageAccounts/stdsvstg02cac001"
     }
   }
   mock_resource "azurerm_storage_container" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02/blobServices/default/containers/dinesafe"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Storage/storageAccounts/stdsvstg02cac001/blobServices/default/containers/dinesafe"
     }
   }
 }
 
 variables {
-  name                = "stdsvstg02"
+  name                = "stdsvstg02cac001"
   location            = "canadacentral"
-  resource_group_name = "rg-dsv-stg02"
+  resource_group_name = "rg-dsv-stg02-cac-001"
   container_name      = "dinesafe"
   allowed_ip          = "203.0.113.7"
   allowed_subnet_ids  = ["/subscriptions/x/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"]

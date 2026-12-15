@@ -10,7 +10,7 @@ case "$1" in
     ;;
   rev-parse)
     [[ -n ${FAKE_GIT_MISSING_REF:-} ]] && exit 1
-    echo "${FAKE_GIT_SHA:-abc1234def5678900000000000000000000000000}"
+    echo "${FAKE_GIT_SHA:-e2aff1360330a2706f3ddf7562d0b739c073064d}"
     ;;
   checkout)
     if [[ -n ${FAKE_GIT_CHECKOUT_FAIL:-} ]]; then

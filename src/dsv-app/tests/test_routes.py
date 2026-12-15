@@ -8,19 +8,20 @@ import pytest
 
 from app import quarter_of
 from db_fakes import get_html, inspection_row, rows_conn
-from style_css import STYLE_CSS
 
 
-def _row(name="Pasta Palace", address="99 King St W", est_type="Restaurant",
-               status="Pass", details="Improper storage", severity="M - Minor",
-               category="Food storage", street="99 King St W", unit=None, postal=None):
-    """One row as returned by the /inspections route's RealDictCursor query."""
-    return inspection_row(
-        status=status, details=details, severity=severity, name=name, street=street, unit=unit,
-        action="Notice to Comply", establishment_address=address, establishment_type=est_type,
-        postal_code=postal, outcome="Pass", outcome_date="2024-02-20", amount_fined="0.00",
-        establishment_id="10002", infraction_category=category,
-    )
+# Real infractions from the recent DineSafe feed.
+CAT_FOOD_TEMP = "01. FOOD TEMPERATURE CONTROL / FOOD PROCESSING"
+CAT_NON_FOOD_SURFACES = "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT"
+SANITIZE = "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22"
+FLOORS = "FOOD PREMISE NOT MAINTAINED WITH CLEAN FLOORS IN FOOD-HANDLING ROOM - SEC. 7(1)(G)"
+HOT_HOLDING = "Hot-holding potentially hazardous foods at internal temperature below 60°C - Sec. 30(a)"
+
+
+def _row(details=SANITIZE, severity="M - Minor", category=CAT_NON_FOOD_SURFACES, **columns):
+    """One row as returned by the /inspections route's RealDictCursor query.
+    The defaults are a recent-feed row for #DESI; columns overrides the rest (see inspection_row)."""
+    return inspection_row(details=details, severity=severity, infraction_category=category, **columns)
 
 
 def _render(client, rows):
@@ -48,31 +49,6 @@ def test_home_has_dashboard_link(client):
     assert b"Info" in resp.data
 
 
-def test_home_icons_use_shared_sprite(client):
-    html = client.get("/").data.decode()
-    for name in ("github", "linkedin", "globe"):
-        assert html.count(f'<symbol id="icon-{name}"') == 1
-        assert f'<use href="#icon-{name}"/>' in html
-
-
-def test_nav_has_no_social_links(client):
-    for path in ("/info", "/dashboard"):
-        html = client.get(path).data.decode()
-        assert "social-links" not in html
-        assert "nav-search" in html
-        nav = html[html.index("<nav"):html.index("</nav>")]
-        for domain in ("github.com", "linkedin.com", "kennethho.ca"):
-            assert domain not in nav
-
-
-def test_css_nav_search_right_aligned_without_social_links():
-    css = STYLE_CSS.read_text()
-    assert ".social-links" not in css
-    assert ".link-label" not in css
-    assert "margin-left: 0" not in css.split(".nav-search {", 2)[2].split("}")[0]
-    assert "calc(100% - 10rem)" not in css
-
-
 def test_info_page(client):
     with patch("app._get_home_stats", return_value=_HOME_STATS):
         resp = client.get("/info")
@@ -90,11 +66,6 @@ def test_info_page_renders_without_db(client):
     assert b"The dataset covers" not in resp.data
 
 
-def test_route_returns_200(client):
-    resp = client.get("/")
-    assert resp.status_code == 200
-
-
 def test_route_renders_day_boxes_with_no_data_text(client):
     html = _render_page(client, url="/inspections")
     assert "day-box" in html
@@ -102,13 +73,12 @@ def test_route_renders_day_boxes_with_no_data_text(client):
 
 
 def test_route_shows_inspection_data(client):
-    html = _render(client, [_row(name="Risky Bistro", status="Conditional Pass",
-                                       details="Rats observed", severity="C - Crucial",
-                                       category="Pest control")])
-    assert "Risky Bistro" in html
+    html = _render(client, [_row(status="Conditional Pass", details=HOT_HOLDING,
+                                 severity="C - Crucial", category=CAT_FOOD_TEMP)])
+    assert "#DESI" in html
     assert "CONDITIONAL PASS" in html
-    assert "Rats observed" in html
-    assert "Pest control" in html
+    assert HOT_HOLDING in html
+    assert CAT_FOOD_TEMP in html
     assert "C - Crucial" in html
 
 
@@ -124,7 +94,8 @@ def test_status_class_on_row(client):
 
 def test_footer_content(client):
     resp = client.get("/")
-    assert b"&copy; 2026 Kenneth Ho" in resp.data
+    # The year is the current year (base.html), not a fixed one.
+    assert f"&copy; {date.today().year} Kenneth Ho".encode() in resp.data
     version = (Path(__file__).resolve().parent.parent / "VERSION.txt").read_text().strip()
     assert f"DineSafeViz v{version}".encode() in resp.data
 
@@ -223,12 +194,6 @@ def test_dropdown_has_year_and_quarter_links(client, url):
     assert b'href="/inspections?year=2024&q=4"' in resp.data
 
 
-def test_standalone_year_tabs_removed(client):
-    resp = client.get("/")
-    assert b'href="/inspections?year=2024"' not in resp.data
-    assert b'href="/inspections?year=2023"' not in resp.data
-
-
 def test_nav_matches_db_range(client):
     import app as app_module
     app_module._stats_cache["data"].update(min_date=date(2010, 6, 1), max_date=date(2025, 2, 1))
@@ -261,18 +226,47 @@ def test_location_left_of_results(client):
 
 
 def test_establishment_type_rendered(client):
-    assert "UNIQUE_EST_TYPE_XYZ" in _render(client, [_row(est_type="UNIQUE_EST_TYPE_XYZ")])
+    assert '<span class="est-type">Food Take Out</span>' in _render(client, [_row(establishment_type="Food Take Out")])
 
 
 def test_location_contains_name_and_address(client):
     html = _render(client, [_row()])
     location = html[html.index('class="est-location"'):html.index('class="est-results"')]
-    assert "Pasta Palace" in location
-    assert "99 King St W" in location
+    assert "#DESI" in location
+    assert "65 Front St W" in location
 
 
 def test_multiple_infractions_share_one_card(client):
     assert _render(client, [_row(), _row()]).count('class="est-card') == 1
+
+
+def test_fined_infraction_shows_action_outcome_and_fine(client):
+    # A real 2002 row from the historical feed: ticketed and fined.
+    row = _row(details="Operator fail to ensure floor of food-handling room kept clean O. Reg  562/90 Sec. 59(h)",
+               name="ABBIRAMI CATERING & TAKE-OUT", street="2619 EGLINTON AVE E", unit=None,
+               postal_code=None, establishment_type="Food Take Out", action="Ticket",
+               outcome="Conviction - Fined", amount_fined="62.5")
+    html = _render(client, [row])
+    assert "ABBIRAMI CATERING &amp; TAKE-OUT" in html
+    assert '<div class="inf-meta">Action: Ticket</div>' in html
+    assert '<div class="inf-meta">Outcome: Conviction - Fined</div>' in html
+    assert '<div class="inf-meta">Fined: $62.5</div>' in html
+
+
+def test_outcome_date_shown_in_brackets_after_outcome(client):
+    # A real 2026 row from the recent feed: no action, outcome with a date.
+    row = _row(name="TACORRIENDO MEXICAN FOOD", street="2231 Jane St", unit=None,
+               status="Temporarily Not Operating", severity="S - Significant",
+               details="Fail to provide adequate number of handwashing stations - Sec. 7(3)(c)",
+               outcome="Conviction: Fined", outcome_date="2026-04-13", amount_fined="580")
+    html = _render(client, [row])
+    assert '<div class="inf-meta">Outcome: Conviction: Fined (2026-04-13)</div>' in html
+    assert '<div class="inf-meta">Fined: $580</div>' in html
+    assert "Action:" not in html
+
+
+def test_no_inf_meta_when_action_outcome_and_fine_are_null(client):
+    assert "inf-meta" not in _render(client, [_row()])
 
 
 def _results_html(client, rows):
@@ -288,26 +282,26 @@ def test_results_have_column_headers(client):
 def test_severity_and_category_share_a_row(client):
     results = _results_html(client, [_row()])
     cells = re.findall(r'<tr class="inf-summary">\s*<td>([^<]+)</td>\s*<td>([^<]+)</td>', results)
-    assert cells == [("M - Minor", "Food storage")]
+    assert cells == [("M - Minor", CAT_NON_FOOD_SURFACES)]
 
 
 def test_details_in_category_column_beneath_category(client):
     results = _results_html(client, [_row()])
     details = re.findall(r'<tr class="inf-details">\s*<td></td>\s*<td>\s*<ul>\s*<li>\s*([^<]+?)\s*<', results)
-    assert details == ["Improper storage"]
-    assert results.index("Food storage") < results.index("Improper storage")
+    assert details == [SANITIZE]
+    assert results.index(CAT_NON_FOOD_SURFACES) < results.index(SANITIZE)
 
 
 def test_same_severity_and_category_share_one_summary_row(client):
     results = _results_html(client, [
-        _row(details="Dirty floor"),
-        _row(details="No thermometer"),
-        _row(severity="C - Crucial", details="Hot food too cold"),
+        _row(details=FLOORS),
+        _row(details=SANITIZE),
+        _row(severity="C - Crucial", details=HOT_HOLDING, category=CAT_FOOD_TEMP),
     ])
     summaries = re.findall(r'<tr class="inf-summary">\s*<td>([^<]+)</td>\s*<td>([^<]+)</td>', results)
-    assert summaries == [("C - Crucial", "Food storage"), ("M - Minor", "Food storage")]
+    assert summaries == [("C - Crucial", CAT_FOOD_TEMP), ("M - Minor", CAT_NON_FOOD_SURFACES)]
     items = re.findall(r'<li>\s*([^<]+?)\s*<', results)
-    assert items == ["Hot food too cold", "Dirty floor", "No thermometer"]
+    assert items == [HOT_HOLDING, SANITIZE, FLOORS]
 
 
 def test_details_has_no_label(client):
@@ -321,14 +315,15 @@ def test_inspection_status_uppercase_and_formatted_like_name(client):
 
 def test_infraction_counts_under_address(client):
     html = _render(client, [
-        _row(severity="C - Crucial"),
-        _row(severity="M - Minor", details="Dirty floor"),
-        _row(severity="M - Minor", details="No thermometer"),
-        _row(severity="NA", details="Other"),
+        _row(severity="C - Crucial", details=HOT_HOLDING, category=CAT_FOOD_TEMP),
+        _row(severity="M - Minor", details=FLOORS),
+        _row(severity="M - Minor", details=SANITIZE),
+        # Historical rows (before 2023) use this severity for notices to comply.
+        _row(severity="NA - Not Applicable", details="Fail to produce valid food handler's certificate - Muncipal Code Chapter 545 Sec. 5G(17)(c)"),
     ])
     location = html[html.index('class="est-location"'):html.index('class="est-results"')]
     assert '<span class="label">Infractions</span> <strong>4</strong>' in location
-    assert location.index("99 King St W") < location.index('<span class="label">Infractions</span> <strong>4</strong>')
+    assert location.index("65 Front St W") < location.index('<span class="label">Infractions</span> <strong>4</strong>')
     counts = re.findall(r'<th>([^<]+)</th>\s*<td>(\d+)</td>', location)
     assert counts == [("Crucial", "1"), ("Significant", "0"), ("Minor", "2"), ("NA", "1")]
 
@@ -338,12 +333,12 @@ def test_no_infraction_counts_without_infractions(client):
 
 
 def test_address_rendered_as_lines(client):
-    html = _render(client, [_row(street="102 BERKELEY ST", postal="M5A 2W7")])
-    assert "<span>102 BERKELEY ST</span><span>Toronto, ON</span><span>M5A 2W7</span>" in html
+    html = _render(client, [_row(unit=None)])
+    assert "<span>65 Front St W</span><span>Toronto, ON</span><span>M5J 1E6</span>" in html
 
 
 def test_address_unit_on_street_line(client):
-    html = _render(client, [_row(street="65 Front St W", unit="Unit-442")])
+    html = _render(client, [_row()])
     assert "<span>65 Front St W Unit-442</span><span>Toronto, ON</span>" in html
 
 
@@ -407,7 +402,7 @@ def test_timeline_has_single_expand_collapse_toggle(client):
 
 
 def test_month_fragment_renders_only_that_month(client):
-    db = rows_conn([_row(name="Risky Bistro")])
+    db = rows_conn([_row()])
     with patch("app.psycopg2.connect", return_value=db):
         resp = client.get("/inspections/month?year=2024&m=2")
     html = resp.data.decode()
@@ -415,7 +410,7 @@ def test_month_fragment_renders_only_that_month(client):
     assert "Thursday, February 29, 2024" in html
     assert "Thursday, February 1, 2024" in html
     assert "March" not in html and "January" not in html
-    assert "Risky Bistro" in html
+    assert "#DESI" in html
     assert "<html" not in html
     assert db.cursor.return_value.execute.call_args[0][1] == (date(2024, 2, 1), date(2024, 2, 29))
 

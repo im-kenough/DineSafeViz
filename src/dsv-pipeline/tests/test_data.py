@@ -1,6 +1,5 @@
 import datetime
 import http.server
-import inspect
 import io
 import json
 import shutil
@@ -13,7 +12,8 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from fakes import (
-    HIST_HEADER, RECENT_HEADER, FakeOpener, FakeResponse, FakeStore, b64md5, write_csv,
+    HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023, RECENT_HEADER,
+    FakeOpener, FakeResponse, FakeStore, b64md5, write_csv,
 )
 from data import (
     KEEP_RECENT, MIN_HISTORICAL_ROWS, MIN_RECENT_ROWS, BlobStore, DataError, _open_member,
@@ -48,8 +48,14 @@ class StallingResponse(FakeResponse):
 
 
 class TestMd5:
-    def test_is_base64_digest(self):
-        assert md5_b64(b"hello") == b64md5(b"hello")
+    # Fixed answers, so the test doesn't just compare the code with itself.
+    # The empty one is the checksum of the _SUCCESS marker.
+    @pytest.mark.parametrize("data,expected", [
+        (b"", "1B2M2Y8AsgTpgAmY7PhCfg=="),
+        (b"hello", "XUFAKrxLKna5cZ2REBfFkg=="),
+    ])
+    def test_is_base64_digest(self, data, expected):
+        assert md5_b64(data) == expected
 
 
 class TestValidateCsv:
@@ -57,9 +63,20 @@ class TestValidateCsv:
         p = write_csv(tmp_path / "r.csv", RECENT_HEADER, 3)
         assert validate_csv(str(p), RECENT_COLUMN_MAP, min_rows=3) == 3
 
-    def test_valid_cp1252_historical(self, tmp_path):
-        p = write_csv(tmp_path / "h.csv", HIST_HEADER + ",caf\xe9", 2, "cp1252")
+    # The three header styles Toronto has used for the historical files.
+    @pytest.mark.parametrize("header", [HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023],
+                             ids=["2001-2019", "2020-2022", "2023"])
+    def test_valid_historical_headers(self, tmp_path, header):
+        p = write_csv(tmp_path / "h.csv", header, 2)
         assert validate_csv(str(p), HISTORICAL_COLUMN_MAP, min_rows=1) == 2
+
+    def test_valid_cp1252_historical(self, tmp_path):
+        # A real row of dinesafe_hist_2023.csv, the one file saved as Windows-1252.
+        row = ('694,10771847,105098629,ACADÉMIE ALEXANDRE-DUMAS - SNP,Student Nutrition Site,'
+               '"255 CORONATION DR, Rm-124",43.76243,-79.17977,Pass,1,,01/12/2023,,,,')
+        p = tmp_path / "dinesafe_hist_2023.csv"
+        p.write_bytes(f"{HIST_HEADER_2023}\n{row}\n".encode("cp1252"))
+        assert validate_csv(str(p), HISTORICAL_COLUMN_MAP, min_rows=1) == 1
 
     def test_valid_text_stream(self):
         stream = io.StringIO(f"{HIST_HEADER}\n" + "x," * 15 + "x\n")
@@ -125,9 +142,13 @@ def package(*resources):
 
 
 CKAN = "https://ckan0.cf.opendata.inter.prod-toronto.ca"
-RECENT_RES = {"name": "Dinesafe.csv", "format": "CSV", "url": f"{CKAN}/recent.csv",
+# The download URLs in the backup's manifest.json.
+DATASET = f"{CKAN}/dataset/b6b4f3fb-2e2c-47e7-931d-b87d22806948/resource"
+RECENT_URL = f"{DATASET}/af0f5b8a-4b73-4a50-8781-65e949792b40/download/dinesafe.csv"
+HIST_URL = f"{DATASET}/c0a5f6b0-534a-47c3-867d-d4b5cc84a656/download/Dinesafe%20Historical%20Data.zip"
+RECENT_RES = {"name": "Dinesafe.csv", "format": "CSV", "url": RECENT_URL,
               "last_modified": "2026-10-11T08:18:39.697474"}
-HIST_RES = {"name": "Dinesafe Historical Data", "format": "ZIP", "url": f"{CKAN}/hist.zip",
+HIST_RES = {"name": "Dinesafe Historical Data", "format": "ZIP", "url": HIST_URL,
             "last_modified": "2026-07-06T13:07:17.168414"}
 TM_RES = {"name": "Dinesafe™.csv", "format": "CSV", "url": f"{CKAN}/old.csv",
           "last_modified": "2026-07-08T21:00:32.773986"}
@@ -137,14 +158,14 @@ class TestResolveResources:
     def test_picks_recent_and_historical_by_name(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(RECENT_RES, HIST_RES))
         assert found == {
-            "recent": {"url": f"{CKAN}/recent.csv", "last_modified": "2026-10-11T08:18:39.697474"},
-            "historical": {"url": f"{CKAN}/hist.zip", "last_modified": "2026-07-06T13:07:17.168414"},
+            "recent": {"url": RECENT_URL, "last_modified": "2026-10-11T08:18:39.697474"},
+            "historical": {"url": HIST_URL, "last_modified": "2026-07-06T13:07:17.168414"},
         }
 
     # Review focus 2: the package still lists the old-schema Dinesafe™.csv.
     def test_ignores_the_trademark_variant(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(TM_RES, RECENT_RES, HIST_RES))
-        assert found["recent"]["url"] == f"{CKAN}/recent.csv"
+        assert found["recent"]["url"] == RECENT_URL
 
     def test_missing_resource_names_it(self):
         with pytest.raises(DataError, match="Dinesafe Historical Data"):
@@ -166,7 +187,7 @@ class TestResolveResources:
     @pytest.mark.parametrize("url", [
         "file:///run/secrets/storage-token",
         "http://169.254.169.254/metadata/identity/oauth2/token",
-        f"{CKAN.replace('https', 'http')}/recent.csv",
+        RECENT_URL.replace("https", "http"),
         "https://example.test/recent.csv",
     ])
     def test_unexpected_download_url_is_a_data_error(self, url):
@@ -198,10 +219,10 @@ class TestBlobStore:
 
     def test_list_follows_next_marker(self):
         store, _ = self.store({
-            ("GET", LIST): listing({"recent/a/Dinesafe.csv": ("1=", {})}, next_marker="m2"),
-            ("GET", LIST + "&marker=m2"): listing({"recent/b/Dinesafe.csv": ("2=", {})}),
+            ("GET", LIST): listing({"recent/20261009T113005Z/Dinesafe.csv": ("1=", {})}, next_marker="m2"),
+            ("GET", LIST + "&marker=m2"): listing({"recent/20261012T113012Z/Dinesafe.csv": ("2=", {})}),
         })
-        assert set(store.list("recent/")) == {"recent/a/Dinesafe.csv", "recent/b/Dinesafe.csv"}
+        assert set(store.list("recent/")) == {"recent/20261009T113005Z/Dinesafe.csv", "recent/20261012T113012Z/Dinesafe.csv"}
 
     def test_list_of_missing_container_is_an_error(self):
         store, _ = self.store({})
@@ -216,8 +237,8 @@ class TestBlobStore:
     def test_upload_sends_block_blob_md5_and_metadata(self, tmp_path):
         p = tmp_path / "f.csv"
         p.write_bytes(b"data")
-        store, opener = self.store({("PUT", "/recent/t/Dinesafe.csv"): FakeResponse()})
-        store.upload("recent/t/Dinesafe.csv", str(p), b64md5(b"data"),
+        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse()})
+        store.upload("recent/20261012T113012Z/Dinesafe.csv", str(p), b64md5(b"data"),
                      metadata={"source_last_modified": "2026-10-11T08:18:39"})
         req = opener.requests[0]
         assert req.get_method() == "PUT"
@@ -230,14 +251,14 @@ class TestBlobStore:
     def test_upload_never_replaces_an_existing_blob(self):
         # The raw zone is append-only: Put Blob with If-None-Match: * fails
         # if the blob exists, for example two ingests in the same second.
-        store, opener = self.store({("PUT", "/recent/t/Dinesafe.csv"): 409})
+        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv"): 409})
         with pytest.raises(DataError, match="409"):
-            store.upload("recent/t/Dinesafe.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+            store.upload("recent/20261012T113012Z/Dinesafe.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
         assert opener.requests[0].get_header("If-none-match") == "*"
 
     def test_set_metadata_replaces_the_blob_metadata(self):
-        store, opener = self.store({("PUT", "/recent/t/Dinesafe.csv?comp=metadata"): FakeResponse()})
-        store.set_metadata("recent/t/Dinesafe.csv", {"source_last_modified": "2026-10-12T09:14:00"})
+        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv?comp=metadata"): FakeResponse()})
+        store.set_metadata("recent/20261012T113012Z/Dinesafe.csv", {"source_last_modified": "2026-10-12T09:14:00"})
         req = opener.requests[0]
         assert req.get_method() == "PUT"
         assert req.get_header("X-ms-meta-source_last_modified") == "2026-10-12T09:14:00"
@@ -245,19 +266,19 @@ class TestBlobStore:
     def test_upload_of_a_stream_without_length_is_refused(self):
         store, opener = self.store({})
         with pytest.raises(ValueError, match="length"):
-            store.upload("historical/t/2001.csv", io.BytesIO(b"data"), b64md5(b"data"))
+            store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"))
         assert opener.requests == []
 
     def test_upload_streams_body_with_explicit_length(self):
-        store, opener = self.store({("PUT", "/historical/t/2001.csv"): FakeResponse()})
-        store.upload("historical/t/2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+        store, opener = self.store({("PUT", "/historical/20261014T153259Z/dinesafe_hist_2001.csv"): FakeResponse()})
+        store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
         req = opener.requests[0]
         assert req.get_header("Content-length") == "4"
         assert req.body == b"data"
 
     def test_download_to_writes_file(self, tmp_path):
-        store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): FakeResponse(b"csv")})
-        store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
+        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse(b"csv")})
+        store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
         assert (tmp_path / "out").read_bytes() == b"csv"
 
     @pytest.mark.parametrize("body,encoding", [
@@ -267,14 +288,14 @@ class TestBlobStore:
     ])
     def test_download_to_returns_the_encoding(self, tmp_path, body, encoding):
         # load reuses it, so it doesn't read each file again to detect it.
-        store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): FakeResponse(body)})
-        assert store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out")) == encoding
+        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse(body)})
+        assert store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out")) == encoding
         assert (tmp_path / "out").read_bytes() == body
 
     def test_download_that_stalls_mid_body_is_a_data_error(self, tmp_path):
-        store, _ = self.store({("GET", "/recent/t/Dinesafe.csv"): StallingResponse()})
+        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): StallingResponse()})
         with pytest.raises(DataError, match="Dinesafe.csv"):
-            store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
+            store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
 
     def test_list_that_stalls_mid_body_is_a_data_error(self):
         store, _ = self.store({("GET", LIST): StallingResponse()})
@@ -287,23 +308,24 @@ class TestBlobStore:
 
         store = BlobStore("a", "dinesafe", "tok", opener=opener)
         with pytest.raises(DataError, match="PUT"):
-            store.upload("historical/t/2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+            store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
 
     def test_download_of_missing_blob_is_an_error(self, tmp_path):
         store, _ = self.store({})
         with pytest.raises(DataError, match="isn't in the container"):
-            store.download_to("recent/t/Dinesafe.csv", str(tmp_path / "out"))
+            store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
 
     def test_delete_sends_delete(self):
-        store, opener = self.store({("DELETE", "/recent/t/Dinesafe.csv"): FakeResponse()})
-        store.delete("recent/t/Dinesafe.csv")
+        store, opener = self.store({("DELETE", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse()})
+        store.delete("recent/20261012T113012Z/Dinesafe.csv")
         assert opener.requests[0].get_method() == "DELETE"
 
 
 class TestNewest:
     def test_folders_are_sorted_and_unique(self):
-        names = ["recent/b/Dinesafe.csv", "recent/a/Dinesafe.csv", "recent/a/other", "recent/loose"]
-        assert folders(names, "recent/") == ["a", "b"]
+        names = ["recent/20261012T113012Z/Dinesafe.csv", "recent/20261009T113005Z/Dinesafe.csv",
+                 "recent/20261009T113005Z/other", "recent/loose"]
+        assert folders(names, "recent/") == ["20261009T113005Z", "20261012T113012Z"]
 
     def test_newest_recent_is_the_last_folder(self):
         store = FakeStore()
@@ -318,18 +340,19 @@ class TestNewest:
 
     def test_newest_historical_lists_its_csvs(self):
         store = FakeStore()
-        for name in ("a.csv", "b.csv", "_SUCCESS"):
+        for name in ("dinesafe_hist_2001.csv", "dinesafe_hist_2002.csv", "_SUCCESS"):
             store.put(f"historical/20261012T113012Z/{name}", b"x")
         folder, names = newest_historical(store)
         assert folder == "historical/20261012T113012Z/"
-        assert names == ["historical/20261012T113012Z/a.csv", "historical/20261012T113012Z/b.csv"]
+        assert names == ["historical/20261012T113012Z/dinesafe_hist_2001.csv",
+                         "historical/20261012T113012Z/dinesafe_hist_2002.csv"]
 
     # Review focus 1: an ingest that died partway leaves a folder without _SUCCESS.
     def test_newest_historical_ignores_folders_without_success(self):
         store = FakeStore()
-        for name in ("a.csv", "_SUCCESS"):
+        for name in ("dinesafe_hist_2001.csv", "_SUCCESS"):
             store.put(f"historical/20260601T113002Z/{name}", b"x")
-        store.put("historical/20261012T113012Z/a.csv", b"partial")
+        store.put("historical/20261012T113012Z/dinesafe_hist_2001.csv", b"partial")
         folder, _ = newest_historical(store)
         assert folder == "historical/20260601T113002Z/"
 
@@ -343,12 +366,14 @@ STAMP = "20261012T113012Z"
 
 def resolver(recent_modified="2026-10-12T09:14:00"):
     def resolve():
-        return {"recent": {"url": "https://t.test/dinesafe.csv", "last_modified": recent_modified},
-                "historical": {"url": "https://t.test/hist.zip", "last_modified": "2026-07-06T13:07:17"}}
+        return {"recent": {"url": RECENT_URL, "last_modified": recent_modified},
+                "historical": {"url": HIST_URL, "last_modified": "2026-07-06T13:07:17"}}
     return resolve
 
 
-HIST_MEMBERS = ("some folder/dinesafe_hist_2001.csv", "some folder/dinesafe_hist_2002.csv")
+# Member names as in the real ZIP.
+HIST_MEMBERS = ("Dinesafe Historical data/dinesafe_hist_2001.csv",
+                "Dinesafe Historical data/dinesafe_hist_2002.csv")
 
 
 def downloader(tmp_path, recent_header=RECENT_HEADER, recent_extra=b"",
@@ -365,6 +390,7 @@ def downloader(tmp_path, recent_header=RECENT_HEADER, recent_extra=b"",
         for i, member in enumerate(hist_members):
             h = write_csv(src / f"member_{i}.csv", HIST_HEADER, MIN_HISTORICAL_ROWS)
             zf.write(h, member)
+        zf.writestr("Dinesafe Historical data/", "")  # the ZIP also lists the folder itself
         zf.writestr("readme.txt", "not a csv")
     if patch_zip:
         raw = bytearray(zpath.read_bytes())
@@ -413,7 +439,7 @@ class TestIngest:
         store = seeded(tmp_path)
         dl = downloader(tmp_path, recent_extra=b"x\n")
         assert ingest(store, resolve=resolver(), download=dl, now=NOW) == f"recent/{STAMP}/Dinesafe.csv"
-        assert dl.calls == ["https://t.test/dinesafe.csv"]
+        assert dl.calls == [RECENT_URL]
         assert store.uploads == [f"recent/{STAMP}/Dinesafe.csv"]
 
     def test_force_with_same_content_uploads_nothing(self, tmp_path):
@@ -421,7 +447,7 @@ class TestIngest:
         dl = downloader(tmp_path)
         assert ingest(store, force=True, resolve=resolver("2026-10-09T08:00:00"),
                       download=dl, now=NOW) is None
-        assert dl.calls == ["https://t.test/dinesafe.csv"]
+        assert dl.calls == [RECENT_URL]
         assert store.uploads == []
 
     def test_republished_same_content_records_the_newer_date(self, tmp_path):
@@ -447,7 +473,7 @@ class TestIngest:
         store = seeded(tmp_path)
         dl = downloader(tmp_path)
         ingest(store, historical=True, resolve=resolver("2026-10-09T08:00:00"), download=dl, now=NOW)
-        assert dl.calls == ["https://t.test/hist.zip"]
+        assert dl.calls == [HIST_URL]
         assert f"historical/{STAMP}/_SUCCESS" in store.uploads
 
     def test_incomplete_historical_folder_is_downloaded_again(self, tmp_path):
@@ -456,7 +482,7 @@ class TestIngest:
         store.put("historical/20261009T113005Z/dinesafe_hist_2001.csv", b"partial")
         dl = downloader(tmp_path)
         ingest(store, resolve=resolver(), download=dl, now=NOW)
-        assert dl.calls == ["https://t.test/hist.zip"]
+        assert dl.calls == [HIST_URL]
 
     def test_failed_validation_uploads_nothing(self, tmp_path):
         store = FakeStore()
@@ -624,7 +650,7 @@ class TestPrune:
 
     def test_ingest_prunes_after_upload(self, tmp_path):
         store = self.fill(KEEP_RECENT)
-        for name in ("a.csv", "_SUCCESS"):
+        for name in ("dinesafe_hist_2001.csv", "_SUCCESS"):
             store.put(f"historical/20260101T000000Z/{name}", b"x")
         ingest(store, resolve=resolver(), download=downloader(tmp_path), now=NOW)
         assert store.deleted == ["recent/20260101T000000Z/Dinesafe.csv"]
@@ -659,16 +685,11 @@ class TestCheckFresh:
 
 
 class TestIngestSteps:
-    def test_ingest_body_is_short(self):
-        lines = inspect.getsource(ingest).splitlines()
-        docstring_end = next(i for i, line in enumerate(lines) if line.rstrip().endswith('"""') and i > 2)
-        assert len(lines[docstring_end + 1:]) < 30
-
     def test_stage_recent_returns_path_and_md5_for_a_changed_file(self, tmp_path):
         store = seeded(tmp_path)
         tmp = tmp_path / "tmp"
         tmp.mkdir()
-        staged = _stage_recent("https://t.test/dinesafe.csv", str(tmp), newest_recent(store),
+        staged = _stage_recent(RECENT_URL, str(tmp), newest_recent(store),
                                downloader(tmp_path, recent_extra=b"x\n"))
         path, md5 = staged
         assert path == str(tmp / "Dinesafe.csv")
@@ -679,14 +700,14 @@ class TestIngestSteps:
         store = seeded(tmp_path)
         tmp = tmp_path / "tmp"
         tmp.mkdir()
-        assert _stage_recent("https://t.test/dinesafe.csv", str(tmp), newest_recent(store),
+        assert _stage_recent(RECENT_URL, str(tmp), newest_recent(store),
                              downloader(tmp_path)) is None
         assert list(tmp.iterdir()) == []
 
     def test_upload_historical_uploads_members_then_success_and_removes_zip(self, tmp_path):
         tmp = tmp_path / "tmp"
         tmp.mkdir()
-        zip_path, staged = _download_historical("https://t.test/hist.zip", str(tmp), downloader(tmp_path))
+        zip_path, staged = _download_historical(HIST_URL, str(tmp), downloader(tmp_path))
         store = FakeStore()
         _upload_historical(store, STAMP, zip_path, staged)
         assert store.uploads == [

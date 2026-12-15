@@ -37,9 +37,9 @@ def test_results_section_css_has_divider_and_padding():
 
 
 def test_establishment_heading_splits_address_and_summary(client):
-    rows = [inspection_row(date(2019, 3, 4)), inspection_row(date(2026, 10, 3), unit="Unit 2")]
+    rows = [inspection_row(date(2019, 3, 4)), inspection_row(date(2026, 10, 3))]
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn(rows))
-    spans = ('<span class="heading-address">123 Queen St W Unit 2, Toronto, ON</span>'
+    spans = ('<span class="heading-address">65 Front St W Unit-442, Toronto, ON</span>'
              '<span class="heading-dates">2 inspections, March 4, 2019 to October 3, 2026</span>')
     assert spans in html
     heading = re.search(r'<h2 class="page-heading">(.*?)</h2>', html, flags=re.S).group(1)

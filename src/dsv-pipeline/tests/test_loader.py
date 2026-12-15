@@ -2,7 +2,10 @@ import pytest
 
 import dinesafe_csv
 import loader
-from fakes import FakeStore, historical_csv, historical_row, recent_csv, recent_row
+from fakes import (
+    HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023,
+    FakeStore, historical_csv, historical_row, recent_csv, recent_row,
+)
 
 from dinesafe_csv import (
     HISTORICAL_COLUMN_MAP,
@@ -40,15 +43,12 @@ class TestNormalize:
     def test_regular_value_unchanged(self):
         assert normalize("Pass") == "Pass"
 
-    def test_whitespace_only_preserved(self):
-        assert normalize("  ") == "  "
-
 
 class TestScanRecent:
     # The first pass over the recent CSV, so the second pass can stream.
     def test_cutoff_is_the_earliest_date_skipping_blanks(self, tmp_path):
-        p = recent_csv(tmp_path / "r.csv", [recent_row("1", "2024-03-06"), recent_row("2", ""),
-                                            recent_row("3", "2023-11-10")])
+        p = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "2026-04-21"), recent_row("001Vo000013QjdPIAS", ""),
+                                            recent_row("001Vo000013QgY0IAK", "2023-11-10")])
         scan = scan_recent(str(p))
         assert (scan.cutoff, scan.total) == ("2023-11-10", 3)
 
@@ -64,34 +64,35 @@ class TestScanRecent:
         # Recent addresses always end in a postal code or "None"; anything
         # else means the upstream format has drifted.
         p = recent_csv(tmp_path / "r.csv", [
-            recent_row("1", "2024-01-01", address="65 Front St W Unit-442 M5J 1E6"),
-            recent_row("2", "2024-01-01", address="102 Fort York Blvd None None"),
-            recent_row("3", "2024-01-01", address="65 Front St W, Toronto ON"),
-            recent_row("4", "2024-01-01", address=""),
+            recent_row("001Vo000013QjzHIAS", "2026-01-09", address="65 Front St W Unit-442 M5J 1E6"),
+            recent_row("001Vo000013QjzHIAS", "2026-01-09", address="102 Fort York Blvd None None"),
+            recent_row("001Vo000013QjzHIAS", "2026-01-09", address="65 Front St W, Toronto ON"),
+            recent_row("001Vo000013QjzHIAS", "2026-01-09", address=""),
         ])
         scan_recent(str(p))
         assert "Unparsed recent addresses: 1" in capsys.readouterr().out
 
     def test_no_dates_is_an_error(self, tmp_path):
-        p = recent_csv(tmp_path / "r.csv", [recent_row("1", "")])
+        p = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "")])
         with pytest.raises(DataError, match="no inspection dates"):
             scan_recent(str(p))
 
 
 class TestMapHistoricalRow:
     SAMPLE_ROW = {
+        # A real row of dinesafe_hist_2022.csv: a pass with nothing to report.
         "Rec #": "1",
-        "Establishment ID": "10500438",
-        "Inspection ID": "103743023",
-        "Establishment Name": "1 PLUS 1 PIZZA",
-        "Establishment Type": "Food Take Out",
-        "Establishment Address": "361 OAKWOOD AVE",
-        "Latitude": "43.68725",
-        "Longitude": "-79.43842",
+        "Establishment ID": "10657713",
+        "Inspection ID": "104953972",
+        "Establishment Name": "NEW KANTAMANTO MARKET",
+        "Establishment Type": "Food Depot",
+        "Establishment Address": "266 EDDYSTONE AVE, Unit-0",
+        "Latitude": "43.74791",
+        "Longitude": "-79.52219",
         "Establishment Status": "Pass",
         "Min. Inspections Per Year": "2",
         "Infraction Details": "",
-        "Inspection Date": "2016-06-03",
+        "Inspection Date": "2022-04-05",
         "Severity": "",
         "Action": "",
         "Outcome": "",
@@ -100,7 +101,7 @@ class TestMapHistoricalRow:
 
     def test_maps_establishment_id(self):
         result = map_row(self.SAMPLE_ROW, HISTORICAL_COLUMN_MAP)
-        assert result["establishment_id"] == "10500438"
+        assert result["establishment_id"] == "10657713"
 
     def test_discards_rec_number(self):
         result = map_row(self.SAMPLE_ROW, HISTORICAL_COLUMN_MAP)
@@ -134,23 +135,45 @@ class TestMapRecentRow:
     # removes actionDesc.
     SAMPLE_ROW = {
         "_id": "1",
-        "unique_id": "168f86274045194142c0e7c381ccb75d",
+        "unique_id": "0e2432862e567ea16f7020ed88c7776c",
         "estId": "001Vo000013QjdPIAS",
         "oldEstId": "10752656",
-        "estName": "HASHTAG INDIA RESTAURANT",
+        "estName": "# HASHTAG INDIA RESTAURANT",
         "address": "1871 O'Connor Dr None M4A 1X1",
         "inspectionStatus": "Pass",
         "phone": "4167522786",
-        "inspectionDate": "2024-03-06",
-        "observation": "One or more minor infractions were observed.",
-        "typeDesc": "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED",
-        "deficiencyDesc": "05. MAINTENANCE / SANITATION",
+        "inspectionDate": "2026-04-21",
+        "observation": "One or more minor infractions were observed under the Food Premises Regulation during an inspection.",
+        "typeDesc": "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22",
+        "deficiencyDesc": "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT",
         "severity": "M - Minor",
         "OutcomeDate": "",
         "OutcomeDesc": "None",
         "amountFined": "",
-        "latitude": "43.72199",
-        "longitude": "-79.30349",
+        "latitude": "43.72198563",
+        "longitude": "-79.30349182",
+    }
+
+    # A real "Pass" row with no infraction: the feed writes the text "None".
+    PASS_ROW = {
+        "_id": "115293",
+        "unique_id": "652ab0bf6f2992f6fe1dbe3c08f08bb9",
+        "estId": "001Vo000013Qna7IAC",
+        "oldEstId": "10820991",
+        "estName": "10 DEAN",
+        "address": "21 Dalhousie St Flr-MAIN M5B 2A5",
+        "inspectionStatus": "Pass",
+        "phone": "4166693025",
+        "inspectionDate": "2024-08-14",
+        "observation": "No infractions were observed under the Food Premises Regulation during an inspection.",
+        "typeDesc": "None",
+        "deficiencyDesc": "None",
+        "severity": "None",
+        "OutcomeDate": "",
+        "OutcomeDesc": "None",
+        "amountFined": "",
+        "latitude": "43.654",
+        "longitude": "-79.3751",
     }
 
     def test_maps_establishment_id(self):
@@ -171,12 +194,12 @@ class TestMapRecentRow:
     def test_maps_recent_only_columns(self):
         result = map_row(self.SAMPLE_ROW, RECENT_COLUMN_MAP)
         assert result["establishment_status"] == "Pass"
-        assert result["unique_id"] == "168f86274045194142c0e7c381ccb75d"
+        assert result["unique_id"] == "0e2432862e567ea16f7020ed88c7776c"
 
     def test_maps_infraction_and_observation(self):
         result = map_row(self.SAMPLE_ROW, RECENT_COLUMN_MAP)
-        assert result["infraction_details"] == "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED"
-        assert result["infraction_category"] == "05. MAINTENANCE / SANITATION"
+        assert result["infraction_details"] == "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22"
+        assert result["infraction_category"] == "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT"
 
     def test_maps_severity(self):
         # Severity is now present in the recent feed (was historical-only before).
@@ -196,6 +219,14 @@ class TestMapRecentRow:
     def test_none_string_becomes_none(self):
         result = map_row(self.SAMPLE_ROW, RECENT_COLUMN_MAP)
         assert result["outcome"] is None
+
+    def test_pass_without_infraction_has_no_infraction_values(self):
+        result = map_row(self.PASS_ROW, RECENT_COLUMN_MAP)
+        assert result["establishment_status"] == "Pass"
+        assert result["infraction_details"] is None
+        assert result["infraction_category"] is None
+        assert result["severity"] is None
+        assert (result["street"], result["unit"], result["postal_code"]) == ("21 Dalhousie St", "Flr-MAIN", "M5B 2A5")
 
     def test_all_inspections_columns_present(self):
         result = map_row(self.SAMPLE_ROW, RECENT_COLUMN_MAP)
@@ -218,7 +249,17 @@ class TestSplitAddress:
         assert split_address("41 Lebovic Ave Unit-A 110 None") == ("41 Lebovic Ave", "Unit-A 110", None)
 
     def test_recent_unit_containing_commas(self):
-        assert split_address("23 Comay Rd Rm-211, 212, 213 M3J 2B5") == ("23 Comay Rd", "Rm-211, 212, 213", "M3J 2B5")
+        assert split_address("23 Comay Rd Rm-211, 212, 213 M6M 2K9") == ("23 Comay Rd", "Rm-211, 212, 213", "M6M 2K9")
+
+    def test_recent_unit_with_commas_but_no_marker_stays_in_street(self):
+        assert split_address("90 Signet Dr 9,10,11 M9L 1T5") == ("90 Signet Dr 9,10,11", None, "M9L 1T5")
+
+    def test_recent_comma_marker_unit_and_none_before_postal(self):
+        assert split_address("25 THE WEST MALL, Unit-F015 None M9C 1B8") == ("25 THE WEST MALL", "Unit-F015", "M9C 1B8")
+
+    def test_recent_postal_code_cut_short_upstream_is_kept_as_given(self):
+        # Real address in the feed: the postal code is only "M1P 22". The loader doesn't fix upstream data.
+        assert split_address("2641 LAWRENCE AVE E None M1P 22") == ("2641 LAWRENCE AVE E", None, "M1P 22")
 
     def test_recent_unit_without_marker_stays_in_street(self):
         assert split_address("80 Western Battery Rd 4 M6K 3S1") == ("80 Western Battery Rd 4", None, "M6K 3S1")
@@ -235,6 +276,9 @@ class TestSplitAddress:
 
     def test_historical_comma_wins_over_later_marker(self):
         assert split_address("1235 WILSON AVE, Lower Level-Unit-4") == ("1235 WILSON AVE", "Lower Level-Unit-4", None)
+
+    def test_historical_house_number_with_a_slash(self):
+        assert split_address("650 1/2 QUEEN ST W") == ("650 1/2 QUEEN ST W", None, None)
 
     def test_historical_street_only(self):
         assert split_address("361 OAKWOOD AVE") == ("361 OAKWOOD AVE", None, None)
@@ -254,24 +298,29 @@ class TestMapRowSplitsAddress:
         assert (result["street"], result["unit"], result["postal_code"]) == ("266 EDDYSTONE AVE", "Unit-0", None)
 
 
-class TestReadCsvRows:
-    # Historical exports mix encodings: older years are UTF-8, newer files are
-    # Windows-1252. The reader must handle both.
-    HEADER = (
-        "Establishment ID,Establishment Name,Inspection Date\n"
-    )
-
-    def test_reads_utf8_file(self, tmp_path):
-        p = tmp_path / "utf8.csv"
-        p.write_text(self.HEADER + "1,CAFÉ MONTRÉAL,2024-01-01\n", encoding="utf-8")
-        rows = list(_read_csv_rows(str(p), HISTORICAL_COLUMN_MAP))
-        assert rows[0]["establishment_name"] == "CAFÉ MONTRÉAL"
-
-    def test_reads_windows1252_file(self, tmp_path):
-        p = tmp_path / "cp1252.csv"
-        p.write_bytes((self.HEADER + "1,CAFÉ MONTRÉAL,2024-01-01\n").encode("cp1252"))
-        rows = list(_read_csv_rows(str(p), HISTORICAL_COLUMN_MAP))
-        assert rows[0]["establishment_name"] == "CAFÉ MONTRÉAL"
+class TestHistoricalHeaders:
+    # Toronto changed the header style twice, so each style must load its
+    # real first row (2023 also changes the date format).
+    @pytest.mark.parametrize("header,line,expected", [
+        (HIST_HEADER,
+         '"1","9013060","100026119","149 TYNDALL HOUSE","Boarding / Lodging Home - Kitchen","149 TYNDALL AVE",'
+         '"43.63816","-79.42864","Pass","3","Maintain hazardous foods at internal temperature between 4 C and 60 C '
+         'O. Reg  562/90 Sec. 33","2001-02-15","C - Crucial","Notice to Comply","",""',
+         ("9013060", "100026119", "2001-02-15")),
+        (HIST_HEADER_2020_2022,
+         '"1","10500438","104672685","1 PLUS 1 PIZZA","Food Take Out","361 OAKWOOD AVE","43.68725","-79.43842",'
+         '"Pass","2","FAIL TO PROVIDE THERMOMETER IN REFRIGERATION EQUIPMENT - SEC. 30(B)    ","2020-02-14",'
+         '"S - Significant","Corrected During Inspection","",""',
+         ("10500438", "104672685", "2020-02-14")),
+        (HIST_HEADER_2023,
+         "1,10586847,105094233,A & W,Restaurant,650 1/2 QUEEN ST W,43.64684,-79.40643,Pass,2,,01/03/2023,,,,",
+         ("10586847", "105094233", "2023-01-03")),
+    ], ids=["2001-2019", "2020-2022", "2023"])
+    def test_real_first_row_loads(self, tmp_path, header, line, expected):
+        p = tmp_path / "h.csv"
+        p.write_bytes(f"{header}\r\n{line}\r\n".encode("cp1252"))
+        row = next(_read_csv_rows(str(p), HISTORICAL_COLUMN_MAP))
+        assert (row["establishment_id"], row["inspection_id"], row["inspection_date"]) == expected
 
 
 class TestNormalizeDate:
@@ -346,7 +395,7 @@ class TestCsvEncoding:
 
     def test_falls_back_to_cp1252(self, tmp_path):
         p = tmp_path / "a.csv"
-        p.write_bytes("caf\xe9\n".encode("cp1252"))
+        p.write_bytes("ACADÉMIE ALEXANDRE-DUMAS - SNP\n".encode("cp1252"))
         assert csv_encoding(str(p)) == "cp1252"
 
 
@@ -366,7 +415,9 @@ class FakeCursor:
         self.rowcount = self.conn.delete_rowcount if sql.lstrip().startswith("DELETE") else 0
 
     def copy_from(self, buf, table, columns):
-        self.conn.batches.append(sum(1 for _ in buf))
+        lines = list(buf)
+        self.conn.batches.append(len(lines))
+        self.conn.lines.extend(lines)
 
     def fetchone(self):
         return self.conn.fetch
@@ -378,6 +429,7 @@ class FakeConn:
         self.fetch = fetch
         self.executed = []
         self.batches = []
+        self.lines = []  # every COPY line, as sent
         self.commits = 0
 
     @property
@@ -391,14 +443,20 @@ class FakeConn:
         self.commits += 1
 
 
-def files(tmp_path, encoding=None):
-    """The recent CSV and the historical (path, encoding) pairs, in load order."""
-    recent = recent_csv(tmp_path / "Dinesafe.csv",
-                        [recent_row("1", "2023-05-01"), recent_row("2", "2024-01-02")])
-    h22 = historical_csv(tmp_path / "dinesafe_hist_2022.csv", [historical_row("9", "2022-03-01")])
-    h23 = historical_csv(tmp_path / "dinesafe_hist_2023.csv",
-                         [historical_row("8", "2023-04-30"), historical_row("7", "2023-05-01")])
-    return str(recent), [(str(h22), encoding), (str(h23), encoding)]
+def files(tmp_path, known_encodings=False):
+    """The recent CSV and the historical (path, encoding) pairs, in load order.
+    Like the real files: the 2023 one is Windows-1252 with MM/DD/YYYY dates,
+    and the recent CSV starts on 2023-11-10, inside 2023."""
+    recent = recent_csv(tmp_path / "Dinesafe.csv", [
+        recent_row("001Vo000013QgY0IAK", "2023-11-10", oldEstId="10370066"),
+        recent_row("001Vo000013QjdPIAS", "2026-04-21", oldEstId="10752656")])
+    h22 = historical_csv(tmp_path / "dinesafe_hist_2022.csv", [historical_row("10752656", "2022-04-29")])
+    h23 = historical_csv(tmp_path / "dinesafe_hist_2023.csv", [
+        historical_row("10771847", "01/12/2023", **{"Establishment Name": "ACADÉMIE ALEXANDRE-DUMAS - SNP"}),
+        historical_row("10385317", "11/10/2023")])  # on the cutoff, so it's left out
+    h23.write_bytes(h23.read_text(encoding="utf-8").encode("cp1252"))
+    return str(recent), [(str(h22), "utf-8-sig" if known_encodings else None),
+                         (str(h23), "cp1252" if known_encodings else None)]
 
 
 class TestBulkInsert:
@@ -413,12 +471,32 @@ class TestBulkInsert:
         assert bulk_insert(conn, iter([])) == 0
         assert conn.batches == []
 
+    def test_awkward_text_stays_one_line_per_row(self):
+        # The real recent row whose name holds a line break (estId 10829444).
+        toastology = {
+            "estId": "10829444", "oldEstId": "10829444", "estName": "TOASTOLOGY\nTOASTOLOGY",
+            "address": "1918 QUEEN ST E None M4L 1H5", "inspectionStatus": "Pass",
+            "inspectionDate": "2024-11-08", "typeDesc": "None", "deficiencyDesc": "None",
+            "severity": "None", "OutcomeDesc": "None", "latitude": "43.66934", "longitude": "-79.30408",
+        }
+        first = map_row(toastology, RECENT_COLUMN_MAP)
+        second = {**first, "establishment_name": "CAFE\tDU\\NORD"}  # a tab and a backslash
+        conn = FakeConn()
+        assert bulk_insert(conn, [first, second]) == 2
+        assert len(conn.lines) == 2
+        fields = [line.rstrip("\n").split("\t") for line in conn.lines]
+        assert [len(f) for f in fields] == [len(INSPECTIONS_COLUMNS)] * 2
+        name, severity = (INSPECTIONS_COLUMNS.index(c) for c in ("establishment_name", "severity"))
+        assert fields[0][name] == "TOASTOLOGY TOASTOLOGY"
+        assert fields[0][severity] == "\\N"  # None is COPY's null marker
+        assert fields[1][name] == "CAFE DU\\\\NORD"
+
 
 class TestSeedAndRefresh:
     def test_seed_skips_historical_rows_in_the_recent_window(self, tmp_path):
         conn = FakeConn()
         recent, historical = files(tmp_path)
-        assert seed(conn, recent, historical) == (0, 4)  # 2 historical before 2023-05-01, 2 recent
+        assert seed(conn, recent, historical) == (0, 4)  # 2 historical before 2023-11-10, 2 recent
         assert conn.copied == 4
 
     def test_seed_empties_the_table_first(self, tmp_path):
@@ -448,7 +526,7 @@ class TestSeedAndRefresh:
         recent, _ = files(tmp_path)
         assert refresh(conn, recent) == (3, 2)
         assert ("DELETE FROM inspections WHERE inspection_date >= %s "
-                "OR (inspection_date IS NULL AND inspection_id IS NULL)", ("2023-05-01",)) in conn.executed
+                "OR (inspection_date IS NULL AND inspection_id IS NULL)", ("2023-11-10",)) in conn.executed
 
     def test_refresh_refuses_to_delete_far_more_rows_than_the_csv_has(self, tmp_path):
         # One mistyped date upstream (say 2001) moves the cutoff into the
@@ -507,7 +585,7 @@ class TestKnownEncodings:
         assert opens == {"Dinesafe.csv": 2}
 
     def test_seed_opens_each_historical_csv_once(self, tmp_path, monkeypatch):
-        recent, historical = files(tmp_path, encoding="utf-8-sig")
+        recent, historical = files(tmp_path, known_encodings=True)
         opens = count_opens(monkeypatch)
         assert seed(FakeConn(), recent, historical, recent_encoding="utf-8-sig") == (0, 4)
         assert opens == {"Dinesafe.csv": 2, "dinesafe_hist_2022.csv": 1, "dinesafe_hist_2023.csv": 1}
@@ -517,11 +595,12 @@ class TestMixedEncodings:
     # DineSafe exports mix UTF-8, UTF-8 with a BOM and Windows-1252.
     @pytest.mark.parametrize("detected", [True, False])
     def test_seed_decodes_each_file(self, tmp_path, monkeypatch, detected):
-        recent = recent_csv(tmp_path / "r.csv", [recent_row("1", "2024-01-02", estName="CRÊPE CAFÉ")])
-        bom = historical_csv(tmp_path / "h1.csv", [historical_row("2", "2022-01-01",
-                                                                   **{"Establishment Name": "NAÏVE BAR"})])
-        win = historical_csv(tmp_path / "h2.csv", [historical_row("3", "2022-01-01",
-                                                                   **{"Establishment Name": "CAFÉ MONTRÉAL"})])
+        recent = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "2024-01-02",
+                                                            estName="PAUL'S DÉPANNEUR")])
+        bom = historical_csv(tmp_path / "h1.csv", [historical_row("10752656", "2022-04-29",
+                                                                   **{"Establishment Name": "CAFÉ PLENTY"})])
+        win = historical_csv(tmp_path / "h2.csv", [historical_row("10771847", "2022-04-29", **{
+            "Establishment Name": "ACADÉMIE ALEXANDRE-DUMAS - SNP"})])
         store = FakeStore()
         store.put("recent.csv", recent.read_bytes())
         store.put("bom.csv", b"\xef\xbb\xbf" + bom.read_bytes())
@@ -544,7 +623,7 @@ class TestMixedEncodings:
 
         monkeypatch.setattr(loader, "bulk_insert", collect)
         seed(FakeConn(), recent_path, historical, recent_encoding=recent_encoding)
-        assert names == ["NAÏVE BAR", "CAFÉ MONTRÉAL", "CRÊPE CAFÉ"]
+        assert names == ["CAFÉ PLENTY", "ACADÉMIE ALEXANDRE-DUMAS - SNP", "PAUL'S DÉPANNEUR"]
 
 
 class TestGetConnection:
@@ -567,8 +646,8 @@ class TestLoadLog:
 
     def test_record_load_inserts_one_row(self):
         conn = FakeConn()
-        record_load(conn, "seed", "recent/t/Dinesafe.csv", "historical/t/", 0, 10)
+        record_load(conn, "seed", "recent/20261127T150600Z/Dinesafe.csv", "historical/20261014T153259Z/", 0, 10)
         sql, params = conn.executed[0]
         assert sql.startswith("INSERT INTO load_log")
-        assert params == ("seed", "recent/t/Dinesafe.csv", "historical/t/", 0, 10)
+        assert params == ("seed", "recent/20261127T150600Z/Dinesafe.csv", "historical/20261014T153259Z/", 0, 10)
         assert conn.commits == 0

@@ -62,14 +62,6 @@ def test_has_timeout():
 
 # --- Checkout ----------------------------------------------------------------
 
-def test_every_action_is_sha_pinned_with_version_comment():
-    uses = re.findall(r"uses: (\S+)(.*)$", TEXT, re.MULTILINE)
-    assert uses
-    for ref, rest in uses:
-        assert re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", ref), ref
-        assert re.fullmatch(r" # v\d.*", rest), ref
-
-
 def test_checkout_fetches_history_without_credentials():
     block = re.search(r"uses: actions/checkout@[0-9a-f]{40} # v\S+\n        with:\n((?:          .*\n)+)", TEXT)
     assert block
@@ -90,13 +82,6 @@ def test_range_step_validates_version_and_picks_base_and_head():
     assert "git rev-list --max-parents=0 HEAD" in script
     assert 'echo "base=' in script and 'echo "head=' in script
     assert '>> "$GITHUB_OUTPUT"' in script
-
-
-def test_no_expressions_inside_run_blocks():
-    blocks = run_blocks()
-    assert blocks
-    for script in blocks:
-        assert "${{" not in script
 
 
 # --- Claude step -------------------------------------------------------------

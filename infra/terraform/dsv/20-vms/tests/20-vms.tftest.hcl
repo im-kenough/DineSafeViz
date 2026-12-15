@@ -2,17 +2,17 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_public_ip" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/publicIPAddresses/pip-dsv-stg02-vm01"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/publicIPAddresses/pip-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_network_interface" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/networkInterfaces/nic-dsv-stg02-vm01"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/networkInterfaces/nic-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_linux_virtual_machine" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Compute/virtualMachines/vm01-dsv-stg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Compute/virtualMachines/vm-dsv-stg02-cac-001"
     }
   }
 }
@@ -23,10 +23,10 @@ override_data {
   values = {
     outputs = {
       location                     = "canadacentral"
-      resource_group_name          = "rg-dsv-stg02"
-      app_subnet_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
-      vm_identity_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
-      maintenance_configuration_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-vms01"
+      resource_group_name          = "rg-dsv-stg02-cac-001"
+      app_subnet_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02-cac-001/subnets/snet-dsv-stg02-cac-001"
+      vm_identity_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-cac-001"
+      maintenance_configuration_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-cac-001"
     }
   }
 }
