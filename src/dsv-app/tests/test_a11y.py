@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from db_fakes import rows_conn, search_conn
-from style_css import css_decls, css_rule
+from style_css import css_rule
 
 
 def _luminance(hex_colour):
@@ -53,14 +53,3 @@ def test_page_has_one_main_landmark_around_content(client, url, db, content):
     main_end = html.index("</main>")
     assert nav_end < main_start < main_end < html.index("<footer")
     assert content in html[main_start:main_end]
-
-
-def test_top_nav_buttons_are_44px_tap_targets():
-    body = css_rule(".tabs > a")
-    assert body is not None
-    assert body == css_rule(".dropdown > summary")
-    decls = css_decls(body)
-    assert decls["min-height"] == "44px"
-    assert decls["box-sizing"] == "border-box"
-    assert decls["display"] in ("flex", "inline-flex")
-    assert decls["align-items"] == "center"

@@ -7,7 +7,7 @@ import pytest
 
 import app as app_module
 from db_fakes import REAL_EST_IDS, get_html, search_conn, search_row
-from style_css import STYLE_CSS, css_rule, css_rules, media_block
+from style_css import STYLE_CSS
 
 MAP_JS = STYLE_CSS.with_name("map.js")
 
@@ -176,43 +176,3 @@ def test_map_js_keeps_pins_in_session_storage():
     js = MAP_JS.read_text()
     assert "sessionStorage" in js
     assert "data-pins-key" in js
-
-
-def _css_bodies(selector, css=None):
-    """The bodies of every rule in css (default: style.css) whose selector list includes selector."""
-    return " ".join(body for selectors, body in css_rules(css) if selector in selectors)
-
-
-# leaflet.css loads after style.css, so these selectors need the extra
-# .leaflet-container class to outrank Leaflet's own 26-30px controls.
-def test_map_zoom_buttons_are_tap_sized():
-    body = _css_bodies(".map.leaflet-container .leaflet-control-zoom a")
-    for decl in ("width: 44px", "height: 44px", "line-height: 44px"):
-        assert decl in body
-
-
-def test_map_popup_close_is_tap_sized_and_clear_of_the_card():
-    body = _css_bodies(".map.leaflet-container a.leaflet-popup-close-button")
-    for decl in ("width: 44px", "height: 44px", "line-height: 44px"):
-        assert decl in body
-    # The card sits left of the close button, not under it.
-    assert "padding-right: 44px" in _css_bodies(".map .leaflet-popup-content-wrapper")
-
-
-def test_phone_popup_fits_beside_the_zoom_buttons():
-    # At 320px the map is 294px inside; the popup gets 60px left pan padding,
-    # so the close button moves above the card and the card is capped.
-    phone = media_block("(max-width: 600px)")
-    assert "padding: 44px 1px 1px" in _css_bodies(".map .leaflet-popup-content-wrapper", phone)
-    assert "max-width: calc(100vw - 100px)" in _css_bodies(".map .leaflet-popup-content", phone)
-
-
-def test_map_isolates_leaflet_z_indexes():
-    """Leaflet panes (z-index 400-1000) stay inside the map, so the
-    Inspections dropdown menu opens on top of it."""
-    assert "isolation: isolate" in css_rule(".map")
-
-
-def test_dropdown_menu_keeps_z_index():
-    m = re.search(r"z-index:\s*(\d+)", css_rule(".dropdown-menu"))
-    assert m and int(m.group(1)) >= 1

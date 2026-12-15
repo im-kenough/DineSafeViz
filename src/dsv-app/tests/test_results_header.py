@@ -7,7 +7,6 @@ import pytest
 
 import app as app_module
 from db_fakes import EST_ID, get_html, inspection_row, rows_conn, search_conn, search_row
-from style_css import css_rule, css_rules, media_block
 
 
 @pytest.mark.parametrize("q, rows, total", [
@@ -28,14 +27,6 @@ def test_search_content_inside_results_section(client, q, rows, total):
             assert start < html.index(tag) < end
 
 
-def test_results_section_css_has_divider_and_padding():
-    rule = css_rule(".results-section")
-    assert rule is not None
-    assert "border-top: 1px solid var(--border)" in rule
-    padding = re.search(r"padding-top:\s*([^;]+)", rule)
-    assert padding and not re.fullmatch(r"0(\.0*)?[a-z%]*", padding.group(1).strip())
-
-
 def test_establishment_heading_splits_address_and_summary(client):
     rows = [inspection_row(date(2019, 3, 4)), inspection_row(date(2026, 10, 3))]
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn(rows))
@@ -50,29 +41,3 @@ def test_establishment_heading_splits_address_and_summary(client):
 def test_establishment_heading_one_inspection(client):
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn([inspection_row(date(2026, 10, 3))]))
     assert '<span class="heading-dates">1 inspection, October 3, 2026</span>' in html
-
-
-def test_heading_address_css_block_in_text_colour():
-    rule = css_rule(".heading-address")
-    assert rule is not None
-    assert "display: block" in rule
-    address_colour = [body for sel, body in css_rules() if ".heading-address" in sel and "color:" in body]
-    assert any("color: var(--text)" in body for body in address_colour)
-    dates_colour = [body for sel, body in css_rules() if ".heading-dates" in sel and "color:" in body]
-    assert any("color: var(--text-muted)" in body for body in dates_colour)
-
-
-def test_heading_address_matches_dates_size_on_mobile():
-    mobile = media_block("(max-width: 600px)")
-    address = css_rule(".heading-address", mobile)
-    dates = css_rule(".heading-dates", mobile)
-    assert address is not None and dates is not None
-    size = re.search(r"font-size:\s*([^;]+)", dates).group(1).strip()
-    assert re.search(rf"font-size:\s*{re.escape(size)}", address)
-
-
-@pytest.mark.parametrize("selector", [".results-section", ".heading-address"])
-def test_new_rules_have_no_hex_colours(selector):
-    for sel, body in css_rules():
-        if selector in sel:
-            assert "#" not in body

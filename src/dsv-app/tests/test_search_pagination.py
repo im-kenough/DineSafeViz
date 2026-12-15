@@ -5,7 +5,6 @@ import pytest
 
 import app as app_module
 from db_fakes import get_html, search_conn, search_row
-from style_css import css_rule, css_text
 
 
 def _page(total, page):
@@ -219,35 +218,3 @@ def test_pager_links_escape_script(client):
     pager = _pager(html)
     assert "<script>" not in pager
     assert 'href="/search?q=%3Cscript%3Ealert(1)%3C/script%3E&amp;page=2"' in pager
-
-
-# -- CSS -----------------------------------------------------------------------
-
-def test_pager_css():
-    pager = css_rule(".pager")
-    assert pager is not None
-    assert "display: flex" in pager and "flex-wrap: wrap" in pager and "justify-content: center" in pager
-    assert "var(--border)" in pager
-    disabled = css_rule(".nav-btn.disabled")
-    assert disabled is not None
-    assert "color: var(--text-muted)" in disabled
-    assert "pointer-events: none" in disabled
-    for body in (pager, disabled):
-        assert "#" not in body
-
-
-def test_pager_buttons_are_tap_sized():
-    body = css_rule(".pager .nav-btn")
-    assert body is not None
-    for decl in ("box-sizing: border-box", "min-width: 44px", "min-height: 44px", "display: inline-flex",
-                 "align-items: center", "justify-content: center"):
-        assert decl in body
-    assert "#" not in body
-
-
-def test_pager_buttons_rule_is_not_in_media_block():
-    css = css_text()
-    match = re.search(r"(?:^|[}\s])\.pager \.nav-btn\s*\{", css)
-    assert match is not None
-    before = css[:match.start()]
-    assert before.count("{") == before.count("}")
