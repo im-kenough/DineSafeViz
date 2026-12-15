@@ -136,6 +136,41 @@ class SeedConn:
         pass
 
 
+class LockConn(SeedConn):
+    """Runs on_lock when load takes the advisory lock, like another load
+    finishing while this one waits for it."""
+
+    def __init__(self, on_lock):
+        self.on_lock = on_lock
+
+    def execute(self, sql, params=None):
+        if "pg_advisory_xact_lock" in sql:
+            self.on_lock()
+
+    def rollback(self):
+        pass
+
+
+def test_load_lists_the_raw_zone_after_taking_the_lock(monkeypatch):
+    # A deploy's load waits on the lock while the timer's load ingests R2 and
+    # loads it. A listing taken before the lock still says R1, the older file.
+    store = fakes.FakeStore()
+    store.put(R1, b"r1")
+    store.put("historical/a/2001.csv", b"h")
+    store.put("historical/a/_SUCCESS", b"")
+    loaded = {"last": (R1, "historical/a/")}
+
+    def other_load_finishes():
+        store.put(R2, b"r2")
+        loaded["last"] = (R2, "historical/a/")
+
+    monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: False)
+    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: loaded["last"])
+    monkeypatch.setattr(pipeline.loader, "refresh", lambda *args, **kwargs: (0, 0))
+    monkeypatch.setattr(pipeline.loader, "record_load", lambda *args: None)
+    assert pipeline.load(store, LockConn(other_load_finishes)) == "skip"
+
+
 @pytest.mark.parametrize("empty", [True, False])
 def test_load_passes_the_downloaded_encodings_to_the_loader(monkeypatch, empty):
     store = fakes.FakeStore()

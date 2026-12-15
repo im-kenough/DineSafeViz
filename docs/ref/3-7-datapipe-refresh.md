@@ -107,6 +107,8 @@ flowchart LR
 ```
 
 - The skip check compares blob paths, not content.
+- The newest blobs are listed after the lock is taken, so a load that waited
+  sees the files the other load just used.
 - "New historical folder" means the newest complete `historical/` folder
   isn't the `historical_path` of the last seed. `--force` never skips a
   needed reseed.
@@ -133,7 +135,10 @@ In detail, a refresh does the following inside one transaction:
 
 1. Scan the newest recent CSV once for the cutoff, the earliest
    `inspection_date`, and the old-ID duplicates.
-2. Run `DELETE FROM inspections WHERE inspection_date >= cutoff`.
+2. Run `DELETE FROM inspections WHERE inspection_date >= cutoff`. If that
+   deletes more than twice the CSV's rows, stop without committing: the
+   cutoff is probably a bad date upstream, and the delete reached into the
+   history.
 3. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` the
    rows in batches of 10,000.
 4. Insert a `load_log` row with `kind = 'refresh'`, `rows_deleted`, and

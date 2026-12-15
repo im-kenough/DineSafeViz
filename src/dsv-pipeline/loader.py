@@ -43,6 +43,11 @@ def db_config() -> dict:
 # Rows per COPY. Bounds memory; the whole load is still one transaction.
 COPY_BATCH = 10000
 
+# refresh stops if it would delete more than this many times the rows in the
+# recent CSV. The two are normally about equal; far more means the cutoff
+# reached into the history, for example from one mistyped date upstream.
+MAX_DELETE_RATIO = 2
+
 # Column order for COPY into the inspections table (excludes serial `id`)
 INSPECTIONS_COLUMNS = [
     "establishment_id",
@@ -301,10 +306,11 @@ def refresh(conn, recent_csv, recent_encoding=None):
     upstream data window automatically. Recent rows with no date are deleted
     too, since the insert adds them again. Recent rows never have an
     inspection_id (the recent feed has no such column), and historical rows
-    always do, so that tells them apart. Doesn't commit, so the caller's
-    single transaction covers the delete, the insert, and the log row.
-    recent_encoding None means detect it. Returns (rows deleted, rows
-    inserted).
+    always do, so that tells them apart. Raises DataError, before inserting,
+    if the delete removed more than MAX_DELETE_RATIO times the CSV's rows.
+    Doesn't commit, so the caller's single transaction covers the delete,
+    the insert, and the log row. recent_encoding None means detect it.
+    Returns (rows deleted, rows inserted).
     """
     scan = scan_recent(recent_csv, recent_encoding)
     with conn.cursor() as cur:
@@ -314,6 +320,11 @@ def refresh(conn, recent_csv, recent_encoding=None):
             (scan.cutoff,),
         )
         deleted = cur.rowcount
+    if deleted > MAX_DELETE_RATIO * scan.total:
+        raise DataError(
+            f"refresh would delete {deleted} rows, but the recent CSV has only {scan.total}. "
+            f"Its earliest date, {scan.cutoff}, is probably wrong upstream. Nothing was changed."
+        )
     return deleted, _insert_recent(conn, recent_csv, scan)
 
 
