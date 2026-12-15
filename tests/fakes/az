@@ -24,7 +24,9 @@
 # $FAKE_AZ_USER_TYPE (default user) when asked for user.type. `storage blob
 # list` prints the account's blob count from $FAKE_AZ_BLOBS, like
 # "stdsvprod01=3" (default 0); after `upload-batch`, the target account
-# has $FAKE_AZ_UPLOAD_COUNT blobs.
+# has $FAKE_AZ_UPLOAD_COUNT blobs. `storage blob list --include m` prints
+# $FAKE_AZ_BLOB_METADATA instead: lines of a blob name, a tab, and its
+# source_last_modified.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -145,6 +147,8 @@ case "$1 $2" in
     uploaded=${FAKE_LOG:-/dev/null}.uploaded
     if [[ $3 == upload-batch ]]; then
       echo "$account=${FAKE_AZ_UPLOAD_COUNT:-0}" >> "$uploaded"
+    elif [[ $3 == list && " $* " == *" --include m "* ]]; then
+      [[ -z ${FAKE_AZ_BLOB_METADATA:-} ]] || printf '%s\n' "$FAKE_AZ_BLOB_METADATA"
     elif [[ $3 == list ]]; then
       count=0
       for pair in ${FAKE_AZ_BLOBS:-} $(cat "$uploaded" 2>/dev/null); do

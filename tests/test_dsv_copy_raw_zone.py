@@ -1,7 +1,7 @@
 """infra/scripts/bootstrap/dsv-copy-raw-zone.sh with a fake az (tests/fakes)."""
 import pytest
 
-from helpers import ROOT, calls, ran, run
+from helpers import ROOT, calls, first, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "bootstrap" / "dsv-copy-raw-zone.sh"
 SUB = "00000000-0000-0000-0000-00000000000b"
@@ -39,6 +39,26 @@ def test_copies_into_the_envs_raw_zone_and_removes_its_roles(admin_env):
     assert "/containers/dinesafe" in creates[0]
     assert ran(lines, "az role assignment delete")
     assert "copied 3 blobs from stdsvprod01 to stdsvprod01cac001" in result.stdout
+
+
+def test_copies_each_recent_files_source_date(admin_env):
+    # upload-batch copies content only. The pipeline needs each recent file's
+    # source_last_modified metadata, or its daily freshness check fails.
+    env, log = admin_env
+    env["FAKE_AZ_BLOB_METADATA"] = ("recent/a/Dinesafe.csv\t2026-10-09T08:00:00\n"
+                                    "recent/b/Dinesafe.csv\t2026-10-12T09:14:00")
+    result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
+    assert result.returncode == 0, result.stderr
+    lines = calls(log)
+    assert ran(lines, "az storage blob list --auth-mode login --account-name stdsvprod01 -c dinesafe "
+                      "--prefix recent/ --include m")
+    updates = [line for line in lines if line.startswith("az storage blob metadata update")]
+    dest = "az storage blob metadata update --auth-mode login --account-name stdsvprod01cac001 -c dinesafe"
+    assert updates == [
+        f"{dest} -n recent/a/Dinesafe.csv --metadata source_last_modified=2026-10-09T08:00:00 -o none",
+        f"{dest} -n recent/b/Dinesafe.csv --metadata source_last_modified=2026-10-12T09:14:00 -o none",
+    ]
+    assert first(lines, "az storage blob upload-batch") < first(lines, "az storage blob metadata update")
 
 
 def test_refuses_a_raw_zone_that_has_data(admin_env):

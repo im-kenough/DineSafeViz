@@ -66,6 +66,21 @@ wait_for_access() {
   die "can't list blobs in $1. Check its firewall allows your IP, then rerun"
 }
 
+# upload-batch copies only the blobs' content, not their metadata. The
+# pipeline needs each recent file's source_last_modified
+# (src/dsv-pipeline/data.py), so copy it from account $1 to account $2.
+copy_source_dates() {
+  local src=$1 dest=$2 listing name value
+  listing=$(az storage blob list --auth-mode login --account-name "$src" -c "$CONTAINER" \
+    --prefix recent/ --include m --num-results '*' \
+    --query '[?metadata.source_last_modified].[name, metadata.source_last_modified]' -o tsv)
+  while IFS=$'\t' read -r name value; do
+    [[ -n $name ]] || continue
+    az storage blob metadata update --auth-mode login --account-name "$dest" -c "$CONTAINER" \
+      -n "$name" --metadata "source_last_modified=$value" -o none
+  done <<<"$listing"
+}
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -111,6 +126,8 @@ main() {
   info "uploading them to $dest"
   az storage blob upload-batch --auth-mode login --account-name "$dest" -d "$CONTAINER" \
     -s "$dir" -o none
+  info "copying each recent file's source_last_modified"
+  copy_source_dates "$src" "$dest"
 
   dest_count=$(count_blobs "$dest")
   [[ $dest_count == "$src_count" ]] || die "$dest has $dest_count blobs, expected $src_count. Check it, then rerun"
