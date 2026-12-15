@@ -27,7 +27,7 @@ def db():
 
     yield _start
     for name in names:
-        docker("rm", "-f", name, check=False)
+        docker("rm", "-f", "-v", name, check=False)  # -v: and its data volume
 
 
 @pytest.fixture(scope="module")

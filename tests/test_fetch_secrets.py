@@ -138,12 +138,12 @@ def test_dollar_and_slash_survive_compose_interpolation(vm_repo):
         f"services:\n  probe:\n    image: {compose_image('postgres')}\n    environment:\n"
         "      V: ${DSV_TUNNEL_TOKEN}\n"
     )
-    result = run(
-        ["docker", "compose", "--project-directory", repo,
-         "-f", repo / "probe.yml", "--env-file", repo / ".env",
-         "run", "--rm", "--no-deps", "probe", "printenv", "V"],
-        host_env(),
-    )
+    compose = ["docker", "compose", "--project-directory", repo,
+               "-f", repo / "probe.yml", "--env-file", repo / ".env"]
+    try:
+        result = run([*compose, "run", "--rm", "--no-deps", "probe", "printenv", "V"], host_env())
+    finally:
+        run([*compose, "down"], host_env())  # run --rm leaves the project's network behind
     # The container sees the exact value. (`config` output would show $$,
     # its own escaping, so check inside a real container instead.)
     assert result.returncode == 0, result.stderr
