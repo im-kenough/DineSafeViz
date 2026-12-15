@@ -13,6 +13,7 @@ All times are Toronto time (EST, UTC-5 in winter; EDT, UTC-4 in summer).
 | OS patching (maintenance configuration) | `infra/terraform/dsv/10-infra/main.tf` (`maintenance_recur` in `variables.tf`) | Saturday 00:00–03:55 (`Eastern Standard Time`), can reboot | stg and prod VMs |
 | Image rescan | `.github/workflows/rescan-images.yml` | Monday 06:17 UTC (01:17 EST / 02:17 EDT) | GitHub Actions |
 | Code scanning | `.github/workflows/code-scanning.yml` | Monday 06:29 UTC (01:29 EST / 02:29 EDT), after the rescan | GitHub Actions |
+| DAST (ZAP baseline) | `.github/workflows/dast.yml` | Monday 06:41 UTC (01:41 EST / 02:41 EDT), after code scanning | GitHub Actions |
 | Dependabot | `.github/dependabot.yml` | Weekly, GitHub's default day and time | GitHub |
 | VM auto-deallocate | `.github/workflows/vm-power.yml` | Sun–Thu 23:00 EST (`0 4 * * 1-5` UTC); Sat 04:30 EST (`30 9 * * 6` UTC); no Friday stop | stg01 VM |
 

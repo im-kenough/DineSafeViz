@@ -1,0 +1,85 @@
+# DAST (dynamic application security testing): starts the whole stack on the
+# runner, then OWASP ZAP's baseline scan crawls it like a visitor and checks
+# every response for security problems (missing headers, leaked errors,
+# unsafe cookies). Passive only: ZAP reads the responses, it never attacks.
+# Never points at dinesafeviz.com or a VM; the target is this runner only.
+# Rule levels (WARN, FAIL, IGNORE) live in .zap/rules.tsv. A FAIL rule fails
+# the job; everything else is in the report artifact and the job summary.
+# Details: docs/ref/9-testing.md
+name: DAST
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "docker-compose.yml"
+      - ".zap/**"
+      - ".github/workflows/dast.yml"
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 6 * * 1" # Run at 6:41am on Mondays, after code-scanning.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Official ZAP image, pinned by digest. Dependabot doesn't update docker
+  # run images, so bump this one by hand.
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+jobs:
+  zap-baseline:
+    name: ZAP baseline scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fake secrets from the browser-test settings; the stack lives only for
+      # this job. Compose reads .env from the repo root.
+      - name: Start the stack (empty database)
+        run: |
+          cp tests/e2e/e2e.env-test .env
+          docker compose up -d --build --wait --wait-timeout 600
+
+      # Same migrations deploy.sh applies, so the pages run against the real schema.
+      - name: Apply the database migrations
+        run: |
+          source scripts/lib.sh
+          apply_migrations
+
+      # ZAP runs as its own user, so its work folder must be writable by anyone.
+      # -I: WARN rules don't fail the job; only FAIL rules in rules.tsv do.
+      # --network host: ZAP reaches the stack on localhost:8080.
+      - name: Scan http://localhost:8080 (ZAP baseline)
+        run: |
+          mkdir -p zap-report
+          cp .zap/rules.tsv zap-report/
+          chmod 777 zap-report
+          docker run --rm --network host -v "$PWD/zap-report:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t http://localhost:8080 -c rules.tsv -I \
+            -r report.html -w report.md
+
+      - name: Add the report to the job summary
+        if: always()
+        run: cat zap-report/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload the full report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-report
+          path: zap-report/
+          retention-days: 14
+
+      - name: Show the stack's logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 50
