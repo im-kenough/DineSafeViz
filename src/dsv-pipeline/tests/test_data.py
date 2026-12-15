@@ -227,6 +227,21 @@ class TestBlobStore:
         assert req.get_header("Content-length") == "4"
         assert req.body == b"data"
 
+    def test_upload_never_replaces_an_existing_blob(self):
+        # The raw zone is append-only: Put Blob with If-None-Match: * fails
+        # if the blob exists, for example two ingests in the same second.
+        store, opener = self.store({("PUT", "/recent/t/Dinesafe.csv"): 409})
+        with pytest.raises(DataError, match="409"):
+            store.upload("recent/t/Dinesafe.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+        assert opener.requests[0].get_header("If-none-match") == "*"
+
+    def test_set_metadata_replaces_the_blob_metadata(self):
+        store, opener = self.store({("PUT", "/recent/t/Dinesafe.csv?comp=metadata"): FakeResponse()})
+        store.set_metadata("recent/t/Dinesafe.csv", {"source_last_modified": "2026-10-12T09:14:00"})
+        req = opener.requests[0]
+        assert req.get_method() == "PUT"
+        assert req.get_header("X-ms-meta-source_last_modified") == "2026-10-12T09:14:00"
+
     def test_upload_of_a_stream_without_length_is_refused(self):
         store, opener = self.store({})
         with pytest.raises(ValueError, match="length"):
@@ -408,6 +423,19 @@ class TestIngest:
                       download=dl, now=NOW) is None
         assert dl.calls == ["https://t.test/dinesafe.csv"]
         assert store.uploads == []
+
+    def test_republished_same_content_records_the_newer_date(self, tmp_path):
+        # Toronto can publish the same file again with a newer last_modified.
+        # Recording that date on the newest blob stops every later run from
+        # downloading it again, and check_fresh sees Toronto still publishes.
+        store = seeded(tmp_path)
+        newest = "recent/20261009T113005Z/Dinesafe.csv"
+        assert ingest(store, resolve=resolver(), download=downloader(tmp_path), now=NOW) is None
+        assert store.uploads == []
+        assert store.blobs[newest][1] == {"source_last_modified": "2026-10-12T09:14:00"}
+        dl = downloader(tmp_path)
+        ingest(store, resolve=resolver(), download=dl, now=NOW)
+        assert dl.calls == []
 
     def test_force_with_new_content_uploads(self, tmp_path):
         store = seeded(tmp_path)
