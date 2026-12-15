@@ -1,0 +1,7 @@
+# OWASP ZAP baseline rule levels for .github/workflows/dast.yml.
+# Format: <rule id><TAB><level><TAB>(name). Levels: FAIL fails the job,
+# WARN only reports, IGNORE hides it. Rules not listed here stay WARN.
+# Only rules the stack already passes are FAIL, so they catch regressions.
+# nginx.conf sets these headers on every response, Grafana's included.
+10020	FAIL	(X-Frame-Options Header Not Set)
+10021	FAIL	(X-Content-Type-Options Header Missing)

@@ -63,7 +63,8 @@ ruleset, and CodeQL results are required through its code scanning rule.
 
 - Trivy config doesn't scan the Packer templates, the Ansible playbooks, or
   the Compose files.
-- There's no dynamic testing (DAST) against a running stack.
+- DAST (OWASP ZAP baseline, `dast.yml`) is passive only and isn't a required
+  check yet. See [Testing](9-testing.md#dast-owasp-zap).
 
 ## Build
 
