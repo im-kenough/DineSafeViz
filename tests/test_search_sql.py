@@ -23,6 +23,11 @@ ROWS = [
     ("Q2", None, "Restaurant", "1 Quux St", None, "Pass", "2026-01-01"),
     # One establishment that matches on the address only, newer than all of Z.
     ("Y1", "Big Zorbo", "Restaurant", "4 Bay St", None, "Pass", "2026-09-01"),
+    # Rows with no inspection_date (the pipeline keeps them). N1 also has a
+    # dated row; N2 has none.
+    ("N1", "Nova Grill", "Restaurant", "7 Elm St", None, "Pass", "2026-05-05"),
+    ("N1", "Nova Grill", "Restaurant", "7 Elm St", None, "Closed", None),
+    ("N2", "Nova Bakery", "Restaurant", "8 Elm St", None, "Pass", None),
 ]
 
 # More prefix matches than a page holds: Z01-Z50 fill page 1, Z51-Z55 and Y1
@@ -79,6 +84,16 @@ def test_every_word_must_match_name_or_address(search_db):
 
 def test_percent_matches_literally(search_db):
     assert [r["establishment_id"] for r in search(search_db, ["100%"])] == ["D1"]
+
+
+def test_undated_rows_are_skipped(search_db):
+    # An undated row can't be "last inspected", and the results page can't
+    # show a missing date.
+    results = search(search_db, ["nova"])
+    assert [r["establishment_id"] for r in results] == ["N1"]
+    assert str(results[0]["last_inspected"]) == "2026-05-05"
+    assert results[0]["establishment_status"] == "Pass"
+    assert count(search_db, ["nova"]) == 1
 
 
 def test_result_columns_match_the_template(search_db):

@@ -88,10 +88,13 @@ SEARCH_MAX_TERMS = 5
 SEARCH_LIMIT = 50
 SEARCH_MAP_LIMIT = 1000
 
-_stats_cache = {"data": None, "fetched_at": None}
+_stats_cache = {"data": None, "fetched_at": None, "failed_at": None}
 _stats_cache_lock = threading.Lock()
 # Under a day, so a daily load's new months reach the nav within the hour.
 _STATS_TTL = timedelta(hours=1)
+# After the stats query fails, pages use the fallback range for this long,
+# instead of each one running the query again while the DB is down or slow.
+_STATS_RETRY_AFTER = timedelta(seconds=30)
 
 # Numeric IDs (historical rows) or 18-character IDs (2023 onward). Anything
 # else 404s before it reaches the database.
@@ -160,6 +163,14 @@ class _ConnectionPool:
         else:
             self._discard(conn)
 
+    def discard_idle(self):
+        """Close every idle connection. When one turns out dead after a dsv-db
+        restart, the rest are too: psycopg2 only notices when one is used."""
+        with self._lock:
+            idle, self._idle = self._idle, []
+        for conn in idle:
+            self._discard(conn)
+
     def _discard(self, conn):
         with self._lock:
             self._size -= 1
@@ -225,6 +236,9 @@ class _PoolCursor:
             if not self.conn.closed:
                 raise
             self.release(close=True)
+            # After a dsv-db restart the other idle connections are dead too,
+            # so drop them all and retry on a new one.
+            self._pool.discard_idle()
             self._checkout()
             return self.cur.execute(*args, **kwargs)
 
@@ -285,20 +299,25 @@ _SEARCH_MATCH = sql.SQL("(establishment_name ILIKE %s OR establishment_address I
 # How many establishments match, for the heading, when the page query returns
 # no rows to read the total from (a page past the end).
 _SEARCH_COUNT_QUERY = sql.SQL(
-    "SELECT COUNT(DISTINCT establishment_id) AS total FROM inspections WHERE {match}"
+    "SELECT COUNT(DISTINCT establishment_id) AS total FROM inspections"
+    " WHERE inspection_date IS NOT NULL AND {match}"
 )
 
 # The matching establishment IDs, and each one's latest row. The page and map
-# queries both start with these, so they see the same matches.
+# queries both start with these, so they see the same matches. Search skips
+# rows with no inspection_date (the pipeline keeps them): they can't be the
+# latest inspection, and the results can't show a missing date.
 _SEARCH_LATEST = sql.SQL("""
 WITH ids AS (
-    SELECT DISTINCT establishment_id FROM inspections WHERE {match}
+    SELECT DISTINCT establishment_id FROM inspections
+    WHERE inspection_date IS NOT NULL AND {match}
 ),
 latest AS (
     SELECT DISTINCT ON (i.establishment_id)
            i.establishment_id, i.establishment_name, i.street, i.unit,
            i.establishment_status, i.inspection_date AS last_inspected
     FROM inspections i JOIN ids USING (establishment_id)
+    WHERE i.inspection_date IS NOT NULL
     ORDER BY i.establishment_id, i.inspection_date DESC, i.id DESC
 )""")
 
@@ -345,7 +364,8 @@ located AS (
     SELECT DISTINCT ON (i.establishment_id)
            i.establishment_id, i.latitude, i.longitude
     FROM inspections i JOIN ids USING (establishment_id)
-    WHERE i.latitude IS NOT NULL AND i.longitude IS NOT NULL
+    WHERE i.inspection_date IS NOT NULL
+      AND i.latitude IS NOT NULL AND i.longitude IS NOT NULL
     ORDER BY i.establishment_id, i.inspection_date DESC, i.id DESC
 )
 SELECT latest.*, located.latitude, located.longitude
@@ -508,6 +528,10 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
 # Home stats cache
 # ---------------------------------------------------------------------------
 
+class _StatsUnavailable(Exception):
+    """The stats query failed less than _STATS_RETRY_AFTER ago."""
+
+
 def _cached_stats(now: datetime):
     """Return cached stats if still fresh, else None."""
     fetched_at = _stats_cache["fetched_at"]
@@ -527,16 +551,24 @@ def _get_home_stats() -> Dict:
         cached = _cached_stats(now)
         if cached is not None:
             return cached
+        # The pages that waited behind a failed query don't run it again.
+        failed_at = _stats_cache["failed_at"]
+        if failed_at is not None and now - failed_at < _STATS_RETRY_AFTER:
+            raise _StatsUnavailable()
 
-        with _db_cursor() as cur:
-            # One row per infraction, so count distinct inspections, not rows.
-            # An inspection is an (establishment, date) pair: recent rows have
-            # no inspection_id. The Grafana dashboard counts the same way.
-            cur.execute(
-                "SELECT COUNT(*), MIN(inspection_date), MAX(inspection_date)"
-                " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections) v"
-            )
-            total, min_date, max_date = cur.fetchone()
+        try:
+            with _db_cursor() as cur:
+                # One row per infraction, so count distinct inspections, not rows.
+                # An inspection is an (establishment, date) pair: recent rows have
+                # no inspection_id. The Grafana dashboard counts the same way.
+                cur.execute(
+                    "SELECT COUNT(*), MIN(inspection_date), MAX(inspection_date)"
+                    " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections) v"
+                )
+                total, min_date, max_date = cur.fetchone()
+        except psycopg2.Error:
+            _stats_cache["failed_at"] = datetime.now()
+            raise
 
         # Clip to today: a future-dated row upstream must not become the
         # default quarter or stretch the year count.
@@ -562,7 +594,7 @@ def _get_home_stats_or_none() -> Optional[Dict]:
     """Return the home stats, or None when the DB is unreachable."""
     try:
         return _get_home_stats()
-    except psycopg2.Error:
+    except (psycopg2.Error, _StatsUnavailable):
         return None
 
 
@@ -570,7 +602,7 @@ def get_data_range() -> Tuple[date, date]:
     """Get the first and last inspection dates loaded in the database.
 
     Uses the cached home stats query. Falls back to DATA_START..today when the
-    DB is unreachable (not cached, so the next request retries) or empty.
+    DB is unreachable (retried after _STATS_RETRY_AFTER) or empty.
 
     Returns:
         A tuple of (first_date, last_date).
@@ -964,11 +996,12 @@ def establishment(establishment_id):
 
     Returns:
         The history page, or 404 if the ID is malformed (checked before any
-        query) or has no rows.
+        query) or has no dated rows.
     """
     if not _ESTABLISHMENT_ID_RE.fullmatch(establishment_id):
         abort(404)
-    rows = _fetch_establishment(establishment_id)
+    # A row with no inspection_date can't be placed in the history.
+    rows = [r for r in _fetch_establishment(establishment_id) if r["inspection_date"] is not None]
     if not rows:
         abort(404)
     days = build_history(rows)
