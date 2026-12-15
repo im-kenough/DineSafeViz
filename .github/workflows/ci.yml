@@ -124,6 +124,82 @@ jobs:
       - name: Test dsv-pipeline
         run: pytest src/dsv-pipeline/tests
 
+  # Decides whether the browser tests below need to run: "app" is true when
+  # the push or PR touches a path the stack runs (same regex as app_changed()
+  # in scripts/local-ci.sh). With no usable base to diff against (manual run,
+  # tag push, new branch, rewritten history) it is true: safer to run than skip.
+  changes:
+    name: Detect app changes
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, so the diff can reach the PR base or the previous push.
+          fetch-depth: 0
+      - name: List changed paths
+        id: diff
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base="${PR_BASE:-${PUSH_BEFORE}}"
+          if [ -z "${base}" ] || [[ "${base}" =~ ^0+$ ]] || ! changed=$(git diff --name-only "${base}" HEAD); then
+            echo "No usable base to diff against; running the browser tests anyway."
+            app=true
+          elif grep -qE '^(src/|scripts/|deploy/|docker-compose|tests/e2e/)' <<<"${changed}"; then
+            app=true
+          else
+            app=false
+          fi
+          echo "app=${app}" >> "$GITHUB_OUTPUT"
+
+  # Browser tests: builds this commit's stack, loads the committed CI dataset
+  # (tests/e2e/ci-dataset), and runs tests/e2e in Chromium, so a
+  # `git push --no-verify` can't skip them. The path check is at job level,
+  # not an on: paths filter: a skipped job counts as passed, but a workflow
+  # that never starts leaves a required check pending forever.
+  e2e:
+    name: Browser tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # scripts/e2e.sh runs pytest with the Python in E2E_VENV.
+      - name: Install browser test tools
+        env:
+          E2E_VENV: ${{ runner.temp }}/e2e-venv
+        run: |
+          python -m venv "$E2E_VENV"
+          source "$E2E_VENV/bin/activate"
+          pip install -r tests/e2e/requirements.txt
+          python -m playwright install --with-deps chromium
+      # Fake settings from tests/e2e/e2e.env-test, no secrets; the stack is
+      # deleted when the script exits.
+      - name: Run the browser tests (CI dataset)
+        env:
+          E2E_VENV: ${{ runner.temp }}/e2e-venv
+        run: scripts/e2e.sh run --ci-dataset
+      - name: Upload screenshots and page dumps
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts
+          path: tests/e2e/.artifacts/
+          retention-days: 14
+
   dependency-review:
     name: Dependency review
     if: github.event_name == 'pull_request'
