@@ -2,9 +2,13 @@
 # Runs the browser (end-to-end) tests against a throwaway copy of the stack,
 # loaded with a frozen copy of the dev database's real data.
 #
-# Usage: scripts/e2e.sh snapshot   copy the dev DB to ~/.cache/dsv-e2e/dinesafe.dump
-#        scripts/e2e.sh run        build this checkout, start its stack, test it, delete it
-#        scripts/e2e.sh clean      delete every leftover dsv-e2e-* stack
+# Usage: scripts/e2e.sh snapshot           copy the dev DB to ~/.cache/dsv-e2e/dinesafe.dump
+#        scripts/e2e.sh ci-dataset         write a small sample of the dev DB's inspections
+#                                          to tests/e2e/ci-dataset/inspections.csv.gz (committed)
+#        scripts/e2e.sh run                build this checkout, start its stack, test it, delete it
+#        scripts/e2e.sh run --ci-dataset   same, loaded with the committed sample, not the snapshot
+#                                          (CI has no snapshot)
+#        scripts/e2e.sh clean              delete every leftover dsv-e2e-* stack
 #
 # Each checkout (e.g. each factory worktree) gets its own Compose project,
 # dsv-e2e-<id>, on a port Docker picks. So runs go side by side, and the dev
@@ -26,6 +30,8 @@ SNAPSHOT="$CACHE_DIR/dinesafe.dump"
 # make sets E2E_VENV (infra/make/test.mk); the default is for runs outside make.
 E2E_PYTHON="${E2E_VENV:-$CACHE_DIR/venv}/bin/python"
 MAX_SNAPSHOT_AGE_DAYS=30
+CI_DATASET=tests/e2e/ci-dataset/inspections.csv.gz # relative to the repo root
+MAX_CI_DATASET_BYTES=2097152 # 2 MB: keep real data in git small
 PORT= # set by find_port once the stack is up
 
 # Every compose call, ours and lib.sh's apply_migrations, targets this stack.
@@ -33,7 +39,7 @@ export COMPOSE_PROJECT_NAME=$PROJECT
 export COMPOSE_FILE=docker-compose.yml:tests/e2e/compose.e2e.yml
 
 usage() {
-  echo "usage: e2e.sh snapshot|run|clean" >&2
+  echo "usage: e2e.sh snapshot|ci-dataset|run [--ci-dataset]|clean" >&2
   exit 2
 }
 
@@ -44,9 +50,13 @@ e2e_compose() {
 
 # ---- Snapshot: copy the dev database ------------------------------------------
 
-take_snapshot() {
+check_dev_db() {
   [[ $(docker inspect -f '{{.State.Running}}' "$DEV_DB_CONTAINER" 2>/dev/null) == true ]] \
     || die "the dev database isn't running. Start it with: scripts/deploy.sh dev"
+}
+
+take_snapshot() {
+  check_dev_db
   mkdir -p "$CACHE_DIR"
   info "copying the dev database (this takes a minute)"
   # Write to .tmp first, so a failed dump leaves the old snapshot as it was.
@@ -59,6 +69,47 @@ take_snapshot() {
   info "snapshot saved: $SNAPSHOT ($(du -h "$SNAPSHOT" | cut -f1))"
 }
 
+# ---- CI dataset: a small committed sample of real rows ----------------------------
+
+# The inspections columns (src/dsv-db/init.sql) except id, which SERIAL fills.
+INSPECTION_COLUMNS="establishment_id, inspection_id, establishment_name, establishment_type, \
+establishment_address, infraction_details, infraction_category, inspection_date, severity, \
+action, outcome, outcome_date, amount_fined, latitude, longitude, unique_id, \
+establishment_status, min_inspections_per_year, street, unit, postal_code"
+
+# Every row of the picked establishments, in a fixed order so the same DB gives
+# the same file. Picked: the first 60 pizza places with a map pin (more than
+# one page of search results, SEARCH_LIMIT = 50 in app.py), plus about 1 in 50
+# of all establishments (a stable hash slice) so every quarter has rows.
+CI_DATASET_SQL="COPY (SELECT $INSPECTION_COLUMNS FROM inspections \
+WHERE establishment_id IN (SELECT DISTINCT establishment_id FROM inspections \
+WHERE establishment_name ILIKE '%pizza%' AND latitude IS NOT NULL AND longitude IS NOT NULL \
+ORDER BY establishment_id LIMIT 60) \
+OR hashtext(establishment_id) % 50 = 0 \
+ORDER BY establishment_id, inspection_date, id) TO STDOUT WITH CSV HEADER"
+
+take_ci_dataset() {
+  check_dev_db
+  cd "$REPO_DIR"
+  local tmp="$CI_DATASET.tmp" size
+  info "copying a sample of the dev database to $CI_DATASET"
+  # gzip -n leaves out the name and time, so the same data gives the same bytes.
+  # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
+  if ! docker exec "$DEV_DB_CONTAINER" sh -c \
+    'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"' psql "$CI_DATASET_SQL" \
+    | gzip -n >"$tmp"; then
+    rm -f "$tmp"
+    die "the copy failed. The old CI dataset (if any) is unchanged."
+  fi
+  size=$(stat -c %s "$tmp")
+  if ((size > MAX_CI_DATASET_BYTES)); then
+    rm -f "$tmp"
+    die "the sample is $size bytes, over the $MAX_CI_DATASET_BYTES byte limit. The old CI dataset is unchanged."
+  fi
+  mv "$tmp" "$CI_DATASET"
+  info "CI dataset saved: $CI_DATASET ($size bytes)"
+}
+
 # ---- Run: checks before starting -----------------------------------------------
 
 check_snapshot() {
@@ -66,6 +117,10 @@ check_snapshot() {
   if [[ -n $(find "$SNAPSHOT" -mtime +"$MAX_SNAPSHOT_AGE_DAYS") ]]; then
     warn "the snapshot is over $MAX_SNAPSHOT_AGE_DAYS days old. Run make dsv-snapshot for fresher data."
   fi
+}
+
+check_ci_dataset() {
+  [[ -f $CI_DATASET ]] || die "no CI dataset at $CI_DATASET. Run make dsv-ci-dataset first."
 }
 
 check_test_tools() {
@@ -99,6 +154,16 @@ load_snapshot() {
     <"$SNAPSHOT" || die "loading the snapshot failed"
 }
 
+# A fresh stack's inspections is empty (init.sql); TRUNCATE makes sure.
+load_ci_dataset() {
+  info "loading the CI dataset"
+  # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
+  gunzip -c "$CI_DATASET" | e2e_compose exec -T dsv-db sh -c \
+    'psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "TRUNCATE inspections" -c "$1"' \
+    psql "COPY inspections ($INSPECTION_COLUMNS) FROM STDIN WITH CSV HEADER" \
+    || die "loading the CI dataset failed"
+}
+
 migrate() {
   info "applying this checkout's migrations to the real data"
   apply_migrations || die "a migration failed on the real data"
@@ -119,20 +184,23 @@ teardown() {
   e2e_compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || true
 }
 
+# $1: --ci-dataset to load the committed sample instead of the snapshot.
 run_e2e() {
+  local data=snapshot
+  [[ ${1:-} == --ci-dataset ]] && data=ci_dataset
   cd "$REPO_DIR"
   set -a
   # shellcheck source=/dev/null
   source tests/e2e/e2e.env-test
   set +a
-  check_snapshot
+  "check_$data"
   check_test_tools
   teardown # this checkout's leftover stack from a crashed run
   trap teardown EXIT
   trap 'exit 130' INT TERM
   start_stack
   find_port
-  load_snapshot
+  "load_$data"
   migrate
   run_browser_tests
 }
@@ -151,10 +219,11 @@ clean_all() {
 
 # ---- Main ----------------------------------------------------------------------
 
-[[ $# -eq 1 ]] || usage
+[[ $# -eq 1 || ($# -eq 2 && $1 == run && $2 == --ci-dataset) ]] || usage
 case $1 in
   snapshot) take_snapshot ;;
-  run) run_e2e ;;
+  ci-dataset) take_ci_dataset ;;
+  run) run_e2e "${2:-}" ;;
   clean) clean_all ;;
   *) usage ;;
 esac
