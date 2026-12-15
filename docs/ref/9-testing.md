@@ -61,6 +61,28 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | | Uptime monitoring and alerts | ❌ | (free: UptimeRobot free tier or Grafana alerts) | n/a |
 | | Backup restore test | ❌ | manual pre-deploy snapshots only ([UC-SYS-04](1-use-cases.md)) | n/a |
 
+## When each check runs
+
+In order, from your keyboard to production.
+
+| # | Step | Trigger | Where | What runs | Lives in |
+|---|---|---|---|---|---|
+| 1 | Commit | `git commit` | your machine | gitleaks, private-key check, Terraform secret-file block | `.pre-commit-config.yaml` |
+| 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests; the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
+| 3 | Pull request | open or update a PR | GitHub | Lint, Test, Dependency review, Build and scan (all **required**) | `ci.yml` |
+| | | | | CodeQL, Trivy IaC, Trivy dependencies | `code-scanning.yml` |
+| | | | | ZAP baseline (app changes only, not required) | `dast.yml` |
+| | | | | AI code and security reviews (report only) | `claude-*-review.yml` |
+| 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again, publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
+| | | | | code scanning and ZAP again | `code-scanning.yml`, `dast.yml` |
+| 5 | Weekly | Monday 06:17, 06:29, 06:41 UTC | GitHub | image rescan, code scanning, ZAP | `rescan-images.yml`, `code-scanning.yml`, `dast.yml` ([Schedules](7-schedules.md)) |
+| 6 | Release | you run `rel-promote.yml`, then `rel-prod.yml` | GitHub, then prod VM | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz` | `rel-*.yml`, `scripts/deploy.sh` |
+| 7 | On demand | `make dsv-check` | your machine | Terraform fmt, validate, test; tflint; ansible-lint | `infra/make/dsv.mk` |
+| | | `make dsv-iac-e2e` | your machine + Azure (paid) | build stg02, deploy, browser tests, destroy | `infra/scripts/iac-e2e.sh` |
+
+- Steps 1 and 2 need a one-time install per clone: `pre-commit install` and `pre-commit install --hook-type pre-push`.
+- `git push --no-verify` skips step 2. Nothing on GitHub runs the browser tests yet, so a skipped step 2 lets a broken flow merge.
+
 ## Unit tests
 
 - Fast, no Docker, no network. Fakes stand in for the database, Azure, and the CLIs.
@@ -110,14 +132,21 @@ loaded with a frozen copy of the dev database's real data.
 
 | File | Use case | What a visitor can do |
 |---|---|---|
+| `tests/e2e/test_home.py` | n/a | the home page shows the dataset stats |
+| | | the Dashboard and Inspections cards open their pages |
+| | | the top bar's Info link opens the info page, with its stats |
 | `tests/e2e/test_inspections.py` | UC-USR-01 | expand every month on the inspections page; step back a quarter and forward again |
+| | | pick a quarter from the top bar's Inspections menu |
 | `tests/e2e/test_dashboard.py` | UC-USR-02 | open the dashboard and see the Grafana panels load |
-| `tests/e2e/test_search.py` | UC-USR-03 | search and see result cards, status badges and map pins |
+| `tests/e2e/test_search.py` | UC-USR-03 | search from the home page and see result cards, status badges and map pins |
+| | | search from the top bar on another page |
+| | | a one-letter search shows a hint, not an error |
 | | | page to 2 and back; click a map pin to open its card |
 | | | a nonsense search says "no results" |
 | `tests/e2e/test_establishment.py` | UC-USR-04 | open a restaurant and see its history, newest first, with a map |
 | | | the pin popup clears the zoom buttons on a narrow screen |
 | | | "back to results" returns to the same search |
+| `tests/e2e/test_errors.py` | n/a | a made-up link shows the "Page not found" page, and its button goes home |
 | `tests/e2e/test_stack.py` | n/a | the health checks pass and the security headers arrive through nginx |
 
 Use cases: [docs/ref/1-use-cases.md](1-use-cases.md).
@@ -140,6 +169,9 @@ Use cases: [docs/ref/1-use-cases.md](1-use-cases.md).
 ## Known gaps
 
 - E2E tests don't run in CI, so they can't block a PR.
+  - Blocker: they need the dev DB snapshot, which never leaves your workstation. CI needs a small committed test data set instead.
+  - Plan: a job in `ci.yml` with a job-level path check (`src/`, `scripts/`, `deploy/`, `docker-compose*`, `tests/e2e/`), so doc-only and workflow-only PRs skip it but still pass the required check.
+  - Cost: free. About 3 minutes per run in parallel with the other jobs, so a PR waits about 2 minutes longer.
 - No load test, uptime monitoring or alerting.
 - Backups are manual snapshots; no test proves a restore works.
 - `terraform fmt` and tflint run only locally.
