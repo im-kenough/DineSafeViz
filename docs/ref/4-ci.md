@@ -29,6 +29,7 @@ workflow's uploads.
 | `.github/workflows/ci.yml`              | CI              | PR, push to `main`, `v*` tag, manual | Lints, tests, reviews new dependencies, and builds and scans the owned images; on a push or manual run, publishes them |
 | `.github/workflows/code-scanning.yml`   | Code scanning   | PR, push to `main`, weekly, manual | Runs CodeQL and reports every Trivy IaC finding       |
 | `.github/workflows/rescan-images.yml`   | Rescan images   | Weekly, manual                     | Rescans the published and pinned upstream images      |
+| `.github/workflows/dast.yml`            | DAST            | App PRs, push to `main`, weekly, manual | Starts the stack on the runner and runs the OWASP ZAP baseline scan ([Testing](9-testing.md)) |
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
 | `.github/workflows/rel-notes-summary.yml` | Release notes summary | Manual, called by the release flow | Has Claude write a short grouped summary of the changes since the last `v*` tag |
 | `.github/workflows/rel-promote.yml`     | Release promote | Manual (`release_version`)         | Checks the version against `VERSION.txt` on `main`, tags `main` as `vX.Y.Z`, and starts `ci.yml` on the tag |
