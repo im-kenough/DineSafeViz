@@ -444,11 +444,21 @@ class TestSeedAndRefresh:
         assert seen == [0, 1]  # the 2023 file was fetched after 2022's rows went in
 
     def test_refresh_deletes_from_the_cutoff_and_inserts(self, tmp_path):
-        conn = FakeConn(delete_rowcount=5)
+        conn = FakeConn(delete_rowcount=3)
         recent, _ = files(tmp_path)
-        assert refresh(conn, recent) == (5, 2)
+        assert refresh(conn, recent) == (3, 2)
         assert ("DELETE FROM inspections WHERE inspection_date >= %s "
                 "OR (inspection_date IS NULL AND inspection_id IS NULL)", ("2023-05-01",)) in conn.executed
+
+    def test_refresh_refuses_to_delete_far_more_rows_than_the_csv_has(self, tmp_path):
+        # One mistyped date upstream (say 2001) moves the cutoff into the
+        # history, and the delete would remove years of rows the CSV can't
+        # put back. pipeline.py doesn't commit after an error.
+        conn = FakeConn(delete_rowcount=5)
+        recent, _ = files(tmp_path)  # 2 rows
+        with pytest.raises(DataError, match="would delete 5 rows"):
+            refresh(conn, recent)
+        assert conn.batches == []
 
     def test_recent_old_id_duplicates_are_dropped(self, tmp_path, capsys):
         conn = FakeConn()

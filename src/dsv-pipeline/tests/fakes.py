@@ -124,6 +124,9 @@ class FakeStore:
         self.blobs[name] = (body, dict(metadata or {}))
         self.uploads.append(name)
 
+    def set_metadata(self, name, metadata):
+        self.blobs[name] = (self.blobs[name][0], dict(metadata))
+
     def delete(self, name):
         del self.blobs[name]
         self.deleted.append(name)

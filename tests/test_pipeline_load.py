@@ -108,6 +108,21 @@ def test_refresh_twice_keeps_one_copy_of_undated_rows(conn, store, tmp_path):
     assert count(conn, "SELECT count(*) FROM inspections WHERE inspection_date IS NULL") == 2
 
 
+# One mistyped date upstream must not delete the history.
+def test_refresh_with_a_far_too_early_date_keeps_the_history(conn, store, tmp_path):
+    store.put(HIST + "dinesafe_hist_2021.csv",
+              csv_bytes(historical_csv, [historical_row(str(n), "2021-06-01") for n in range(10, 15)],
+                        tmp_path, "h21.csv"))
+    pipeline.load(store, conn)
+    assert count(conn, "SELECT count(*) FROM inspections") == 8  # 7 historical + 1 recent
+    add_new(store, tmp_path, [recent_row("1", "2023-05-01"), recent_row("3", "2001-05-01")])
+    with pytest.raises(DataError, match="would delete 8 rows"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections") == 8
+    assert count(conn, "SELECT count(*) FROM load_log") == 1
+
+
 def test_force_reloads_the_current_file(conn, store):
     pipeline.load(store, conn)
     assert pipeline.load(store, conn, force=True) == "refresh"

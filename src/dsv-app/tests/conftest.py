@@ -23,6 +23,7 @@ def seeded_stats_cache():
         "min_date": date(2001, 1, 1), "max_date": date.today(),
     }
     app_module._stats_cache["fetched_at"] = datetime.now()
+    app_module._stats_cache["failed_at"] = None
 
 
 @pytest.fixture

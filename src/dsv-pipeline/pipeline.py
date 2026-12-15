@@ -73,10 +73,12 @@ def load(store, conn, force=False):
     load in load_log, and commits. On any error nothing is committed.
     Returns "seed", "refresh", or "skip".
     """
-    recent_path, _ = data.require_newest_recent(store)
-    historical_path, historical_names = data.newest_historical(store) or (None, None)
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOAD_LOCK,))
+    # List the raw zone only once the lock is held. A load that waited must
+    # see the files the other load just used, not a listing from before.
+    recent_path, _ = data.require_newest_recent(store)
+    historical_path, historical_names = data.newest_historical(store) or (None, None)
     action = decide(loader.is_empty(conn), loader.last_load(conn), (recent_path, historical_path), force)
     if action == "skip":
         print(f"Already current: {recent_path} is loaded.")
