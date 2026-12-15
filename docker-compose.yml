@@ -1,3 +1,7 @@
+# The DineSafeViz stack: nginx, the Flask app, Postgres, Grafana, and the
+# one-shot data pipeline. Runs as is on a workstation (dev);
+# docker-compose.vm.yml adjusts it for the Azure VMs.
+
 name: dsv
 
 # Shared environment variables for all services that connect to the database.
@@ -21,8 +25,9 @@ services:
   dsv-nginx:
     # Stable branch (1.30.x), not mainline. See docs/ref/20-dependencies.md.
     image: nginx:1.30.8-alpine3.24-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900
+    # 127.0.0.1: reachable from this machine only, not the rest of the network.
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./src/dsv-nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -109,8 +114,10 @@ services:
   dsv-analytics:
     # See docs/archived/docs/ref/app-notes.md.
     image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    # 127.0.0.1: dev lets anonymous viewers edit dashboards and run SQL, so
+    # only this machine may reach it.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       GF_SERVER_ROOT_URL: ${DSV_ANALYTICS_ROOT_URL:-http://localhost:8080/analytics/}
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
