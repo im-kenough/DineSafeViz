@@ -53,7 +53,7 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | | AI security review | ✅ | Claude | `claude-security-review.yml` |
 | **Functional tests** | Unit tests | ✅ | pytest | `ci.yml` Test, every PR |
 | | Integration tests | ✅ | pytest + real Postgres and nginx images | `ci.yml` Test, every PR |
-| | End-to-end browser tests | ⚠️ local only | pytest-playwright, Chromium | `make dsv-e2e`, `make dsv-local-ci` |
+| | End-to-end browser tests | ✅ | pytest-playwright, Chromium | `ci.yml` Browser tests (app changes), `make dsv-e2e`, `make dsv-local-ci` |
 | | IaC tests | ⚠️ opt-in, paid | Terraform + Ansible on stg02, then the browser tests | `make dsv-iac-e2e` ([IaC e2e](../how-to/test/iac-e2e.md)) |
 | **Non-functional tests** | Accessibility | ⚠️ | unit checks in `test_a11y.py`, factory `ux-reviewer` | `ci.yml` Test |
 | | Load test | ❌ | (free: k6 or Locust, against local or stg only) | n/a |
@@ -70,10 +70,11 @@ In order, from your keyboard to production.
 | 1 | Commit | `git commit` | your machine | gitleaks, private-key check, Terraform secret-file block | `.pre-commit-config.yaml` |
 | 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests; the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
 | 3 | Pull request | open or update a PR | GitHub | Lint, Test, Dependency review, Build and scan (all **required**) | `ci.yml` |
+| | | | | Browser tests on the CI dataset (app changes only, not required yet) | `ci.yml`, `scripts/e2e.sh` |
 | | | | | CodeQL, Trivy IaC, Trivy dependencies | `code-scanning.yml` |
 | | | | | ZAP baseline (app changes only, not required) | `dast.yml` |
 | | | | | AI code and security reviews (report only) | `claude-*-review.yml` |
-| 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again, publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
+| 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again (browser tests if the app changed), publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
 | | | | | code scanning and ZAP again | `code-scanning.yml`, `dast.yml` |
 | 5 | Weekly | Monday 06:17, 06:29, 06:41 UTC | GitHub | image rescan, code scanning, ZAP | `rescan-images.yml`, `code-scanning.yml`, `dast.yml` ([Schedules](7-schedules.md)) |
 | 6 | Release | you run `rel-promote.yml`, then `rel-prod.yml` | GitHub, then prod VM | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz` | `rel-*.yml`, `scripts/deploy.sh` |
@@ -81,7 +82,8 @@ In order, from your keyboard to production.
 | | | `make dsv-iac-e2e` | your machine + Azure (paid) | build stg02, deploy, browser tests, destroy | `infra/scripts/iac-e2e.sh` |
 
 - Steps 1 and 2 need a one-time install per clone: `pre-commit install` and `pre-commit install --hook-type pre-push`.
-- `git push --no-verify` skips step 2. Nothing on GitHub runs the browser tests yet, so a skipped step 2 lets a broken flow merge.
+- `git push --no-verify` skips step 2, but step 3 runs the browser tests again on GitHub, so a broken flow still shows up on the PR.
+  - The job checks paths itself: doc-only and `.github/`-only changes show it as skipped (passed), never pending.
 
 ## Unit tests
 
@@ -168,10 +170,6 @@ Use cases: [docs/ref/1-use-cases.md](1-use-cases.md).
 
 ## Known gaps
 
-- E2E tests don't run in CI, so they can't block a PR.
-  - Blocker: they need the dev DB snapshot, which never leaves your workstation. CI needs a small committed test data set instead.
-  - Plan: a job in `ci.yml` with a job-level path check (`src/`, `scripts/`, `deploy/`, `docker-compose*`, `tests/e2e/`), so doc-only and workflow-only PRs skip it but still pass the required check.
-  - Cost: free. About 3 minutes per run in parallel with the other jobs, so a PR waits about 2 minutes longer.
 - No load test, uptime monitoring or alerting.
 - Backups are manual snapshots; no test proves a restore works.
 - `terraform fmt` and tflint run only locally.

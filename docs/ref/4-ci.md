@@ -54,6 +54,7 @@ required.
 | `Test`                        | `ci.yml`            | pytest                  | Any failing test in the three suites               |
 | `Dependency review`           | `ci.yml` (PRs only) | Dependency review       | A new dependency with a `high` or `critical` advisory |
 | `Build and scan (<image>)`    | `ci.yml`            | Docker Buildx, Trivy    | A Dockerfile that doesn't build, or fixable `CRITICAL` vulnerabilities in an image |
+| `Browser tests`               | `ci.yml` (app changes only, not required yet) | pytest-playwright, Chromium | A broken user flow on the CI dataset ([Testing](9-testing.md)) |
 | `CodeQL (<language>)`         | `code-scanning.yml` | CodeQL                  | Python and Actions alerts, set in the ruleset      |
 | `Trivy IaC`                   | `code-scanning.yml` | Trivy config            | Never fails; reports every severity                |
 
@@ -111,7 +112,7 @@ pytest tests && pytest src/dsv-app/tests && pytest src/dsv-pipeline/tests
   - Test: the three pytest suites.
   - `--no-e2e` skips the browser tests.
 - Adds browser tests on real data (`scripts/e2e.sh run`) when a change touches `src/dsv-app/`.
-  - Local only: they need the dev DB snapshot, which never leaves the workstation.
+  - Locally they use the dev DB snapshot, which never leaves the workstation. The `Browser tests` job in `ci.yml` runs them on GitHub against the committed CI dataset.
 - Why: faster feedback. The repo is public, so its Actions minutes are free; the gain is minutes, not money.
 - How to use it: [Test locally before you push](../how-to/test/local-testing.md).
 
@@ -126,7 +127,7 @@ rebuilt.
 | `ghcr.io/im-kenough/dsv-app`      | `src/dsv-app`      |
 | `ghcr.io/im-kenough/dsv-pipeline` | `src/dsv-pipeline` |
 
-`ci.yml` has six jobs. Which jobs run depends on the trigger. The Actions UI
+`ci.yml` has eight jobs. Which jobs run depends on the trigger. The Actions UI
 shows the display name in parentheses. The job ID before it is what `needs:`
 refers to:
 
@@ -134,6 +135,8 @@ refers to:
 | ------------------------------------- | ------------------------------------------ | ------------------------------------------------------------ |
 | `lint` (Lint)                         | PR, push                                   | Runs the linters and security checks                         |
 | `test` (Test)                         | PR, push                                   | Runs the three pytest suites                                 |
+| `changes` (Detect app changes)        | PR, push                                   | Sets `app=true` when `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed |
+| `e2e` (Browser tests)                 | PR, push, when `changes` says `app=true`   | Runs `scripts/e2e.sh run --ci-dataset`; uploads `tests/e2e/.artifacts/` on failure |
 | `dependency-review` (Dependency review) | PR                                       | Reviews new dependencies                                     |
 | `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy     |
 | `publish-images` (Publish images)     | Push, after `lint`, `test`, and `build-scan` pass | Rebuilds from the `build-scan` layer cache, pushes to GHCR |
