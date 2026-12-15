@@ -1,3 +1,5 @@
+# Inputs for the linux-vm module.
+
 variable "vm_name" {
   description = "VM and host name, like vm01-dsv-stg02."
   type        = string

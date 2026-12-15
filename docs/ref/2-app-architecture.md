@@ -65,7 +65,7 @@ Each service connects to Postgres with its own role. The inspections dashboard
 | -------------------------- | ------------------------------- | ------------------- | ---------------------------------------------------------- |
 | `dsv-app`, `dsv-analytics` | Postgres                        | `dinesafe_app`      | `SELECT` only. 10-second `statement_timeout`.              |
 | `dsv-pipeline`             | Postgres                        | `dinesafe_migrator` | Writes `inspections` and `load_log`.                       |
-| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx. On the VMs, `/analytics/login` returns 404. |
+| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx. On the VMs, `/analytics/login` and paths under it return 404. |
 | Admins                     | Inspections dashboard (Grafana) | Admin               | SSH tunnel to `172.30.10.30:3000`.                         |
 
 ## Compose services

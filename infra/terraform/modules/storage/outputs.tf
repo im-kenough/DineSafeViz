@@ -1,3 +1,5 @@
+# Values the storage module returns to the stack that calls it.
+
 output "name" {
   description = "Name of the storage account."
   value       = azurerm_storage_account.this.name

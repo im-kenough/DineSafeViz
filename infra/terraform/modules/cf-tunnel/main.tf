@@ -1,3 +1,6 @@
+# cf-tunnel module: a Cloudflare Tunnel, its routes, and the DNS record that
+# points the hostname at it.
+
 # config_src = "cloudflare": the routes live in Cloudflare (the _config
 # resource below). No tunnel_secret is set, so Cloudflare makes it and it
 # never reaches the state. infra/scripts/dsv-put-tunnel-token.sh copies the

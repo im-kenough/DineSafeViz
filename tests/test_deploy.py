@@ -239,8 +239,10 @@ def test_dev_builds_and_starts_the_working_tree(vm_repo):
         < first(lines, "az account get-access-token")
         < first(lines, "docker compose --profile pipeline run")
     )
+    # /readyz, not /healthz: it fails when the app can't reach the database,
+    # for example after a password change Postgres never got.
     assert ("docker compose exec -T dsv-nginx wget -q -O /dev/null "
-            "http://127.0.0.1/healthz") in lines
+            "http://127.0.0.1/readyz") in lines
     assert "DSV_DB_PASSWORD='dev-db-password'\n" in (repo / ".env").read_text()
     assert "http://localhost:8080" in result.stdout
 
@@ -330,7 +332,7 @@ def test_nginx_is_recreated_so_it_reads_the_new_config(vm_repo):
     lines = calls(log)
     recreate = first(lines, "docker compose up -d --wait --force-recreate --no-deps dsv-nginx")
     assert first(lines, "docker compose up -d --no-build --remove-orphans --wait") < recreate
-    assert recreate < first(lines, "docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/healthz")
+    assert recreate < first(lines, "docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/readyz")
 
 
 def test_search_cache_is_warmed_after_the_load(vm_repo):

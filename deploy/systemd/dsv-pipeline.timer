@@ -1,3 +1,6 @@
+# systemd timer that starts dsv-pipeline.service, the daily data pipeline
+# run, on business-day mornings.
+
 [Unit]
 Description=Run dsv-pipeline.service on business-day mornings
 

@@ -1,3 +1,7 @@
+# 10-infra stack: one env's base Azure resources. Resource group and lock,
+# network, VM identity, Key Vault, raw-zone storage, the VM maintenance
+# window, and the identity GitHub uses to start and stop the VMs.
+
 data "azurerm_client_config" "current" {}
 
 locals {

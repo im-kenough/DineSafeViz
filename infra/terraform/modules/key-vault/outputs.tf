@@ -1,3 +1,5 @@
+# Values the key-vault module returns to the stack that calls it.
+
 output "id" {
   description = "ID of the vault."
   value       = azurerm_key_vault.this.id

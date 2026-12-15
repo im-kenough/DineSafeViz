@@ -1,3 +1,6 @@
+# 15-cloudflare stack: the env's Cloudflare Tunnel and its DNS record, plus
+# the www redirect for envs that set www_redirect.
+
 data "cloudflare_zone" "this" {
   filter = {
     name = var.zone_name
