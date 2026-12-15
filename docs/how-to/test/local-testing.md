@@ -12,6 +12,9 @@ workstation. Most failures show up here in minutes, not later in a PR.
   - Saves `~/.cache/dsv-e2e/dinesafe.dump`, outside the repo.
     - It's real data: it stays on the workstation. Never commit it.
   - Rerun it for fresher data. Runs warn when it's over 30 days old.
+- The CI dataset (`tests/e2e/ci-dataset/inspections.csv.gz`) is committed: nothing to set up.
+  - A small sample of real inspections, for runs with no snapshot (CI). See its `README.md`.
+  - Refresh it: dev DB running, then `make dsv-ci-dataset`.
 
 ## Commands
 
@@ -19,6 +22,8 @@ workstation. Most failures show up here in minutes, not later in a PR.
 |---|---|---|
 | `make dsv-check` | Every check that needs no Azure | Minutes |
 | `make dsv-e2e` | Browser tests on a throwaway stack | ~3–5 min |
+| `make dsv-e2e-ci-dataset` | Same, loaded with the committed CI dataset, not the snapshot (`scripts/e2e.sh run --ci-dataset`) | ~3–5 min |
+| `make dsv-ci-dataset` | Rewrites the CI dataset from the dev DB (`scripts/e2e.sh ci-dataset`) | Seconds |
 | `make dsv-local-ci` | CI's Lint and Test checks, then `dsv-e2e` if `src/dsv-app/` changed | ~5–10 min |
 | `scripts/local-ci.sh --no-e2e` | Same, never the browser tests | Minutes |
 | `make dsv-e2e-clean` | Removes every leftover `dsv-e2e-*` stack (never dev) | Seconds |
@@ -35,7 +40,7 @@ workstation. Most failures show up here in minutes, not later in a PR.
 | `Dependency review` | No | Yes |
 | `Build and scan` | No (`make dsv-e2e` builds the images, doesn't scan them) | Yes |
 | `CodeQL` | No | Yes |
-| Browser tests (`tests/e2e/`) | Local only: `make dsv-e2e` | No: needs the dev DB snapshot |
+| Browser tests (`tests/e2e/`) | `make dsv-e2e` (snapshot) or `make dsv-e2e-ci-dataset` (CI dataset) | Not yet: the CI job will use the CI dataset |
 | `dsv-iac-e2e` | Local only, paid (CAD) | No |
 
 ## What `make dsv-e2e` does
@@ -46,7 +51,7 @@ workstation. Most failures show up here in minutes, not later in a PR.
    - Each checkout (e.g. each factory worktree) gets its own stack, so runs can go side by side.
    - The factory runs at most 3 jobs at once, so expect up to 3 stacks side by side.
    - Each run uses about 1–2 GB of RAM (3 runs: ~3–6 GB). Check `free -g` first.
-3. Loads the snapshot, then applies this branch's migrations to it.
+3. Loads the snapshot (`make dsv-e2e-ci-dataset`: the CI dataset), then applies this branch's migrations to it.
    - A migration that breaks on real data fails here.
 4. Runs the browser tests in `tests/e2e/` (pytest + Playwright, Chromium).
 5. Deletes the stack and its data, pass or fail (Ctrl-C too).
@@ -78,6 +83,8 @@ workstation. Most failures show up here in minutes, not later in a PR.
 | Message | Fix |
 |---|---|
 | `no snapshot at ...` | `make dsv-snapshot` |
+| `no CI dataset at ...` | `make dsv-ci-dataset` (or restore it: `git checkout tests/e2e/ci-dataset/`) |
+| `the sample is ... bytes, over the ... byte limit` | Make the sample smaller in `scripts/e2e.sh` (`CI_DATASET_SQL`) |
 | `the dev database isn't running` | `docker start dsv-dsv-db-1` |
 | Leftover stacks after a crash (`docker compose ls`) | `make dsv-e2e-clean` |
 | `failed: <tool> ...` with "command not found" | `source .venv/bin/activate` |

@@ -35,6 +35,7 @@ def test_real_env_files_are_ignored(path):
     "infra/terraform/dsv/envs/backend.hcl.example",
     "infra/scripts/dsv.env-example",
     "tests/e2e/e2e.env-test",
+    "tests/e2e/ci-dataset/inspections.csv.gz",
 ])
 def test_examples_and_fixtures_are_not_ignored(path):
     assert not ignored(path)

@@ -92,8 +92,13 @@ case "$1 $2" in
     echo "${FAKE_DEV_DB_RUNNING:-true}"
     ;;
   "exec dsv-dsv-db-1")
-    # e2e.sh snapshot: pg_dump inside the dev database
-    echo "fake dump"
+    # e2e.sh snapshot: pg_dump inside the dev database; ci-dataset: COPY ... TO STDOUT.
+    # FAKE_DUMP_BYTES prints that many random bytes instead (gzip can't shrink them).
+    if [[ -n ${FAKE_DUMP_BYTES:-} ]]; then
+      head -c "$FAKE_DUMP_BYTES" /dev/urandom
+    else
+      echo "fake dump"
+    fi
     exit "${FAKE_DUMP_EXIT:-0}"
     ;;
   *)
