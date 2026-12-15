@@ -13,13 +13,15 @@ def make(*args, home):
     return result.stdout.splitlines()
 
 
-@pytest.mark.parametrize("target", ["dsv-snapshot", "dsv-e2e", "dsv-e2e-clean", "dsv-local-ci"])
+@pytest.mark.parametrize("target", ["dsv-snapshot", "dsv-ci-dataset", "dsv-e2e", "dsv-e2e-ci-dataset",
+                                    "dsv-e2e-clean", "dsv-local-ci"])
 def test_help_lists_the_target_with_its_help_text(tmp_path, target):
     out = make("--no-print-directory", "help", home=tmp_path)
     assert any(line.startswith(f"{target}\t") and len(line) > len(target) + 5 for line in out)
 
 
 @pytest.mark.parametrize("target, command", [("dsv-e2e", "scripts/e2e.sh run"),
+                                             ("dsv-e2e-ci-dataset", "scripts/e2e.sh run --ci-dataset"),
                                              ("dsv-local-ci", "scripts/local-ci.sh"),
                                              ("dsv-iac-e2e", "infra/scripts/iac-e2e.sh run")])
 def test_target_installs_the_browser_venv_first(tmp_path, target, command):
@@ -33,6 +35,7 @@ def test_target_installs_the_browser_venv_first(tmp_path, target, command):
 
 
 @pytest.mark.parametrize("target, command", [("dsv-snapshot", "scripts/e2e.sh snapshot"),
+                                             ("dsv-ci-dataset", "scripts/e2e.sh ci-dataset"),
                                              ("dsv-e2e-clean", "scripts/e2e.sh clean")])
 def test_target_runs_without_the_browser_venv(tmp_path, target, command):
     out = make("-n", target, home=tmp_path)
