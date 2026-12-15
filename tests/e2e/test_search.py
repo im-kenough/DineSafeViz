@@ -1,5 +1,6 @@
-"""UC-USR-03: search for a restaurant by name, page through the results and
-use the map (docs/ref/1-use-cases.md). Real data, so it checks shape, not counts."""
+"""UC-USR-03: search for a restaurant by name from the home page or the top
+bar, page through the results and use the map (docs/ref/1-use-cases.md).
+Real data, so it checks shape, not counts."""
 import re
 
 from playwright.sync_api import expect
@@ -57,6 +58,22 @@ def test_map_pin_opens_its_restaurant_card(page):
     pin = page.wait_for_function(FIND_PIN, arg=canvas).json_value()
     page.mouse.click(pin["x"], pin["y"])
     expect(page.locator(".leaflet-popup .map-popup")).to_be_visible()
+
+
+def test_top_bar_search_works_from_another_page(page):
+    page.goto("/info")
+    page.locator("#nav-q").fill("pizza")
+    page.locator("nav.tabs").get_by_role("button", name="Search").click()
+    expect(page).to_have_url(re.compile(r"/search\?q=pizza"))
+    expect(page.locator(".result-card").first).to_be_visible()
+
+
+def test_too_short_search_shows_a_hint(page):
+    # The search box won't submit one letter (minlength), so use the URL,
+    # the way an old bookmark or a typed address would.
+    page.goto("/search?q=a")
+    expect(page.locator(".no-data")).to_contain_text("Type a word of at least")
+    expect(page.locator(".result-card")).to_have_count(0)
 
 
 def test_nonsense_search_says_no_results(page):
