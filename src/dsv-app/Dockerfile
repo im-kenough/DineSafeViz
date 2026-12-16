@@ -1,6 +1,6 @@
 # Image for dsv-app: the Flask app, served by Gunicorn as a non-root user.
 
-FROM python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+FROM python:3.14.11-alpine3.24@sha256:648478d95d4e8bc6962522ad90027fbef3ffce2cfe17f964138dfab8f2c5b6c7
 
 # Prints logs right away with no buffering so docker logs sees them
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
