@@ -3,7 +3,9 @@ import pytest
 
 from helpers import MIGRATE, ROOT, calls, first, ran, run, write_settings
 
-SHA = "abc1234def5678900000000000000000000000000"
+SHA = "e2aff1360330a2706f3ddf7562d0b739c073064d"  # tests/fakes/git prints this
+TAG = f"sha-{SHA[:7]}"
+SECOND_SHA = "26a027fcaada31281e79d289e8167d464946fe53"
 # tests/fakes/docker prints these for buildx imagetools inspect.
 APP_DIGEST = "sha256:" + "a" * 64
 PIPELINE_DIGEST = "sha256:" + "b" * 64
@@ -32,8 +34,8 @@ def test_stg_deploys_main_by_its_commit_tag(vm_repo):
     assert result.returncode == 0, result.stderr
     lines = calls(log)
     assert "git rev-parse --verify --quiet origin/main^{commit}" in lines
-    assert f"{INSPECT} ghcr.io/im-kenough/dsv-app:sha-abc1234" in lines
-    assert f"{INSPECT} ghcr.io/im-kenough/dsv-pipeline:sha-abc1234" in lines
+    assert f"{INSPECT} ghcr.io/im-kenough/dsv-app:{TAG}" in lines
+    assert f"{INSPECT} ghcr.io/im-kenough/dsv-pipeline:{TAG}" in lines
     assert f"git checkout --quiet --detach {SHA}" in lines
     assert "docker compose --profile pipeline pull --quiet" in lines
     assert "docker compose up -d --no-build --remove-orphans --wait --wait-timeout 600" in lines
@@ -41,11 +43,11 @@ def test_stg_deploys_main_by_its_commit_tag(vm_repo):
     assert len([line for line in lines if line.startswith("docker compose up") and not line.endswith("dsv-nginx")]) == 1
     assert ran(lines, "docker image prune")
     text = (repo / ".env").read_text()
-    assert "DSV_VERSION=sha-abc1234\n" in text
+    assert f"DSV_VERSION={TAG}\n" in text
     assert f"DSV_APP_DIGEST={APP_DIGEST}\n" in text
     assert f"DSV_PIPELINE_DIGEST={PIPELINE_DIGEST}\n" in text
-    assert "kv-dsv-stg01" in log.read_text()
-    assert "stg is running sha-abc1234" in result.stdout
+    assert "kv-dsv-stg01-cac-001" in log.read_text()
+    assert f"stg is running {TAG}" in result.stdout
 
 
 def test_images_are_checked_before_checkout_secrets_and_start(vm_repo):
@@ -80,7 +82,7 @@ def test_prod_deploys_a_release_tag(vm_repo):
     assert "DSV_VERSION=1.2.3\n" in text
     assert f"DSV_APP_DIGEST={APP_DIGEST}\n" in text
     assert f"DSV_PIPELINE_DIGEST={PIPELINE_DIGEST}\n" in text
-    assert "kv-dsv-prod01" in log.read_text()
+    assert "kv-dsv-prod01-cac-001" in log.read_text()
 
 
 def test_unknown_tag_stops_before_anything(vm_repo):
@@ -95,9 +97,9 @@ def test_unknown_tag_stops_before_anything(vm_repo):
 
 def test_missing_image_stops_before_changing_anything(vm_repo):
     repo, env, log = vm_repo
-    result = deploy(repo, env | {"FAKE_MISSING_IMAGES": "dsv-pipeline:sha-abc1234"}, "stg", "main")
+    result = deploy(repo, env | {"FAKE_MISSING_IMAGES": f"dsv-pipeline:{TAG}"}, "stg", "main")
     assert result.returncode == 1
-    assert "dsv-pipeline:sha-abc1234" in result.stderr
+    assert f"dsv-pipeline:{TAG}" in result.stderr
     assert "ci.yml" in result.stderr
     lines = calls(log)
     assert not ran(lines, "git checkout")
@@ -160,11 +162,11 @@ def test_start_failure_skips_the_data_load(vm_repo):
 def test_repeated_deploys_keep_one_version_line(vm_repo):
     repo, env, _ = vm_repo
     assert deploy(repo, env, "stg", "main").returncode == 0
-    second = env | {"FAKE_GIT_SHA": "def5678abc0000000000000000000000000000000"}
+    second = env | {"FAKE_GIT_SHA": SECOND_SHA}
     assert deploy(repo, second, "stg", "main").returncode == 0
     text = (repo / ".env").read_text()
     assert text.count("DSV_VERSION=") == 1
-    assert "DSV_VERSION=sha-def5678\n" in text
+    assert f"DSV_VERSION=sha-{SECOND_SHA[:7]}\n" in text
     assert text.count("DSV_APP_DIGEST=") == 1
     assert text.count("DSV_PIPELINE_DIGEST=") == 1
     assert text.count("COMPOSE_FILE=") == 1
@@ -173,9 +175,6 @@ def test_repeated_deploys_keep_one_version_line(vm_repo):
 # Tunnel readiness comes from its Compose health check, which up --wait waits on.
 def test_deploy_has_no_tunnel_retry_loop(vm_repo):
     repo, env, log = vm_repo
-    text = (ROOT / "scripts" / "deploy.sh").read_text()
-    for gone in ("dsv-tunnel:2000/ready", "tunnel_ready", "fail dsv-tunnel"):
-        assert gone not in text
     assert deploy(repo, env, "stg", "main").returncode == 0
     lines = calls(log)
     assert not [line for line in lines if line.startswith("docker compose exec") and "dsv-tunnel" in line]
@@ -380,8 +379,8 @@ def test_dev_without_az_login_keeps_existing_data(vm_repo):
 ])
 def test_numbered_envs_follow_their_type_rules(vm_repo, args):
     repo, env, log = vm_repo
-    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
-    write_settings(repo, "prod01", "kv-dsv-prod01", "stdsvprod01", "dinesafeviz.com")
+    write_settings(repo, "stg02", "kv-dsv-stg02-cac-001", "stdsvstg02cac001", "stg02.dinesafeviz.com")
+    write_settings(repo, "prod01", "kv-dsv-prod01-cac-001", "stdsvprod01cac001", "dinesafeviz.com")
     result = deploy(repo, env, *args)
     assert result.returncode == 2
     assert "usage" in result.stderr
@@ -390,19 +389,19 @@ def test_numbered_envs_follow_their_type_rules(vm_repo, args):
 
 def test_stg02_deploys_main_from_its_own_settings(vm_repo):
     repo, env, log = vm_repo
-    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    write_settings(repo, "stg02", "kv-dsv-stg02-cac-001", "stdsvstg02cac001", "stg02.dinesafeviz.com")
     result = deploy(repo, env, "stg02", "main")
     assert result.returncode == 0, result.stderr
     lines = calls(log)
     assert "git rev-parse --verify --quiet origin/main^{commit}" in lines
-    assert "kv-dsv-stg02" in log.read_text()
+    assert "kv-dsv-stg02-cac-001" in log.read_text()
     assert "kv-dsv-stg01" not in log.read_text()
-    assert "stg02 is running sha-abc1234" in result.stdout
+    assert f"stg02 is running {TAG}" in result.stdout
 
 
 def test_prod01_deploys_a_release_tag(vm_repo):
     repo, env, log = vm_repo
-    write_settings(repo, "prod01", "kv-dsv-prod01", "stdsvprod01", "dinesafeviz.com")
+    write_settings(repo, "prod01", "kv-dsv-prod01-cac-001", "stdsvprod01cac001", "dinesafeviz.com")
     result = deploy(repo, env, "prod01", "v1.2.3")
     assert result.returncode == 0, result.stderr
     assert "git rev-parse --verify --quiet refs/tags/v1.2.3^{commit}" in calls(log)

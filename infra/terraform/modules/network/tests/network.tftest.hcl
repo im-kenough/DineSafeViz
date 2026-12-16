@@ -2,12 +2,12 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_subnet" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02-cac-001/subnets/snet-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_network_security_group" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/networkSecurityGroups/nsg-dsv-stg02-app"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/networkSecurityGroups/nsg-dsv-stg02-cac-001"
     }
   }
 }
@@ -15,7 +15,7 @@ mock_provider "azurerm" {
 variables {
   name                = "dsv-stg02-cac-001"
   location            = "canadacentral"
-  resource_group_name = "rg-dsv-stg02"
+  resource_group_name = "rg-dsv-stg02-cac-001"
   address_space       = "10.20.0.0/16"
   subnet_prefix       = "10.20.0.0/24"
   ssh_source_ip       = "203.0.113.7"

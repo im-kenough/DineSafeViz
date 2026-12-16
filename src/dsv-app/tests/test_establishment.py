@@ -5,7 +5,11 @@ from urllib.parse import quote
 import pytest
 
 import app as app_module
-from db_fakes import EST_ID, inspection_row, rows_conn
+from db_fakes import EST_ID, HISTORICAL_EST_ID, inspection_row, rows_conn
+
+
+# A real old-style ID (HASHTAG INDIA RESTAURANT), used where no rows come back.
+OLD_EST_ID = "10752656"
 
 
 def _get(client, url, rows=()):
@@ -27,20 +31,38 @@ def test_build_history_groups_by_date_newest_first():
 
 
 def test_establishment_page_lists_every_inspection_newest_first(client):
+    # Real rows for ALI'S WRAPS: closed on 2026-03-17, passed the next day.
+    shop = {"name": "ALI'S WRAPS", "street": "40 St George St", "unit": None, "postal_code": "M5S 2E4"}
     rows = [
-        inspection_row(date(2019, 3, 4), status="Conditional Pass", details="Pests", severity="S - Significant"),
-        inspection_row(date(2026, 10, 3), name="Pizza Pizza Queen", unit="Unit 2"),
+        inspection_row(date(2026, 3, 17), status="Closed", severity="C - Crucial", **shop,
+                       details="Hot-holding potentially hazardous foods at internal temperature below 60°C - Sec. 30(a)"),
+        inspection_row(date(2026, 3, 18), **shop),
     ]
     resp, _ = _get(client, f"/establishment/{EST_ID}", rows)
     html = resp.data.decode()
     assert resp.status_code == 200
-    # Heading and title come from the newest row.
-    assert "<title>DineSafeViz - Pizza Pizza Queen</title>" in html
-    assert "123 Queen St W Unit 2, Toronto, ON" in html
-    assert "2 inspections, March 4, 2019 to October 3, 2026" in html
-    assert html.index("Saturday, October 3, 2026") < html.index("Monday, March 4, 2019")
-    assert "status-conditional" in html
-    assert "Pests" in html
+    # Heading and title come from the newest row. The apostrophe is escaped.
+    assert "<title>DineSafeViz - ALI&#39;S WRAPS</title>" in html
+    assert "40 St George St, Toronto, ON" in html
+    assert "2 inspections, March 17, 2026 to March 18, 2026" in html
+    assert html.index("Wednesday, March 18, 2026") < html.index("Tuesday, March 17, 2026")
+    assert "status-closed" in html
+    assert "Hot-holding potentially hazardous foods" in html
+
+
+def test_establishment_page_with_numeric_historical_id(client):
+    # Historical rows have numeric IDs and no postal code; this is a real 2010 row.
+    row = inspection_row(date(2010, 4, 12), establishment_id=HISTORICAL_EST_ID, name="1-SATELLITE KITCHEN",
+                         street="1 BLUE JAYS WAY", unit=None, postal_code=None,
+                         establishment_address="1 BLUE JAYS WAY", establishment_type="Food Take Out",
+                         action="Notice to Comply", severity="C - Crucial",
+                         details="Operator fail to ensure food is not contaminated/adulterated")
+    resp, _ = _get(client, f"/establishment/{HISTORICAL_EST_ID}", [row])
+    html = resp.data.decode()
+    assert resp.status_code == 200
+    assert "1 BLUE JAYS WAY, Toronto, ON" in html
+    assert "1 inspection, April 12, 2010" in html
+    assert "Action: Notice to Comply" in html
 
 
 def test_establishment_page_with_one_inspection(client):
@@ -49,7 +71,7 @@ def test_establishment_page_with_one_inspection(client):
 
 
 def test_establishment_page_without_address_has_no_stray_comma(client):
-    row = inspection_row(date(2026, 10, 3), street=None, establishment_address=None)
+    row = inspection_row(date(2026, 10, 3), street=None, unit=None, establishment_address=None)
     resp, _ = _get(client, f"/establishment/{EST_ID}", [row])
     html = resp.data.decode()
     assert resp.status_code == 200
@@ -72,7 +94,7 @@ def test_only_undated_rows_is_404(client):
 
 
 def test_unknown_id_is_404(client):
-    resp, connect = _get(client, "/establishment/12345", [])
+    resp, connect = _get(client, f"/establishment/{OLD_EST_ID}", [])
     assert resp.status_code == 404
     connect.assert_called_once()
 
@@ -87,7 +109,7 @@ def test_malformed_id_is_404_without_db(client, bad_id):
 def test_inspection_cards_link_to_establishment_page(client):
     row = inspection_row(date(2024, 2, 14))
     resp, _ = _get(client, "/inspections/month?year=2024&m=2", [row])
-    assert f'<a class="est-link" href="/establishment/{EST_ID}">Pizza Pizza</a>' in resp.data.decode()
+    assert f'<a class="est-link" href="/establishment/{EST_ID}">#DESI</a>' in resp.data.decode()
 
 
 def test_card_without_establishment_id_shows_plain_name(client):
@@ -97,7 +119,7 @@ def test_card_without_establishment_id_shows_plain_name(client):
     resp, _ = _get(client, "/inspections/month?year=2024&m=2", [row])
     html = resp.data.decode()
     assert resp.status_code == 200
-    assert "<strong>Pizza Pizza</strong>" in html
+    assert "<strong>#DESI</strong>" in html
     assert "est-link" not in html
 
 

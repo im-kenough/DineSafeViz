@@ -2,37 +2,37 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_resource_group" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_subnet" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02/subnets/snet-dsv-stg02-app"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/virtualNetworks/vnet-dsv-stg02-cac-001/subnets/snet-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_network_security_group" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/networkSecurityGroups/nsg-dsv-stg02-app"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/networkSecurityGroups/nsg-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_key_vault" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.KeyVault/vaults/kv-dsv-stg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.KeyVault/vaults/kv-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_storage_account" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Storage/storageAccounts/stdsvstg02cac001"
     }
   }
   mock_resource "azurerm_storage_container" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Storage/storageAccounts/stdsvstg02/blobServices/default/containers/dinesafe"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Storage/storageAccounts/stdsvstg02cac001/blobServices/default/containers/dinesafe"
     }
   }
   mock_resource "azurerm_user_assigned_identity" {
     defaults = {
-      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-cac-001"
       principal_id = "22222222-2222-2222-2222-222222222222"
     }
   }
@@ -170,7 +170,7 @@ run "github_actions_power_the_vms_in_this_rg_only" {
     error_message = "The OIDC subject is this repo's GitHub Environment named after the env"
   }
   assert {
-    condition     = endswith(azurerm_role_assignment.github_vm_power.scope, "/resourceGroups/rg-dsv-stg02")
+    condition     = endswith(azurerm_role_assignment.github_vm_power.scope, "/resourceGroups/rg-dsv-stg02-cac-001")
     error_message = "GitHub Actions gets the role on the env's RG, never the subscription"
   }
   assert {

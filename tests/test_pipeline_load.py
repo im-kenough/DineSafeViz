@@ -1,15 +1,20 @@
 """pipeline.load() against the real Postgres image, with an in-memory raw zone."""
+import datetime
+
 import psycopg2
 import pytest
 
 from db_helpers import MIGRATOR_PW, connect
-from fakes import FakeStore, historical_csv, historical_row, recent_csv, recent_row
+from fakes import FakeStore, dean_row, historical_csv, historical_row, recent_csv, recent_row
 import pipeline
 from data import DataError
 
-HIST = "historical/20260601T113002Z/"
-OLD = "recent/20261009T113005Z/Dinesafe.csv"
-NEW = "recent/20261012T113012Z/Dinesafe.csv"
+HIST = "historical/20261014T153259Z/"
+OLD = "recent/20261125T123840Z/Dinesafe.csv"
+NEW = "recent/20261127T150600Z/Dinesafe.csv"
+# Real recent rows: "RODEO" is the one on the recent CSV's earliest date; the other is the first row of the file.
+RODEO, HASHTAG = "001Vo000013QgY0IAK", "001Vo000013QjdPIAS"
+ACADEMIE = {"Establishment Name": "ACADÉMIE ALEXANDRE-DUMAS - SNP"}
 
 
 @pytest.fixture
@@ -33,12 +38,14 @@ def csv_bytes(writer, rows, tmp_path, name):
 def store(tmp_path):
     s = FakeStore()
     s.put(HIST + "dinesafe_hist_2022.csv",
-          csv_bytes(historical_csv, [historical_row("9", "2022-03-01")], tmp_path, "h22.csv"))
-    s.put(HIST + "dinesafe_hist_2023.csv",
-          csv_bytes(historical_csv, [historical_row("8", "2023-04-30"),
-                                     historical_row("7", "2023-05-01")], tmp_path, "h23.csv"))
+          csv_bytes(historical_csv, [historical_row("10752656", "2022-04-29")], tmp_path, "h22.csv"))
+    # Like the real 2023 file: Windows-1252, MM/DD/YYYY dates. The second row is
+    # on the recent CSV's first day, so a seed leaves it out.
+    h23 = csv_bytes(historical_csv, [historical_row("10771847", "01/12/2023", **ACADEMIE),
+                                     historical_row("10385317", "11/10/2023")], tmp_path, "h23.csv")
+    s.put(HIST + "dinesafe_hist_2023.csv", h23.decode("utf-8").encode("cp1252"))
     s.put(HIST + "_SUCCESS", b"")
-    s.put(OLD, csv_bytes(recent_csv, [recent_row("1", "2023-05-01")], tmp_path, "old.csv"),
+    s.put(OLD, csv_bytes(recent_csv, [recent_row(RODEO, "2023-11-10")], tmp_path, "old.csv"),
           source_last_modified="2026-10-09T08:00:00")
     return s
 
@@ -61,6 +68,47 @@ def test_empty_table_seeds_and_logs(conn, store):
         == f"seed {OLD} {HIST}"
 
 
+def test_2023_file_loads_with_accents_and_month_first_dates(conn, store):
+    pipeline.load(store, conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT establishment_name, inspection_date FROM inspections WHERE establishment_id = '10771847'")
+        assert cur.fetchall() == [("ACADÉMIE ALEXANDRE-DUMAS - SNP", datetime.date(2023, 1, 12))]
+
+
+def test_address_parts_are_stored_for_both_address_formats(conn, store, tmp_path):
+    store.put(HIST + "dinesafe_hist_2019.csv", csv_bytes(historical_csv, [historical_row(
+        "10657713", "2019-02-04", **{"Establishment Name": "NEW KANTAMANTO MARKET",
+                                     "Establishment Address": "266 EDDYSTONE AVE, Unit-0"})],
+        tmp_path, "h19.csv"))
+    add_new(store, tmp_path, [dean_row("001Vo000013Qna7IAC", "2024-08-14", "21 Dalhousie St Flr-MAIN M5B 2A5")])
+    pipeline.load(store, conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT street, unit, postal_code FROM inspections WHERE establishment_name = '10 DEAN'")
+        assert cur.fetchall() == [("21 Dalhousie St", "Flr-MAIN", "M5B 2A5")]
+        cur.execute("SELECT street, unit, postal_code FROM inspections WHERE establishment_name = 'NEW KANTAMANTO MARKET'")
+        assert cur.fetchall() == [("266 EDDYSTONE AVE", "Unit-0", None)]
+
+
+# From Nov 2023 to Nov 2025 the feed listed some inspections twice: once under
+# the old numeric ID, once under the new ID. A seed keeps only the new one.
+def test_old_id_duplicates_end_up_as_one_row(conn, store, tmp_path):
+    old_address = "21 DALHOUSIE ST, Flr-MAIN None M5B 2A5"
+    add_new(store, tmp_path, [
+        dean_row("10820991", "2024-08-14", old_address),
+        dean_row("10820991", "2025-08-18", old_address),
+        dean_row("001Vo000013Qna7IAC", "2024-08-14", "21 Dalhousie St Flr-MAIN M5B 2A5"),
+        dean_row("001Vo000013Qna7IAC", "2025-08-18", "21 Dalhousie St Flr-MAIN M5B 2A5"),
+        dean_row("001Vo000013Qna7IAC", "2026-09-03", "21 Dalhousie St Flr-MAIN M5B 2A5"),
+    ])
+    pipeline.load(store, conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT establishment_id, inspection_date FROM inspections "
+                    "WHERE establishment_name = '10 DEAN' ORDER BY inspection_date")
+        assert cur.fetchall() == [("001Vo000013Qna7IAC", datetime.date(2024, 8, 14)),
+                                  ("001Vo000013Qna7IAC", datetime.date(2025, 8, 18)),
+                                  ("001Vo000013Qna7IAC", datetime.date(2026, 9, 3))]
+
+
 def test_second_load_is_already_current(conn, store, capsys):
     pipeline.load(store, conn)
     assert pipeline.load(store, conn) == "skip"
@@ -70,7 +118,7 @@ def test_second_load_is_already_current(conn, store, capsys):
 
 def test_new_recent_file_refreshes_the_window(conn, store, tmp_path):
     pipeline.load(store, conn)
-    add_new(store, tmp_path, [recent_row("1", "2023-05-01"), recent_row("2", "2024-01-02")])
+    add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10"), recent_row(HASHTAG, "2026-04-21")])
     assert pipeline.load(store, conn) == "refresh"
     assert count(conn, "SELECT count(*) FROM inspections") == 4
     assert count(conn, "SELECT rows_deleted || '/' || rows_inserted FROM load_log ORDER BY id DESC LIMIT 1") \
@@ -79,10 +127,10 @@ def test_new_recent_file_refreshes_the_window(conn, store, tmp_path):
 
 def test_new_historical_folder_reseeds(conn, store, tmp_path):
     pipeline.load(store, conn)
-    hist2 = "historical/20261014T153259Z/"
+    hist2 = "historical/20261203T113000Z/"
     store.put(hist2 + "dinesafe_hist_2022.csv",
-              csv_bytes(historical_csv, [historical_row("9", "2022-03-01"),
-                                         historical_row("6", "2022-07-01")], tmp_path, "h22b.csv"))
+              csv_bytes(historical_csv, [historical_row("10752656", "2022-04-29"),
+                                         historical_row("10657713", "2022-04-05")], tmp_path, "h22b.csv"))
     store.put(hist2 + "_SUCCESS", b"")
     assert pipeline.load(store, conn) == "seed"
     assert count(conn, "SELECT count(*) FROM inspections") == 3  # 2 from the new folder + 1 recent
@@ -95,9 +143,9 @@ def test_new_historical_folder_reseeds(conn, store, tmp_path):
 # previous copies, even with a blank unique_id, and keep undated historical rows.
 def test_refresh_twice_keeps_one_copy_of_undated_rows(conn, store, tmp_path):
     store.put(HIST + "dinesafe_hist_2021.csv",
-              csv_bytes(historical_csv, [historical_row("5", "", **{"Inspection ID": "i5"})],
+              csv_bytes(historical_csv, [historical_row("10657713", "")],
                         tmp_path, "h21.csv"))
-    store.put(OLD, csv_bytes(recent_csv, [recent_row("1", "2023-05-01"), recent_row("2", "")],
+    store.put(OLD, csv_bytes(recent_csv, [recent_row(RODEO, "2023-11-10"), recent_row(HASHTAG, "")],
                              tmp_path, "old.csv"),
               source_last_modified="2026-10-09T08:00:00")
     pipeline.load(store, conn)
@@ -111,11 +159,12 @@ def test_refresh_twice_keeps_one_copy_of_undated_rows(conn, store, tmp_path):
 # One mistyped date upstream must not delete the history.
 def test_refresh_with_a_far_too_early_date_keeps_the_history(conn, store, tmp_path):
     store.put(HIST + "dinesafe_hist_2021.csv",
-              csv_bytes(historical_csv, [historical_row(str(n), "2021-06-01") for n in range(10, 15)],
+              csv_bytes(historical_csv, [historical_row(est_id, "2021-06-01") for est_id in
+                                          ("10500438", "10657713", "10752656", "10771847", "10699176")],
                         tmp_path, "h21.csv"))
     pipeline.load(store, conn)
     assert count(conn, "SELECT count(*) FROM inspections") == 8  # 7 historical + 1 recent
-    add_new(store, tmp_path, [recent_row("1", "2023-05-01"), recent_row("3", "2001-05-01")])
+    add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10"), recent_row(HASHTAG, "2001-05-01")])
     with pytest.raises(DataError, match="would delete 8 rows"):
         pipeline.load(store, conn)
     conn.rollback()
@@ -132,7 +181,7 @@ def test_force_reloads_the_current_file(conn, store):
 # Review focus 3: COPY fails after the DELETE has run.
 def test_failed_load_keeps_old_data_and_logs_nothing(conn, store, tmp_path):
     pipeline.load(store, conn)
-    add_new(store, tmp_path, [recent_row("1", "2023-05-01", latitude="not-a-number")])
+    add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10", latitude="not-a-number")])
     with pytest.raises(psycopg2.Error):
         pipeline.load(store, conn)
     conn.rollback()

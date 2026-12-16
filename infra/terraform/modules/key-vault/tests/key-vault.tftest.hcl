@@ -2,7 +2,7 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_key_vault" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.KeyVault/vaults/kv-dsv-stg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.KeyVault/vaults/kv-dsv-stg02-cac-001"
     }
   }
 }
@@ -10,9 +10,9 @@ mock_provider "random" {}
 mock_provider "time" {}
 
 variables {
-  name                       = "kv-dsv-stg02"
+  name                       = "kv-dsv-stg02-cac-001"
   location                   = "canadacentral"
-  resource_group_name        = "rg-dsv-stg02"
+  resource_group_name        = "rg-dsv-stg02-cac-001"
   tenant_id                  = "00000000-0000-0000-0000-00000000000a"
   purge_protection_enabled   = false
   soft_delete_retention_days = 7

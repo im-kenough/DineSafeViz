@@ -2,35 +2,35 @@
 mock_provider "azurerm" {
   mock_resource "azurerm_public_ip" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/publicIPAddresses/pip-dsv-stg02-vm01"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/publicIPAddresses/pip-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_network_interface" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/networkInterfaces/nic-dsv-stg02-vm01"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/networkInterfaces/nic-dsv-stg02-cac-001"
     }
   }
   mock_resource "azurerm_linux_virtual_machine" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02/providers/Microsoft.Compute/virtualMachines/vm01-dsv-stg02"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Compute/virtualMachines/vm-dsv-stg02-cac-001"
     }
   }
 }
 
 variables {
-  vm_name             = "vm01-dsv-stg02"
-  nic_name            = "nic-dsv-stg02-vm01"
-  pip_name            = "pip-dsv-stg02-vm01"
-  os_disk_name        = "osdisk-vm01-dsv-stg02"
+  vm_name             = "vm-dsv-stg02-cac-001"
+  nic_name            = "nic-dsv-stg02-cac-001"
+  pip_name            = "pip-dsv-stg02-cac-001"
+  os_disk_name        = "osdisk-dsv-stg02-cac-001"
   location            = "canadacentral"
-  resource_group_name = "rg-dsv-stg02"
-  subnet_id           = "/subscriptions/x/resourceGroups/rg-dsv-stg02/providers/Microsoft.Network/virtualNetworks/v/subnets/s"
+  resource_group_name = "rg-dsv-stg02-cac-001"
+  subnet_id           = "/subscriptions/x/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Network/virtualNetworks/v/subnets/s"
   size                = "Standard_B2ats_v2"
   admin_username      = "dsv-vm-admin"
   # A well-formed key (made from bytes 0..31); the provider decodes it.
   admin_ssh_public_key         = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test"
-  identity_id                  = "/subscriptions/x/resourceGroups/rg-dsv-stg02/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-vm"
-  maintenance_configuration_id = "/subscriptions/x/resourceGroups/rg-dsv-stg02/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-vms01"
+  identity_id                  = "/subscriptions/x/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-dsv-stg02-cac-001"
+  maintenance_configuration_id = "/subscriptions/x/resourceGroups/rg-dsv-stg02-cac-001/providers/Microsoft.Maintenance/maintenanceConfigurations/mc-dsv-stg02-cac-001"
   trusted_launch               = true
   os_disk_size_gb              = 64
   os_disk_type                 = "Premium_LRS"
@@ -109,7 +109,7 @@ run "vm_uses_the_shared_identity_and_a_static_ip" {
     error_message = "Standard static public IP"
   }
   assert {
-    condition     = azurerm_linux_virtual_machine.this.os_disk[0].name == "osdisk-vm01-dsv-stg02"
+    condition     = azurerm_linux_virtual_machine.this.os_disk[0].name == var.os_disk_name
     error_message = "The OS disk is named for the VM"
   }
 }
