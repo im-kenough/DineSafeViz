@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 import app as app_module
-from db_fakes import REAL_EST_IDS, get_html, search_conn, search_row
+from db_fakes import REAL_EST_IDS, executed_sql, get_html, search_conn, search_row
 from style_css import STYLE_CSS
 
 MAP_JS = STYLE_CSS.with_name("map.js")
@@ -136,7 +136,7 @@ def _get_later_page(client, total, rows, page="2", q="wraps"):
 
 def test_later_page_skips_map_query(client):
     _, cur = _get_later_page(client, total=80, rows=[search_row()])
-    sqls = [c.args[0].as_string(None) for c in cur.execute.call_args_list]
+    sqls = executed_sql(cur)
     assert len(sqls) == 1 and MAP_SQL not in sqls
 
 
@@ -144,7 +144,7 @@ def test_search_establishments_runs_map_on_page_1():
     conn = search_conn([search_row()], total=80, pins=[_pin_row()])
     with patch("app.psycopg2.connect", return_value=conn):
         _, _, pins = app_module._search_establishments(["wraps"], 1)
-        sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
+        sqls = executed_sql(conn.cursor.return_value)
         assert MAP_SQL in sqls and len(pins) == 1
 
 
@@ -152,7 +152,7 @@ def test_search_establishments_skips_map_on_page_2():
     conn = search_conn([search_row()], total=80, page=2)
     with patch("app.psycopg2.connect", return_value=conn):
         _, rows, pins = app_module._search_establishments(["wraps"], 2)
-        sqls = [c.args[0].as_string(None) for c in conn.cursor.return_value.execute.call_args_list]
+        sqls = executed_sql(conn.cursor.return_value)
     assert pins == [] and len(rows) == 1 and MAP_SQL not in sqls
 
 

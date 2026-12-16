@@ -113,3 +113,8 @@ def get_html(client, url, conn, query_string=None):
         resp = client.get(url, query_string=query_string)
     assert resp.status_code == 200
     return resp.data.decode()
+
+
+def executed_sql(cursor):
+    """The SQL text of each query a mock cursor ran, in order."""
+    return [c.args[0].as_string(None) for c in cursor.execute.call_args_list]

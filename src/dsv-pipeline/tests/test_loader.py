@@ -4,7 +4,7 @@ import dinesafe_csv
 import loader
 from fakes import (
     HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023,
-    FakeStore, historical_csv, historical_row, recent_csv, recent_row,
+    FakeStore, dean_row, historical_csv, historical_row, recent_csv, recent_row,
 )
 
 from dinesafe_csv import (
@@ -133,48 +133,11 @@ class TestMapHistoricalRow:
 class TestMapRecentRow:
     # New (2026) recent CSV schema: adds oldEstId, phone, observation, severity;
     # removes actionDesc.
-    SAMPLE_ROW = {
-        "_id": "1",
-        "unique_id": "0e2432862e567ea16f7020ed88c7776c",
-        "estId": "001Vo000013QjdPIAS",
-        "oldEstId": "10752656",
-        "estName": "# HASHTAG INDIA RESTAURANT",
-        "address": "1871 O'Connor Dr None M4A 1X1",
-        "inspectionStatus": "Pass",
-        "phone": "4167522786",
-        "inspectionDate": "2026-04-21",
-        "observation": "One or more minor infractions were observed under the Food Premises Regulation during an inspection.",
-        "typeDesc": "FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED AS NECESSARY - SEC. 22",
-        "deficiencyDesc": "05. MAINTENANCE / SANITATION OF NON-FOOD CONTACT SURFACES / EQUIPMENT",
-        "severity": "M - Minor",
-        "OutcomeDate": "",
-        "OutcomeDesc": "None",
-        "amountFined": "",
-        "latitude": "43.72198563",
-        "longitude": "-79.30349182",
-    }
+    SAMPLE_ROW = recent_row("001Vo000013QjdPIAS", "2026-04-21", oldEstId="10752656")
 
     # A real "Pass" row with no infraction: the feed writes the text "None".
-    PASS_ROW = {
-        "_id": "115293",
-        "unique_id": "652ab0bf6f2992f6fe1dbe3c08f08bb9",
-        "estId": "001Vo000013Qna7IAC",
-        "oldEstId": "10820991",
-        "estName": "10 DEAN",
-        "address": "21 Dalhousie St Flr-MAIN M5B 2A5",
-        "inspectionStatus": "Pass",
-        "phone": "4166693025",
-        "inspectionDate": "2024-08-14",
-        "observation": "No infractions were observed under the Food Premises Regulation during an inspection.",
-        "typeDesc": "None",
-        "deficiencyDesc": "None",
-        "severity": "None",
-        "OutcomeDate": "",
-        "OutcomeDesc": "None",
-        "amountFined": "",
-        "latitude": "43.654",
-        "longitude": "-79.3751",
-    }
+    PASS_ROW = dean_row("001Vo000013Qna7IAC", "2024-08-14", "21 Dalhousie St Flr-MAIN M5B 2A5",
+                        _id="115293", unique_id="652ab0bf6f2992f6fe1dbe3c08f08bb9")
 
     def test_maps_establishment_id(self):
         result = map_row(self.SAMPLE_ROW, RECENT_COLUMN_MAP)

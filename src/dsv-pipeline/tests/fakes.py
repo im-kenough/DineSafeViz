@@ -74,6 +74,14 @@ def historical_row(est_id, date, **extra):
             "Outcome": "", "Amount Fined": "", **extra}
 
 
+def dean_row(est_id, date, address, **extra):
+    """A real "10 DEAN" row: a pass with no infractions. Its old ID is 10820991."""
+    return recent_row(est_id, date, oldEstId="10820991", estName="10 DEAN", address=address,
+                      phone="4166693025", typeDesc="None", deficiencyDesc="None", severity="None",
+                      observation="No infractions were observed under the Food Premises Regulation during an inspection.",
+                      latitude="43.654", longitude="-79.3751", **extra)
+
+
 def recent_csv(path, rows):
     return _write_dicts(path, RECENT_FIELDS, rows)
 

@@ -23,6 +23,10 @@ from data import (
 )
 from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP
 
+# Real blob names from the raw zone.
+STAMP = "20261012T113012Z"
+RECENT_BLOB = f"recent/{STAMP}/Dinesafe.csv"
+HIST_BLOB = "historical/20261014T153259Z/dinesafe_hist_2001.csv"
 LIST = "?restype=container&comp=list&prefix=recent%2F&include=metadata"
 
 
@@ -220,9 +224,9 @@ class TestBlobStore:
     def test_list_follows_next_marker(self):
         store, _ = self.store({
             ("GET", LIST): listing({"recent/20261009T113005Z/Dinesafe.csv": ("1=", {})}, next_marker="m2"),
-            ("GET", LIST + "&marker=m2"): listing({"recent/20261012T113012Z/Dinesafe.csv": ("2=", {})}),
+            ("GET", LIST + "&marker=m2"): listing({RECENT_BLOB: ("2=", {})}),
         })
-        assert set(store.list("recent/")) == {"recent/20261009T113005Z/Dinesafe.csv", "recent/20261012T113012Z/Dinesafe.csv"}
+        assert set(store.list("recent/")) == {"recent/20261009T113005Z/Dinesafe.csv", RECENT_BLOB}
 
     def test_list_of_missing_container_is_an_error(self):
         store, _ = self.store({})
@@ -237,8 +241,8 @@ class TestBlobStore:
     def test_upload_sends_block_blob_md5_and_metadata(self, tmp_path):
         p = tmp_path / "f.csv"
         p.write_bytes(b"data")
-        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse()})
-        store.upload("recent/20261012T113012Z/Dinesafe.csv", str(p), b64md5(b"data"),
+        store, opener = self.store({("PUT", "/" + RECENT_BLOB): FakeResponse()})
+        store.upload(RECENT_BLOB, str(p), b64md5(b"data"),
                      metadata={"source_last_modified": "2026-10-11T08:18:39"})
         req = opener.requests[0]
         assert req.get_method() == "PUT"
@@ -251,14 +255,14 @@ class TestBlobStore:
     def test_upload_never_replaces_an_existing_blob(self):
         # The raw zone is append-only: Put Blob with If-None-Match: * fails
         # if the blob exists, for example two ingests in the same second.
-        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv"): 409})
+        store, opener = self.store({("PUT", "/" + RECENT_BLOB): 409})
         with pytest.raises(DataError, match="409"):
-            store.upload("recent/20261012T113012Z/Dinesafe.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+            store.upload(RECENT_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4)
         assert opener.requests[0].get_header("If-none-match") == "*"
 
     def test_set_metadata_replaces_the_blob_metadata(self):
-        store, opener = self.store({("PUT", "/recent/20261012T113012Z/Dinesafe.csv?comp=metadata"): FakeResponse()})
-        store.set_metadata("recent/20261012T113012Z/Dinesafe.csv", {"source_last_modified": "2026-10-12T09:14:00"})
+        store, opener = self.store({("PUT", f"/{RECENT_BLOB}?comp=metadata"): FakeResponse()})
+        store.set_metadata(RECENT_BLOB, {"source_last_modified": "2026-10-12T09:14:00"})
         req = opener.requests[0]
         assert req.get_method() == "PUT"
         assert req.get_header("X-ms-meta-source_last_modified") == "2026-10-12T09:14:00"
@@ -266,19 +270,19 @@ class TestBlobStore:
     def test_upload_of_a_stream_without_length_is_refused(self):
         store, opener = self.store({})
         with pytest.raises(ValueError, match="length"):
-            store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"))
+            store.upload(HIST_BLOB, io.BytesIO(b"data"), b64md5(b"data"))
         assert opener.requests == []
 
     def test_upload_streams_body_with_explicit_length(self):
-        store, opener = self.store({("PUT", "/historical/20261014T153259Z/dinesafe_hist_2001.csv"): FakeResponse()})
-        store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+        store, opener = self.store({("PUT", "/" + HIST_BLOB): FakeResponse()})
+        store.upload(HIST_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4)
         req = opener.requests[0]
         assert req.get_header("Content-length") == "4"
         assert req.body == b"data"
 
     def test_download_to_writes_file(self, tmp_path):
-        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse(b"csv")})
-        store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
+        store, _ = self.store({("GET", "/" + RECENT_BLOB): FakeResponse(b"csv")})
+        store.download_to(RECENT_BLOB, str(tmp_path / "out"))
         assert (tmp_path / "out").read_bytes() == b"csv"
 
     @pytest.mark.parametrize("body,encoding", [
@@ -288,14 +292,14 @@ class TestBlobStore:
     ])
     def test_download_to_returns_the_encoding(self, tmp_path, body, encoding):
         # load reuses it, so it doesn't read each file again to detect it.
-        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse(body)})
-        assert store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out")) == encoding
+        store, _ = self.store({("GET", "/" + RECENT_BLOB): FakeResponse(body)})
+        assert store.download_to(RECENT_BLOB, str(tmp_path / "out")) == encoding
         assert (tmp_path / "out").read_bytes() == body
 
     def test_download_that_stalls_mid_body_is_a_data_error(self, tmp_path):
-        store, _ = self.store({("GET", "/recent/20261012T113012Z/Dinesafe.csv"): StallingResponse()})
+        store, _ = self.store({("GET", "/" + RECENT_BLOB): StallingResponse()})
         with pytest.raises(DataError, match="Dinesafe.csv"):
-            store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
+            store.download_to(RECENT_BLOB, str(tmp_path / "out"))
 
     def test_list_that_stalls_mid_body_is_a_data_error(self):
         store, _ = self.store({("GET", LIST): StallingResponse()})
@@ -308,31 +312,31 @@ class TestBlobStore:
 
         store = BlobStore("a", "dinesafe", "tok", opener=opener)
         with pytest.raises(DataError, match="PUT"):
-            store.upload("historical/20261014T153259Z/dinesafe_hist_2001.csv", io.BytesIO(b"data"), b64md5(b"data"), length=4)
+            store.upload(HIST_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4)
 
     def test_download_of_missing_blob_is_an_error(self, tmp_path):
         store, _ = self.store({})
         with pytest.raises(DataError, match="isn't in the container"):
-            store.download_to("recent/20261012T113012Z/Dinesafe.csv", str(tmp_path / "out"))
+            store.download_to(RECENT_BLOB, str(tmp_path / "out"))
 
     def test_delete_sends_delete(self):
-        store, opener = self.store({("DELETE", "/recent/20261012T113012Z/Dinesafe.csv"): FakeResponse()})
-        store.delete("recent/20261012T113012Z/Dinesafe.csv")
+        store, opener = self.store({("DELETE", "/" + RECENT_BLOB): FakeResponse()})
+        store.delete(RECENT_BLOB)
         assert opener.requests[0].get_method() == "DELETE"
 
 
 class TestNewest:
     def test_folders_are_sorted_and_unique(self):
-        names = ["recent/20261012T113012Z/Dinesafe.csv", "recent/20261009T113005Z/Dinesafe.csv",
+        names = [RECENT_BLOB, "recent/20261009T113005Z/Dinesafe.csv",
                  "recent/20261009T113005Z/other", "recent/loose"]
         assert folders(names, "recent/") == ["20261009T113005Z", "20261012T113012Z"]
 
     def test_newest_recent_is_the_last_folder(self):
         store = FakeStore()
         store.put("recent/20261009T113005Z/Dinesafe.csv", b"old", source_last_modified="2026-10-09")
-        store.put("recent/20261012T113012Z/Dinesafe.csv", b"new", source_last_modified="2026-10-12")
+        store.put(RECENT_BLOB, b"new", source_last_modified="2026-10-12")
         path, info = newest_recent(store)
-        assert path == "recent/20261012T113012Z/Dinesafe.csv"
+        assert path == RECENT_BLOB
         assert info.metadata["source_last_modified"] == "2026-10-12"
 
     def test_newest_recent_of_empty_zone_is_none(self):
@@ -361,7 +365,6 @@ class TestNewest:
 
 
 NOW = datetime.datetime(2026, 10, 12, 11, 30, 12, tzinfo=datetime.timezone.utc)
-STAMP = "20261012T113012Z"
 
 
 def resolver(recent_modified="2026-10-12T09:14:00"):
@@ -419,12 +422,12 @@ class TestIngest:
     def test_first_ingest_uploads_historical_then_success_then_recent(self, tmp_path):
         store = FakeStore()
         path = ingest(store, resolve=resolver(), download=downloader(tmp_path), now=NOW)
-        assert path == f"recent/{STAMP}/Dinesafe.csv"
+        assert path == RECENT_BLOB
         assert store.uploads == [
             f"historical/{STAMP}/dinesafe_hist_2001.csv",
             f"historical/{STAMP}/dinesafe_hist_2002.csv",
             f"historical/{STAMP}/_SUCCESS",
-            f"recent/{STAMP}/Dinesafe.csv",
+            RECENT_BLOB,
         ]
         assert store.blobs[path][1] == {"source_last_modified": "2026-10-12T09:14:00"}
 
@@ -438,9 +441,9 @@ class TestIngest:
     def test_newer_uploads_a_new_recent_folder_only(self, tmp_path):
         store = seeded(tmp_path)
         dl = downloader(tmp_path, recent_extra=b"x\n")
-        assert ingest(store, resolve=resolver(), download=dl, now=NOW) == f"recent/{STAMP}/Dinesafe.csv"
+        assert ingest(store, resolve=resolver(), download=dl, now=NOW) == RECENT_BLOB
         assert dl.calls == [RECENT_URL]
-        assert store.uploads == [f"recent/{STAMP}/Dinesafe.csv"]
+        assert store.uploads == [RECENT_BLOB]
 
     def test_force_with_same_content_uploads_nothing(self, tmp_path):
         store = seeded(tmp_path)
@@ -467,7 +470,7 @@ class TestIngest:
         store = seeded(tmp_path)
         dl = downloader(tmp_path, recent_extra=b"x\n")
         path = ingest(store, force=True, resolve=resolver("2026-10-09T08:00:00"), download=dl, now=NOW)
-        assert path == f"recent/{STAMP}/Dinesafe.csv"
+        assert path == RECENT_BLOB
 
     def test_historical_flag_redownloads_the_zip(self, tmp_path):
         store = seeded(tmp_path)
@@ -659,7 +662,7 @@ class TestPrune:
 class TestCheckFresh:
     def store(self, modified):
         store = FakeStore()
-        store.put("recent/20261012T113012Z/Dinesafe.csv", b"x", source_last_modified=modified)
+        store.put(RECENT_BLOB, b"x", source_last_modified=modified)
         return store
 
     def test_ten_days_is_fresh(self):
@@ -671,7 +674,7 @@ class TestCheckFresh:
 
     def test_missing_metadata_is_an_error(self):
         store = FakeStore()
-        store.put("recent/20261012T113012Z/Dinesafe.csv", b"x")
+        store.put(RECENT_BLOB, b"x")
         with pytest.raises(DataError, match="source_last_modified"):
             check_fresh(store, now=NOW)
 
