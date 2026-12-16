@@ -5,8 +5,9 @@ import pipeline
 from data import DataError
 
 
-R1, R2 = "recent/a/Dinesafe.csv", "recent/b/Dinesafe.csv"
-H1, H2 = "historical/a/", "historical/b/"
+R1, R2 = "recent/20261125T123840Z/Dinesafe.csv", "recent/20261127T150600Z/Dinesafe.csv"
+H1, H2 = "historical/20261014T153259Z/", "historical/20261203T113000Z/"
+HIST_2001, HIST_2023 = "dinesafe_hist_2001.csv", "dinesafe_hist_2023.csv"
 
 
 # loaded: (recent path of the last load, historical path of the last seed).
@@ -132,8 +133,10 @@ class SeedConn:
     def execute(self, sql, params=None):
         pass
 
+    commits = 0
+
     def commit(self):
-        pass
+        self.commits += 1
 
 
 class LockConn(SeedConn):
@@ -156,13 +159,13 @@ def test_load_lists_the_raw_zone_after_taking_the_lock(monkeypatch):
     # loads it. A listing taken before the lock still says R1, the older file.
     store = fakes.FakeStore()
     store.put(R1, b"r1")
-    store.put("historical/a/2001.csv", b"h")
-    store.put("historical/a/_SUCCESS", b"")
-    loaded = {"last": (R1, "historical/a/")}
+    store.put(H1 + HIST_2001, b"h")
+    store.put(H1 + "_SUCCESS", b"")
+    loaded = {"last": (R1, H1)}
 
     def other_load_finishes():
         store.put(R2, b"r2")
-        loaded["last"] = (R2, "historical/a/")
+        loaded["last"] = (R2, H1)
 
     monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: False)
     monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: loaded["last"])
@@ -175,9 +178,9 @@ def test_load_lists_the_raw_zone_after_taking_the_lock(monkeypatch):
 def test_load_passes_the_downloaded_encodings_to_the_loader(monkeypatch, empty):
     store = fakes.FakeStore()
     store.put(R1, b"\xef\xbb\xbfrecent")
-    store.put("historical/a/2001.csv", b"plain")
-    store.put("historical/a/2023.csv", "café".encode("cp1252"))
-    store.put("historical/a/_SUCCESS", b"")
+    store.put(H1 + HIST_2001, b"plain")
+    store.put(H1 + HIST_2023, "ACADÉMIE ALEXANDRE-DUMAS - SNP".encode("cp1252"))
+    store.put(H1 + "_SUCCESS", b"")
     calls = {}
 
     def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
@@ -191,12 +194,50 @@ def test_load_passes_the_downloaded_encodings_to_the_loader(monkeypatch, empty):
     monkeypatch.setattr(pipeline.loader, "seed", seed)
     monkeypatch.setattr(pipeline.loader, "refresh", refresh)
     monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: empty)
-    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: (None, "historical/a/"))
+    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: (None, H1))
     monkeypatch.setattr(pipeline.loader, "record_load", lambda *args: None)
-    action = pipeline.load(store, SeedConn())
+    conn = SeedConn()
+    action = pipeline.load(store, conn)
+    assert conn.commits == 1
     if empty:
         assert action == "seed"
-        assert calls == {"seed": ("utf-8-sig", [("2001.csv", "utf-8-sig"), ("2023.csv", "cp1252")])}
+        assert calls == {"seed": ("utf-8-sig", [(HIST_2001, "utf-8-sig"), (HIST_2023, "cp1252")])}
     else:
         assert action == "refresh"
         assert calls == {"refresh": "utf-8-sig"}
+
+
+def test_seed_without_a_complete_historical_folder_is_an_error(monkeypatch):
+    # An ingest that died partway leaves a historical folder with no _SUCCESS.
+    store = fakes.FakeStore()
+    store.put(R1, b"recent")
+    store.put(H1 + HIST_2001, b"partial")
+    monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: True)
+    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: (None, None))
+    conn = SeedConn()
+    with pytest.raises(DataError, match="no complete folder"):
+        pipeline.load(store, conn)
+    assert conn.commits == 0
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_load_that_fails_in_the_loader_does_not_commit_or_log(monkeypatch, empty):
+    store = fakes.FakeStore()
+    store.put(R1, b"recent")
+    store.put(H1 + HIST_2001, b"plain")
+    store.put(H1 + "_SUCCESS", b"")
+    logged = []
+
+    def fail(*args, **kwargs):
+        raise DataError("loader broke")
+
+    monkeypatch.setattr(pipeline.loader, "seed", fail)
+    monkeypatch.setattr(pipeline.loader, "refresh", fail)
+    monkeypatch.setattr(pipeline.loader, "is_empty", lambda conn: empty)
+    monkeypatch.setattr(pipeline.loader, "last_load", lambda conn: (R1, H1) if not empty else (None, None))
+    monkeypatch.setattr(pipeline.loader, "record_load", lambda *args: logged.append(args))
+    conn = SeedConn()
+    with pytest.raises(DataError, match="loader broke"):
+        pipeline.load(store, conn, force=True)
+    assert conn.commits == 0
+    assert logged == []

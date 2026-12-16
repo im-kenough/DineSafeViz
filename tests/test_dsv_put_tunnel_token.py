@@ -3,12 +3,15 @@ import json
 
 import pytest
 
-from helpers import ROOT, calls, ran, run
+from helpers import ROOT, SECRETS, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-put-tunnel-token.sh"
 API_TOKEN = "cf-api-token-value"
 SP_SECRET = "sp~secret.value-1"
-TUNNEL_TOKEN = "fake-tunnel-token-value"
+TUNNEL_TOKEN = SECRETS["dsv-tunnel-token"]
+# Cloudflare account IDs are 32 hex characters; tunnel IDs are UUIDs.
+CF_ACCOUNT = "7cc5d10bfff724bf50489859a5f3df8b"
+TUNNEL_ID = "4e1b7c2a-93d0-4f6e-8a15-b02c9d3e7f64"
 
 
 def tunnels(*ids):
@@ -21,10 +24,10 @@ def cf_env(tmp_path, sp_env):
     del env["FAKE_AZ_USER"]  # signed out, so the script signs in
     env |= {
         "CLOUDFLARE_API_TOKEN": API_TOKEN,
-        "TF_VAR_cloudflare_account_id": "acct123",
+        "TF_VAR_cloudflare_account_id": CF_ACCOUNT,
         "ARM_CLIENT_SECRET": SP_SECRET,
         "FAKE_CF_API_TOKEN": API_TOKEN,
-        "FAKE_CF_TUNNELS": tunnels("tun-1"),
+        "FAKE_CF_TUNNELS": tunnels(TUNNEL_ID),
         "FAKE_CF_TUNNEL_TOKEN": TUNNEL_TOKEN,
         "FAKE_AZ_SP_SECRET": SP_SECRET,
         "FAKE_AZ_KV_SECRET": str(tmp_path / "kv-secret"),
@@ -50,8 +53,8 @@ def test_finds_the_tunnel_by_name(cf_env):
     env, log, _ = cf_env
     assert put(env).returncode == 0
     text = log.read_text()
-    assert "accounts/acct123/cfd_tunnel?name=tunnel-dsv-stg02-cac-001&is_deleted=false" in text
-    assert "accounts/acct123/cfd_tunnel/tun-1/token" in text
+    assert f"accounts/{CF_ACCOUNT}/cfd_tunnel?name=tunnel-dsv-stg02-cac-001&is_deleted=false" in text
+    assert f"accounts/{CF_ACCOUNT}/cfd_tunnel/{TUNNEL_ID}/token" in text
 
 
 def test_no_secret_is_ever_on_a_command_line(cf_env):
@@ -61,12 +64,12 @@ def test_no_secret_is_ever_on_a_command_line(cf_env):
     assert API_TOKEN not in text
     assert TUNNEL_TOKEN not in text
     assert SP_SECRET not in text
-    assert "az login --service-principal --username app-id-1 --tenant tenant-1 --password @/dev/fd/" in text
+    assert f"az login --service-principal --username {env['ARM_CLIENT_ID']} --tenant {env['ARM_TENANT_ID']} --password @/dev/fd/" in text
 
 
 def test_already_signed_in_skips_login(cf_env):
     env, log, _ = cf_env
-    assert put(env | {"FAKE_AZ_USER": "app-id-1"}).returncode == 0
+    assert put(env | {"FAKE_AZ_USER": env["ARM_CLIENT_ID"]}).returncode == 0
     assert not ran(calls(log), "az login")
 
 
@@ -79,7 +82,7 @@ def test_rerun_writes_no_new_version(cf_env):
     assert not ran(calls(log), "az keyvault secret set")
 
 
-@pytest.mark.parametrize("found", [(), ("tun-1", "tun-2")])
+@pytest.mark.parametrize("found", [(), (TUNNEL_ID, "a8d02f61-5e3c-4b79-9c14-60f7b2e8d3a5")])
 def test_needs_exactly_one_tunnel(cf_env, found):
     env, log, kv = cf_env
     result = put(env | {"FAKE_CF_TUNNELS": tunnels(*found)})

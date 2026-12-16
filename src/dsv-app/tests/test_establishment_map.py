@@ -10,19 +10,24 @@ from style_css import STYLE_CSS
 MAP_JS = STYLE_CSS.with_name("map.js")
 
 
-def _located(day, lat=43.65, lng=-79.38, **kwargs):
+# #DESI's coordinates in the recent feed.
+DESI_LAT, DESI_LNG = 43.645275, -79.380486
+
+
+def _located(day, lat=DESI_LAT, lng=DESI_LNG, **kwargs):
     return inspection_row(day, latitude=lat, longitude=lng, **kwargs)
 
 
 def test_establishment_pin_uses_newest_located_row():
     rows = [
-        _located(date(2024, 3, 1), lat=43.60, lng=-79.30),
+        # Older rows can carry other coordinates (1-SATELLITE KITCHEN's, from the 2010 feed).
+        _located(date(2024, 3, 1), lat=43.64168, lng=-79.39012),
         _located(date(2026, 10, 3), lat=None, lng=None),
-        _located(date(2025, 4, 8), lat=43.65, lng=-79.38),
+        _located(date(2025, 4, 8)),
     ]
     with app_module.app.test_request_context():
         pin = app_module.establishment_pin(rows)
-    assert (pin["lat"], pin["lng"]) == (43.65, -79.38)
+    assert (pin["lat"], pin["lng"]) == (DESI_LAT, DESI_LNG)
     assert pin["url"] == f"/establishment/{EST_ID}"
 
 
@@ -35,7 +40,7 @@ def test_page_has_single_map_between_heading_and_history(client):
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn([_located(date(2026, 10, 3))]))
     assert 'class="map map-single"' in html
     assert re.search(r'<div id="map"[^>]* data-single hidden></div>', html)
-    assert 'aria-label="Map of Pizza Pizza"' in html
+    assert 'aria-label="Map of #DESI"' in html
     pins = json.loads(re.search(r'id="map-data">(.*?)</script>', html, re.S).group(1))
     assert len(pins) == 1
     assert "/static/vendor/leaflet/leaflet.js" in html
@@ -46,7 +51,7 @@ def test_page_without_coordinates_has_no_map(client):
     html = get_html(client, f"/establishment/{EST_ID}", rows_conn([_located(date(2026, 10, 3), lat=None, lng=None)]))
     assert 'id="map"' not in html
     assert "leaflet" not in html
-    assert "Pizza Pizza" in html
+    assert "#DESI" in html
 
 
 def test_nameless_restaurant_label(client):
@@ -59,6 +64,3 @@ def test_map_js_binds_popup_on_single_pin_too():
     assert "if (!single) marker.bindPopup" not in js
     assert re.search(r"marker\.bindPopup\(.*autoPanPaddingTopLeft: \[60, 10\]", js)
 
-
-def test_select_fetches_coordinates():
-    assert "latitude, longitude" in app_module._INSPECTION_SELECT

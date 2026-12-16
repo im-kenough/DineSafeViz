@@ -14,13 +14,16 @@
 # $FAKE_AZ_KV_IP_RULES. `role definition list` prints Contributor's
 # NotActions when asked for notActions, nothing for a role named in
 # $FAKE_AZ_MISSING_ROLE_DEF, its scopes as JSON when asked for
-# assignableScopes, and a fake ID otherwise. `account list` prints one
-# subscription ID. `role definition
+# assignableScopes, and a role definition ID otherwise. `account list` prints one
+# subscription ID. `account get-access-token` prints a fake storage token. Any
+# command not listed here fails with exit 99. `role definition
 # create` and `update` copy their @file --role-definition into the log as
 # "role-definition: ..." lines. The command whose first two words are
 # $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
 # set, keyvault secret show prints the file named after -n in that dir.
-# `ad app list` prints $FAKE_AZ_APP_ID. `account show` prints
+# `ad app list` prints $FAKE_AZ_APP_ID. `ad signed-in-user show` and
+# `ad sp show` print an object ID. `storage account list` and `show` print the
+# account's resource ID. `account show` prints
 # $FAKE_AZ_USER_TYPE (default user) when asked for user.type. `storage blob
 # list` prints the account's blob count from $FAKE_AZ_BLOBS, like
 # "stdsvprod01=3" (default 0); after `upload-batch`, the target account
@@ -60,6 +63,10 @@ case "$1 $2" in
     ;;
   "account set")
     ;;
+  "account get-access-token")
+    # The accessToken az prints with --query accessToken -o tsv.
+    echo "fake-access-token"
+    ;;
   "account list")
     echo "00000000-0000-0000-0000-0000000000aa"
     ;;
@@ -94,7 +101,7 @@ case "$1 $2" in
         elif [[ " $* " == *assignableScopes* ]]; then
           echo '["/subscriptions/00000000-0000-0000-0000-0000000000aa"]'
         else
-          echo "fake-user-token"
+          echo "b24988ac-6180-42a0-ab88-20f7382dd24c"
         fi
         ;;
       create | update)
@@ -139,8 +146,22 @@ case "$1 $2" in
     printf 'Enable succeeded: \n[stdout]\n%s\n\n[stderr]\n\n' \
       "${FAKE_AZ_HOST_KEY-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEHOSTKEY root@vm01}"
     ;;
+  "ad signed-in-user")
+    # The signed-in user's object ID.
+    echo "5f0c7d1e-3b2a-4c8e-9d41-7a6e2b0f9c13"
+    ;;
+  "ad sp")
+    # The service principal's object ID.
+    echo "c2e94a7b-61d8-4f05-8a3e-0d9b57e1f428"
+    ;;
   "ad app")
     echo "${FAKE_AZ_APP_ID-}"
+    ;;
+  "storage account")
+    # list --query "[?name=='<account>'].id | [0]" and show -n <account> both print the resource ID.
+    account=$(opt -n "$@")
+    [[ -n $account ]] || account=$(sed -n "s/.*name=='\([^']*\)'.*/\1/p" <<< "$*")
+    echo "/subscriptions/$(opt --subscription "$@")/resourceGroups/$(opt -g "$@")/providers/Microsoft.Storage/storageAccounts/$account"
     ;;
   "storage blob")
     account=$(opt --account-name "$@")
@@ -161,6 +182,7 @@ case "$1 $2" in
     echo "${FAKE_AZ_GROUP_EXISTS:-true}"
     ;;
   *)
-    echo "fake-user-token"
+    echo "fake az: unexpected: $*" >&2
+    exit 99
     ;;
 esac

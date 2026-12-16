@@ -45,8 +45,8 @@ def test_copies_each_recent_files_source_date(admin_env):
     # upload-batch copies content only. The pipeline needs each recent file's
     # source_last_modified metadata, or its daily freshness check fails.
     env, log = admin_env
-    env["FAKE_AZ_BLOB_METADATA"] = ("recent/a/Dinesafe.csv\t2026-10-09T08:00:00\n"
-                                    "recent/b/Dinesafe.csv\t2026-10-12T09:14:00")
+    env["FAKE_AZ_BLOB_METADATA"] = ("recent/20261112T231507Z/Dinesafe.csv\t2026-11-12T18:12:44.381592\n"
+                                    "recent/20261113T123835Z/Dinesafe.csv\t2026-11-13T08:30:21.904127")
     result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
     assert result.returncode == 0, result.stderr
     lines = calls(log)
@@ -55,8 +55,8 @@ def test_copies_each_recent_files_source_date(admin_env):
     updates = [line for line in lines if line.startswith("az storage blob metadata update")]
     dest = "az storage blob metadata update --auth-mode login --account-name stdsvprod01cac001 -c dinesafe"
     assert updates == [
-        f"{dest} -n recent/a/Dinesafe.csv --metadata source_last_modified=2026-10-09T08:00:00 -o none",
-        f"{dest} -n recent/b/Dinesafe.csv --metadata source_last_modified=2026-10-12T09:14:00 -o none",
+        f"{dest} -n recent/20261112T231507Z/Dinesafe.csv --metadata source_last_modified=2026-11-12T18:12:44.381592 -o none",
+        f"{dest} -n recent/20261113T123835Z/Dinesafe.csv --metadata source_last_modified=2026-11-13T08:30:21.904127 -o none",
     ]
     assert first(lines, "az storage blob upload-batch") < first(lines, "az storage blob metadata update")
 

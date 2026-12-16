@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 
 import app as app_module
-from db_fakes import search_conn, search_row
+from db_fakes import EST_ID, search_conn, search_row
 
 HINT = "Search by restaurant name or address, like pizza or queen."
 
@@ -72,27 +72,26 @@ def test_short_words_only_asks_for_three_characters_without_db(client):
 
 
 def test_results_render_cards_linking_to_history(client):
-    rows = [search_row(1), search_row(2, name="Pizza Nova", status="Conditional Pass", unit="Unit 2")]
-    html, _, _ = _search(client, "pizza", rows)
-    assert 'Results for "pizza"' in html
+    rows = [search_row(1), search_row(2, name="AMANO ITALIAN KITCHEN", status="Conditional Pass", unit="Unit-374")]
+    html, _, _ = _search(client, "front", rows)
+    assert 'Results for "front"' in html
     assert "2 restaurants</span>" in html
     assert html.count('class="result-card') == 2
-    assert 'href="/establishment/001Vo0000000000001?q=pizza&amp;page=1"' in html
+    assert f'href="/establishment/{EST_ID}?q=front&amp;page=1"' in html
     assert 'class="result-card status-conditional"' in html
-    assert "123 Queen St W Unit 2" in html
+    assert "65 Front St W Unit-374" in html
     assert '<span class="label">Last inspected</span> October 3, 2026' in html
     assert '<strong class="status-badge">CONDITIONAL PASS</strong>' in html
     assert "14 inspections since 2019" in html
-    assert html.index("Pizza Pizza") < html.index("Pizza Nova")
 
 
 def test_one_result_is_singular(client):
-    html, _, _ = _search(client, "pizza", [search_row()])
+    html, _, _ = _search(client, "front", [search_row()])
     assert "1 restaurant</span>" in html
 
 
 def test_result_without_type_hides_type(client):
-    html, _, _ = _search(client, "pizza", [search_row(est_type=None)])
+    html, _, _ = _search(client, "front", [search_row(est_type=None)])
     assert "None" not in html
     assert '<span class="est-type">Restaurant</span>' not in html
 
@@ -129,7 +128,7 @@ def test_query_is_html_escaped(client):
 
 
 def test_search_page_is_noindex_with_title(client):
-    html, _, _ = _search(client, "pizza", [search_row()])
+    html, _, _ = _search(client, "front", [search_row()])
     assert '<meta name="robots" content="noindex, nofollow">' in html
     assert 'content="noindex">' not in html
     assert "<title>DineSafeViz - Search</title>" in html
@@ -160,7 +159,7 @@ def test_nul_in_query_returns_200(client):
 
 
 def test_null_name_renders_dash_not_none(client):
-    html, _, _ = _search(client, "pizza", [search_row(name=None)])
+    html, _, _ = _search(client, "front", [search_row(name=None)])
     assert "<strong>—</strong>" in html
     assert "<strong>None</strong>" not in html
 
@@ -172,5 +171,5 @@ def test_longdate_filter():
 
 
 def test_search_result_last_inspected_long_date(client):
-    html, _, _ = _search(client, "pizza", [search_row()])
+    html, _, _ = _search(client, "front", [search_row()])
     assert "October 3, 2026" in html

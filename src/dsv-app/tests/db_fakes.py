@@ -4,24 +4,35 @@ from unittest.mock import MagicMock, patch
 
 from psycopg2.extensions import TRANSACTION_STATUS_IDLE
 
-EST_ID = "001Vo000013QjdPIAS"
+# Real IDs from the DineSafe feed (18 characters in the recent feed). In order: #DESI (EST_ID),
+# AMANO ITALIAN KITCHEN, ALI'S WRAPS, then other restaurants.
+EST_ID = "001Vo000013QjzHIAS"
+REAL_EST_IDS = [
+    EST_ID, "001Vo000013QhC8IAK", "001Vo000013QhYwIAK", "001Vo000013QjdPIAS", "001Vo000013PqI3IAK",
+    "001Vo000013R0nXIAS", "001Vo000013QpkqIAC", "001Vo000013QglTIAS", "001Vo000013R0HqIAK",
+    "001Vo000013QoC2IAK", "001Vo000013QSCiIAO", "001Vo000013QrGHIA0",
+]
+# Historical rows have numeric IDs, like 10325728 (1-SATELLITE KITCHEN).
+HISTORICAL_EST_ID = "10325728"
 
 
 def inspection_row(day=date(2024, 2, 14), status="Pass", details=None, severity=None,
-                   name="Pizza Pizza", street="123 Queen St W", unit=None, **columns):
+                   name="#DESI", street="65 Front St W", unit="Unit-442", **columns):
     """One row as app._INSPECTION_SELECT returns it (the /inspections and
-    restaurant page queries). columns overrides any other column by name."""
+    restaurant page queries), shaped like a recent-feed row: action and
+    establishment_type are NULL. columns overrides any other column by name."""
+    postal_code = "M5J 1E6"
     row = {
         "inspection_date": day,
         "establishment_status": status,
         "action": None,
         "infraction_details": details,
         "establishment_name": name,
-        "establishment_address": f"{street} M5V 2A1",
+        "establishment_address": " ".join(part for part in (street, unit, postal_code) if part),
         "establishment_type": None,
         "street": street,
         "unit": unit,
-        "postal_code": None,
+        "postal_code": postal_code,
         "latitude": None,
         "longitude": None,
         "outcome": None,
@@ -35,12 +46,13 @@ def inspection_row(day=date(2024, 2, 14), status="Pass", details=None, severity=
     return row | columns
 
 
-def search_row(n=1, name="Pizza Pizza", status="Pass", est_type=None, unit=None):
-    """One row as the search page query returns it."""
+def search_row(n=1, name="#DESI", status="Pass", est_type=None, unit="Unit-442"):
+    """One row as the search page query returns it. n picks a real ID (n=1 is EST_ID);
+    past the real list it falls back to a numeric ID shaped like the historical ones."""
     return {
-        "establishment_id": f"001Vo0000000000{n:03d}",
+        "establishment_id": REAL_EST_IDS[n - 1] if n <= len(REAL_EST_IDS) else str(10000000 + n),
         "establishment_name": name,
-        "street": "123 Queen St W",
+        "street": "65 Front St W",
         "unit": unit,
         "establishment_status": status,
         "last_inspected": date(2026, 10, 3),
@@ -101,3 +113,8 @@ def get_html(client, url, conn, query_string=None):
         resp = client.get(url, query_string=query_string)
     assert resp.status_code == 200
     return resp.data.decode()
+
+
+def executed_sql(cursor):
+    """The SQL text of each query a mock cursor ran, in order."""
+    return [c.args[0].as_string(None) for c in cursor.execute.call_args_list]

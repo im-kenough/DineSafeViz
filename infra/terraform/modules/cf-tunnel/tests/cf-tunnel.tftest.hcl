@@ -3,7 +3,7 @@ mock_provider "cloudflare" {}
 variables {
   account_id = "0123456789abcdef0123456789abcdef"
   zone_id    = "fedcba9876543210fedcba9876543210"
-  name       = "tunnel-dsv-stg02"
+  name       = "tunnel-dsv-stg02-cac-001"
   hostname   = "stg02.dinesafeviz.com"
 }
 

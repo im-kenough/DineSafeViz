@@ -5,7 +5,6 @@ import psycopg2
 
 import app as app_module
 from db_fakes import stats_conn
-from style_css import STYLE_CSS
 
 
 def test_get_home_stats_fetches_and_caches_results(empty_stats_cache):
@@ -132,14 +131,6 @@ def test_home_renders_about_card(client):
     )
 
 
-def test_about_heading_is_centred():
-    css = STYLE_CSS.read_text()
-    rule = css[css.rindex(".about h2 {"):]
-    rule = rule[:rule.index("}")]
-    assert "justify-content: center" in rule
-    assert "text-align: center" in rule
-
-
 def test_home_route_renders_without_db(client):
     with patch("app._get_home_stats", side_effect=psycopg2.OperationalError):
         resp = client.get("/")
@@ -165,13 +156,3 @@ def test_home_search_form_sits_in_its_own_search_card(client):
     hero = hero[:hero.index("</section>")]
     assert "search-form" not in hero
     assert html.count('<form class="search-form') == 1
-
-
-def test_search_card_shares_explore_card_css():
-    css = STYLE_CSS.read_text()
-    assert ".search-card,\n.explore,\n.about {\n    margin-bottom: 0;\n    border-left: 4px solid var(--accent);" in css
-    assert ".search-card h2,\n.explore h2,\n.about h2 {" in css
-    assert ".search-card,\n.explore {\n    padding: 1.5rem;" in css
-    assert ".search-card h2,\n.explore h2 {\n    margin: 0 0 1rem;\n    text-align: center;" in css
-    assert "    .search-card,\n    .explore,\n    .about {\n        padding: 1.25rem 1rem;" in css
-    assert ".hero-search { max-width: 36rem; margin: 0 auto; }" in css

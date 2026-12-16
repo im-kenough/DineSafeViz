@@ -5,7 +5,7 @@ import stat
 
 import pytest
 
-from helpers import ROOT, calls, compose_image, host_env, run, write_settings
+from helpers import ROOT, SECRETS, calls, compose_image, host_env, run, write_settings
 
 
 def fetch(repo, env, *args):
@@ -29,12 +29,12 @@ def test_writes_env_with_settings_secrets_and_compose_file(vm_repo):
     assert "COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml\n" in text
     assert "DSV_KEY_VAULT=kv-dsv-stg01-cac-001\n" in text
     assert "DSV_ANALYTICS_ROOT_URL=https://stg.dinesafeviz.com/analytics/\n" in text
-    assert "DSV_DB_PASSWORD='super-secret-1'\n" in text
-    assert "DSV_DB_MIGRATOR_PASSWORD='migrator-secret-2'\n" in text
-    assert "DSV_DB_APP_PASSWORD='app-secret-3'\n" in text
-    assert "DSV_DB_GRAFANA_PASSWORD='ro-5'\n" in text
-    assert "DSV_ANALYTICS_ADMIN_PASSWORD='grafana-secret-4'\n" in text
-    assert "DSV_TUNNEL_TOKEN='eyJhIjoiZmFrZSJ9'\n" in text
+    assert f"DSV_DB_PASSWORD='{SECRETS['dsv-db-password']}'\n" in text
+    assert f"DSV_DB_MIGRATOR_PASSWORD='{SECRETS['dsv-db-migrator-password']}'\n" in text
+    assert f"DSV_DB_APP_PASSWORD='{SECRETS['dsv-db-app-password']}'\n" in text
+    assert f"DSV_DB_GRAFANA_PASSWORD='{SECRETS['dsv-db-grafana-password']}'\n" in text
+    assert f"DSV_ANALYTICS_ADMIN_PASSWORD='{SECRETS['dsv-analytics-admin-password']}'\n" in text
+    assert f"DSV_TUNNEL_TOKEN='{SECRETS['dsv-tunnel-token']}'\n" in text
 
 
 def test_env_file_is_private(vm_repo):
@@ -47,7 +47,7 @@ def test_prod_reads_the_prod_vault(vm_repo):
     repo, env, log = vm_repo
     assert fetch(repo, env, "prod").returncode == 0
     calls = log.read_text()
-    assert "https://kv-dsv-prod01.vault.azure.net/secrets/dsv-db-password?api-version=7.4" in calls
+    assert "https://kv-dsv-prod01-cac-001.vault.azure.net/secrets/dsv-db-password?api-version=7.4" in calls
     assert "kv-dsv-stg01" not in calls
 
 
@@ -227,13 +227,13 @@ def test_dev_secrets_follow_the_key_vault_rules(vm_repo):
 
 def test_stg02_reads_its_own_vault(vm_repo):
     repo, env, log = vm_repo
-    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    write_settings(repo, "stg02", "kv-dsv-stg02-cac-001", "stdsvstg02cac001", "stg02.dinesafeviz.com")
     result = fetch(repo, env, "stg02")
     assert result.returncode == 0, result.stderr
     text = env_text(repo)
     assert "COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml\n" in text
     assert "DSV_ANALYTICS_ROOT_URL=https://stg02.dinesafeviz.com/analytics/\n" in text
-    assert "https://kv-dsv-stg02.vault.azure.net/secrets/dsv-tunnel-token" in log.read_text()
+    assert "https://kv-dsv-stg02-cac-001.vault.azure.net/secrets/dsv-tunnel-token" in log.read_text()
 
 
 @pytest.mark.parametrize("name", ["stg2", "dev01", "qa01"])

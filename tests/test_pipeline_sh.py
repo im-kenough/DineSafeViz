@@ -44,7 +44,7 @@ def test_vm_runs_the_subcommand_with_a_storage_token(vm_repo, command):
     assert len(runs) == 1
     line = runs[0]
     assert line.endswith(f"dsv-pipeline {command}")
-    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg01" in line
+    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg01cac001 " in line
     assert ":/run/secrets/storage-token:ro" in line
     assert "fake-token" not in line  # passed as a file, never on the command line
     assert "--build" not in line  # the VMs run the pulled image
@@ -55,7 +55,7 @@ def test_flags_are_passed_through(vm_repo):
     assert pipeline_sh(repo, env, "prod", "run", "--force", "--historical").returncode == 0
     line = run_calls(log)[0]
     assert line.endswith("dsv-pipeline run --force --historical")
-    assert "stdsvprod01" in line
+    assert "-e DSV_STORAGE_ACCOUNT=stdsvprod01cac001 " in line
 
 
 # Review focus 4: the image's nonroot user (UID 65532) can't read the operator's mode-600 token.
@@ -97,7 +97,7 @@ def test_dev_loads_with_az_token_and_builds(vm_repo):
     line = run_calls(log)[0]
     assert "--build" in line  # dev runs the working tree
     assert line.endswith("dsv-pipeline load --force")
-    assert "stdsvstg01" in line
+    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg01cac001 " in line
 
 
 def test_dev_without_az_login_explains(vm_repo):
@@ -186,10 +186,10 @@ def test_failed_migration_stops_before_the_load(vm_repo):
 
 def test_stg02_runs_against_its_own_account(vm_repo):
     repo, env, log = vm_repo
-    write_settings(repo, "stg02", "kv-dsv-stg02", "stdsvstg02", "stg02.dinesafeviz.com")
+    write_settings(repo, "stg02", "kv-dsv-stg02-cac-001", "stdsvstg02cac001", "stg02.dinesafeviz.com")
     result = pipeline_sh(repo, env, "stg02", "run")
     assert result.returncode == 0, result.stderr
-    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg02" in run_calls(log)[0]
+    assert "-e DSV_STORAGE_ACCOUNT=stdsvstg02cac001 " in run_calls(log)[0]
 
 
 @pytest.mark.parametrize("args", [("stg02", "fetch"), ("dev01", "load"), ("stg2", "load")])

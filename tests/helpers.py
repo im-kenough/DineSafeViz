@@ -19,7 +19,8 @@ def compose_image(repo):
     included, so tests follow Dependabot's bumps."""
     return re.search(rf"image: ({repo}:\S+)", (ROOT / "docker-compose.yml").read_text())[1]
 
-# Values the fake Key Vault returns, keyed by secret name.
+# Values the fake Key Vault returns, keyed by secret name. Kept obviously fake
+# on purpose: real-looking values trip the gitleaks secret scan.
 SECRETS = {
     "dsv-db-password": "super-secret-1",
     "dsv-db-migrator-password": "migrator-secret-2",

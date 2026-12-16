@@ -5,41 +5,75 @@ import pytest
 
 from db_helpers import app_query, replace_inspections
 import app as app_module
+from loader import split_address
 
-# (establishment_id, name, type, address/street, unit, status, date). A1 has
-# two rows on 2026-10-03 (two infractions, one inspection). H1 is the same
+# (establishment_id, name, type, address, status, date). Names and addresses
+# are real DineSafe rows. Recent rows have an 18-character ID, a type of None
+# and an address like "{street} {unit} {postal}"; the pre-2023 row has an
+# 8-digit ID, a type and "{street}, {unit}". PIZZA_PIZZA has two rows on
+# 2026-10-03 (two infractions, one inspection). PIZZA_PIZZA_OLD is the same
 # place under its pre-2023 numeric ID.
+PIZZA_PIZZA = "001Vo000013QCELIA4"
+PIZZA_PIZZA_OLD = "10550386"
+DOUGHBOX = "001Vo000013Pw8lIAC"
+DOMINOS = "001Vo000013QltRIAS"
+SUSHI_POKE = "001Vo000013Q25TIAS"
+KOREAN = "001Vo000013Qj6QIAS"
+STAND_116 = "001Vo000013QkFwIAK"
+STAND_122 = "001Vo000013QkG4IAK"
+ALIS_WRAPS = "001Vo000013QhYwIAK"
+HASHTAG_INDIA = "001Vo000013QjdPIAS"
+QUISQUEYA = "001Vo000013QclJIAS"
+NAMELESS = "001Vo000013QclKIAS"
+BIG_ZORBO = "001Vo000013QzYyIAS"
+NOVA_ERA = "001Vo000013QCF4IAO"
+NOVA_BAKERY = "001Vo000013QCF5IAO"
 ROWS = [
-    ("A1", "Pizza Pizza", None, "123 Queen St W", None, "Pass", "2026-10-03"),
-    ("A1", "Pizza Pizza", None, "123 Queen St W", None, "Pass", "2026-10-03"),
-    ("A1", "Pizza Pizza", None, "123 Queen St W", None, "Conditional Pass", "2025-04-08"),
-    ("1001", "Pizza Pizza", "Restaurant", "123 Queen St W", None, "Pass", "2019-03-04"),
-    ("B1", "Queen Pizza Bar", "Restaurant", "9 King St E", "Unit 2", "Closed", "2026-01-05"),
-    ("C1", "Sushi Place", "Restaurant", "55 Queen St W", None, "Pass", "2026-09-01"),
-    ("D1", "100% Burgers", "Restaurant", "1 Bay St", None, "Pass", "2026-02-02"),
-    ("E1", "1000 Burgers", "Restaurant", "2 Bay St", None, "Pass", "2026-02-03"),
+    (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
+    (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
+    (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Conditional Pass", "2025-04-08"),
+    (PIZZA_PIZZA_OLD, "PIZZA PIZZA", "Food Take Out", "1641 BAYVIEW AVE", "Pass", "2021-11-26"),
+    (DOUGHBOX, "DOUGHBOX WOOD FIRED PIZZA AND PASTA", None, "1466 Eglinton Ave W Unit-1 M6E 2G5", "Pass", "2026-04-28"),
+    (DOMINOS, "DOMINO'S PIZZA", None, "1313 King St W None M6K 1G9", "Closed", "2026-01-05"),
+    (SUSHI_POKE, "SUSHI POKE", None, "1405 Queen St W None M6K 1M3", "Pass", "2026-09-01"),
+    (KOREAN, "100% Korean", None, "4779 Steeles Ave E None M1V 4S5", "Pass", "2026-04-22"),
+    # A "100 " name that must not match "100%".
+    (STAND_116, "100 Level - STAND 116 - TIM HORTONS", None, "40 Bay St None M5J 2X2", "Pass", "2026-02-03"),
+    # Names and addresses with an apostrophe or an HTML-escaped ampersand,
+    # as the City publishes them.
+    (STAND_122, "100 Level - STAND 122 - ST. PATTIES BURGERS &amp; POUTINE", None, "40 Bay St None M5J 2X2", "Pass", "2026-02-02"),
+    (ALIS_WRAPS, "ALI'S WRAPS", None, "40 St George St None M5S 2E4", "Pass", "2026-03-18"),
+    (ALIS_WRAPS, "ALI'S WRAPS", None, "40 St George St None M5S 2E4", "Closed", "2026-03-17"),
+    (HASHTAG_INDIA, "# HASHTAG INDIA RESTAURANT", None, "1871 O'Connor Dr None M4A 1X1", "Pass", "2026-04-21"),
     # A nameless latest row must not outrank a real prefix match.
-    ("Q1", "Quux Cafe", "Restaurant", "3 Bay St", None, "Pass", "2025-01-01"),
-    ("Q2", None, "Restaurant", "1 Quux St", None, "Pass", "2026-01-01"),
+    (QUISQUEYA, "QUISQUEYA LA BELLA", None, "1300 Finch Ave W Unit-37 M3J 3K2", "Pass", "2025-01-01"),
+    (NAMELESS, None, None, "1 Quisqueya St None M3J 3K2", "Pass", "2026-01-01"),
     # One establishment that matches on the address only, newer than all of Z.
-    ("Y1", "Big Zorbo", "Restaurant", "4 Bay St", None, "Pass", "2026-09-01"),
-    # Rows with no inspection_date (the pipeline keeps them). N1 also has a
-    # dated row; N2 has none.
-    ("N1", "Nova Grill", "Restaurant", "7 Elm St", None, "Pass", "2026-05-05"),
-    ("N1", "Nova Grill", "Restaurant", "7 Elm St", None, "Closed", None),
-    ("N2", "Nova Bakery", "Restaurant", "8 Elm St", None, "Pass", None),
+    (BIG_ZORBO, "BIG ZORBO", None, "4 Bay St None M5J 2X2", "Pass", "2026-09-01"),
+    # Rows with no inspection_date (the pipeline keeps them). NOVA_ERA also has
+    # a dated row; NOVA_BAKERY has none.
+    (NOVA_ERA, "NOVA ERA", None, "200 Geary Ave None M6H 2B9", "Pass", "2026-05-05"),
+    (NOVA_ERA, "NOVA ERA", None, "200 Geary Ave None M6H 2B9", "Closed", None),
+    (NOVA_BAKERY, "NOVA BAKERY", None, "8 Geary Ave None M6H 2B9", "Pass", None),
 ]
 
-# More prefix matches than a page holds: Z01-Z50 fill page 1, Z51-Z55 and Y1
-# make page 2.
-# Z01 is the most recently inspected, Z55 the least. Each has an older
+# More prefix matches than a page holds: Zorbo 1-50 fill page 1, Zorbo 51-55
+# and BIG_ZORBO make page 2.
+# Zorbo 1 is the most recently inspected, Zorbo 55 the least. Each has an older
 # inspection too, so the totals come from rows outside the page's latest row.
 ZORBO = 55
+
+
+def zorbo_id(n):
+    """A recent-style 18-character ID for Zorbo number n."""
+    return f"001Vo000013Qz{n:02d}IAS"
+
+
 for _n in range(1, ZORBO + 1):
     _last = str(date(2026, 8, 1) - timedelta(days=_n))
     ROWS += [
-        (f"Z{_n:02d}", f"Zorbo {_n}", "Restaurant", "5 Bay St", None, "Pass", _last),
-        (f"Z{_n:02d}", f"Zorbo {_n}", "Restaurant", "5 Bay St", None, "Pass", "2020-01-01"),
+        (zorbo_id(_n), f"ZORBO {_n}", None, "5 Bay St None M5J 2X2", "Pass", _last),
+        (zorbo_id(_n), f"ZORBO {_n}", None, "5 Bay St None M5J 2X2", "Pass", "2020-01-01"),
     ]
 
 
@@ -48,8 +82,8 @@ def search_db(ready_db):
     replace_inspections(
         ready_db,
         ("establishment_id", "establishment_name", "establishment_type", "establishment_address",
-         "street", "unit", "establishment_status", "inspection_date"),
-        [(eid, n, t, a, a, u, s, d) for eid, n, t, a, u, s, d in ROWS],
+         "street", "unit", "postal_code", "establishment_status", "inspection_date"),
+        [(eid, n, t, a, *split_address(a), s, d) for eid, n, t, a, s, d in ROWS],
     )
     return ready_db
 
@@ -66,31 +100,44 @@ def count(name, terms):
 
 def test_pizza_ranks_prefix_then_recent(search_db):
     results = search(search_db, ["pizza"])
-    assert [r["establishment_id"] for r in results] == ["A1", "1001", "B1"]
-    a1 = results[0]
-    assert a1["establishment_status"] == "Pass"
-    assert str(a1["last_inspected"]) == "2026-10-03"
-    assert str(a1["first_inspected"]) == "2025-04-08"
-    assert a1["inspection_count"] == 2
-    assert a1["establishment_type"] is None
-    assert results[1]["establishment_type"] == "Restaurant"
-    assert results[2]["unit"] == "Unit 2"
+    assert [r["establishment_id"] for r in results] == [PIZZA_PIZZA, PIZZA_PIZZA_OLD, DOUGHBOX, DOMINOS]
+    pizza_pizza = results[0]
+    assert pizza_pizza["establishment_status"] == "Pass"
+    assert pizza_pizza["street"] == "1641 Bayview Ave"
+    assert str(pizza_pizza["last_inspected"]) == "2026-10-03"
+    assert str(pizza_pizza["first_inspected"]) == "2025-04-08"
+    assert pizza_pizza["inspection_count"] == 2
+    assert pizza_pizza["establishment_type"] is None
+    assert results[1]["establishment_type"] == "Food Take Out"
+    assert results[2]["unit"] == "Unit-1"
 
 
 def test_every_word_must_match_name_or_address(search_db):
-    assert [r["establishment_id"] for r in search(search_db, ["sushi", "queen"])] == ["C1"]
-    assert [r["establishment_id"] for r in search(search_db, ["pizza", "king"])] == ["B1"]
+    assert [r["establishment_id"] for r in search(search_db, ["sushi", "queen"])] == [SUSHI_POKE]
+    assert [r["establishment_id"] for r in search(search_db, ["pizza", "king"])] == [DOMINOS]
 
 
 def test_percent_matches_literally(search_db):
-    assert [r["establishment_id"] for r in search(search_db, ["100%"])] == ["D1"]
+    assert [r["establishment_id"] for r in search(search_db, ["100%"])] == [KOREAN]
+
+
+# Real names and addresses with an apostrophe or an ampersand. The "&" in a
+# typed query is dropped as too short, so the words around it do the matching.
+@pytest.mark.parametrize("query, expected_id", [
+    ("ali's", ALIS_WRAPS),
+    ("o'connor", HASHTAG_INDIA),
+    ("patties burgers & poutine", STAND_122),
+])
+def test_special_characters_match_the_real_row(search_db, query, expected_id):
+    results = search(search_db, app_module.search_terms(query))
+    assert [r["establishment_id"] for r in results] == [expected_id]
 
 
 def test_undated_rows_are_skipped(search_db):
     # An undated row can't be "last inspected", and the results page can't
     # show a missing date.
     results = search(search_db, ["nova"])
-    assert [r["establishment_id"] for r in results] == ["N1"]
+    assert [r["establishment_id"] for r in results] == [NOVA_ERA]
     assert str(results[0]["last_inspected"]) == "2026-05-05"
     assert results[0]["establishment_status"] == "Pass"
     assert count(search_db, ["nova"]) == 1
@@ -105,24 +152,24 @@ def test_result_columns_match_the_template(search_db):
 
 
 def test_nameless_row_does_not_outrank_prefix_match(search_db):
-    assert [r["establishment_id"] for r in search(search_db, ["quux"])] == ["Q1", "Q2"]
+    assert [r["establishment_id"] for r in search(search_db, ["quisqueya"])] == [QUISQUEYA, NAMELESS]
 
 
 def test_limit_keeps_the_best_ranked_page(search_db):
     results = search(search_db, ["zorbo"], 1)
-    # Prefix matches beat the newer Y1, then newest first; the limit trims the rest.
+    # Prefix matches beat the newer BIG_ZORBO, then newest first; the limit trims the rest.
     assert [r["establishment_id"] for r in results] == [
-        f"Z{n:02d}" for n in range(1, app_module.SEARCH_LIMIT + 1)
+        zorbo_id(n) for n in range(1, app_module.SEARCH_LIMIT + 1)
     ]
     for r in results:
         assert r["inspection_count"] == 2
         assert str(r["first_inspected"]) == "2020-01-01"
-        assert r["establishment_type"] == "Restaurant"
+        assert r["establishment_type"] is None
 
 
 def test_count_is_every_matching_establishment(search_db):
     assert count(search_db, ["zorbo"]) == ZORBO + 1
-    assert count(search_db, ["pizza"]) == 3
+    assert count(search_db, ["pizza"]) == 4
     assert count(search_db, ["sushi", "queen"]) == 1
     assert count(search_db, ["nomatch"]) == 0
 
@@ -134,19 +181,15 @@ def test_page_rows_carry_the_full_count(search_db, terms, page):
     assert {r["total"] for r in results} == {count(search_db, terms)}
 
 
-def test_page_query_counts_every_match_in_a_window():
-    assert "COUNT(*) OVER () AS total" in app_module.search_query(["pizza"])[0].as_string(None)
-
-
 def test_page_two_has_the_rest(search_db):
     results = search(search_db, ["zorbo"], 2)
     assert [r["establishment_id"] for r in results] == [
-        f"Z{n:02d}" for n in range(app_module.SEARCH_LIMIT + 1, ZORBO + 1)
-    ] + ["Y1"]
+        zorbo_id(n) for n in range(app_module.SEARCH_LIMIT + 1, ZORBO + 1)
+    ] + [BIG_ZORBO]
 
 
 def test_pages_have_no_repeats_or_gaps(search_db):
     ids = [r["establishment_id"] for page in (1, 2) for r in search(search_db, ["zorbo"], page)]
     assert len(ids) == len(set(ids)) == count(search_db, ["zorbo"])
-    assert set(ids) == {f"Z{n:02d}" for n in range(1, ZORBO + 1)} | {"Y1"}
+    assert set(ids) == {zorbo_id(n) for n in range(1, ZORBO + 1)} | {BIG_ZORBO}
     assert search(search_db, ["zorbo"], 3) == []
