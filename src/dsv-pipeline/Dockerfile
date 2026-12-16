@@ -1,7 +1,7 @@
 # Image for dsv-pipeline: the data pipeline (Toronto Open Data -> Blob raw
 # zone -> Postgres) that scripts/pipeline.sh runs.
 
-FROM python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+FROM python:3.14.11-alpine3.24@sha256:648478d95d4e8bc6962522ad90027fbef3ffce2cfe17f964138dfab8f2c5b6c7
 # PYTHONDONTWRITEBYTECODE keeps the .pyc files pip writes for itself and the
 # stdlib out of the image. PYTHONUNBUFFERED prints each progress line at once,
 # so the journal keeps them even when systemd kills a stuck run.
