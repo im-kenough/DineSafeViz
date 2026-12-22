@@ -1,6 +1,6 @@
 """scripts/local-ci.sh with fake lint and test tools on PATH: it runs CI's
-checks in order, stops at the first failure, and runs the browser tests only
-when the app changed."""
+checks in order, stops at the first failure, runs the browser tests only
+when the app changed, and skips every check when only docs changed."""
 import os
 import shutil
 
@@ -68,9 +68,9 @@ def local_ci(ci, *args, cwd=None, **extra):
 
 
 def test_runs_every_check_in_order_from_the_repo_root(ci):
-    result = local_ci(ci, FAKE_DIFF="README.md")
+    result = local_ci(ci, FAKE_DIFF="Makefile")
     assert result.returncode == 0, result.stderr
-    assert calls(ci[2]) == [*CHECKS, DIFF, UNTRACKED]
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS]
     assert "skipping the browser tests" in result.stdout
 
 
@@ -96,13 +96,13 @@ def test_stops_at_the_first_failing_check(ci, tool):
     assert result.returncode == 1
     lines = calls(ci[2])
     assert lines[-1].startswith(tool)
-    assert DIFF not in lines
+    assert E2E not in lines
 
 
 def test_runs_browser_tests_when_the_app_changed(ci):
     result = local_ci(ci, FAKE_DIFF="src/dsv-app/app.py")
     assert result.returncode == 0, result.stderr
-    assert calls(ci[2])[-3:] == [DIFF, UNTRACKED, E2E]
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS, E2E]
 
 
 @pytest.mark.parametrize("path", [
@@ -112,7 +112,7 @@ def test_runs_browser_tests_when_the_app_changed(ci):
 ])
 def test_runs_browser_tests_when_their_stack_changed(ci, path):
     assert local_ci(ci, FAKE_DIFF=path).returncode == 0
-    assert calls(ci[2])[-3:] == [DIFF, UNTRACKED, E2E]
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS, E2E]
 
 
 def test_runs_browser_tests_when_a_new_app_file_is_not_git_added(ci):
@@ -127,14 +127,53 @@ def test_browser_test_failure_exits_1(ci):
 def test_runs_browser_tests_when_origin_main_is_missing(ci):
     result = local_ci(ci, FAKE_NO_MAIN="1")
     assert result.returncode == 0, result.stderr
-    assert calls(ci[2])[-1] == E2E
+    assert calls(ci[2]) == [DIFF, *CHECKS, E2E]
 
 
 def test_no_e2e_never_runs_browser_tests(ci):
     result = local_ci(ci, "--no-e2e", FAKE_DIFF="src/dsv-app/app.py")
     assert result.returncode == 0, result.stderr
-    assert E2E not in calls(ci[2])
-    assert calls(ci[2])[-1] == CHECKS[-1]  # not even the diff
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS]
+
+
+# ---- Only docs changed: skip every check ---------------------------------------
+
+@pytest.mark.parametrize("path", [
+    "docs/ref/4-ci.md", "README.md", ".zap/rules.tsv", ".gitleaksignore",
+    "docs/how-to/test/local-testing.md\nREADME.md",
+])
+def test_only_unchecked_files_changed_skips_every_check(ci, path):
+    result = local_ci(ci, FAKE_DIFF=path)
+    assert result.returncode == 0, result.stderr
+    assert calls(ci[2]) == [DIFF, UNTRACKED]
+    assert "skipping the checks" in result.stdout
+
+
+def test_only_unchecked_skip_applies_with_no_e2e(ci):
+    assert local_ci(ci, "--no-e2e", FAKE_DIFF="docs/ref/4-ci.md").returncode == 0
+    assert calls(ci[2]) == [DIFF, UNTRACKED]
+
+
+@pytest.mark.parametrize("path", [
+    "docs/ref/4-ci.md\ntests/test_x.py",  # docs plus code
+    "src/dsv-app/static/vendor/leaflet/SOURCE.md",  # Markdown a test reads
+    "tests/e2e/ci-dataset/README.md",
+    "docsx/a.md", "README.md.bak",  # only near-misses of the unchecked paths
+])
+def test_any_checked_file_runs_the_checks(ci, path):
+    assert local_ci(ci, "--no-e2e", FAKE_DIFF=path).returncode == 0
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS]
+
+
+def test_new_code_file_not_git_added_runs_the_checks(ci):
+    assert local_ci(ci, "--no-e2e", FAKE_DIFF="docs/a.md", FAKE_UNTRACKED="tests/test_new.py").returncode == 0
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS]
+
+
+def test_no_changes_runs_the_checks(ci):
+    # Nothing to compare (e.g. on main itself): check everything, don't skip.
+    assert local_ci(ci, "--no-e2e").returncode == 0
+    assert calls(ci[2]) == [DIFF, UNTRACKED, *CHECKS]
 
 
 @pytest.mark.parametrize("args", [("bogus",), ("--no-e2e", "extra")])

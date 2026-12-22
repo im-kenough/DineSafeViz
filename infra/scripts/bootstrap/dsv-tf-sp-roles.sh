@@ -88,7 +88,7 @@ ensure_tf_role() {
   not_actions=$(az role definition list --name Contributor --query '[0].permissions[0].notActions' -o json)
   scopes=$(tf_role_scopes)
   ROLE_FILE=$(mktemp)
-  trap 'rm -f "$ROLE_FILE"' EXIT
+  on_exit "rm -f $(printf '%q' "$ROLE_FILE")"
   jq -n --arg name "$TF_ROLE" --arg scope "$scope" --arg listkeys "$LIST_KEYS" --arg regen "$REGENERATE_KEY" \
     --argjson not "$not_actions" --argjson scopes "$scopes" '{
       Name: $name,

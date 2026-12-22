@@ -39,11 +39,11 @@ storage_account_exists() {
   az storage account show --subscription "$SUB" -g "$1" -n "$2" -o none 2>/dev/null
 }
 
-# Creates storage account $2 in RG $1, locked down.
+# Creates storage account $2 in RG $1 for env $3, locked down.
 create_storage_account() {
   az storage account create --subscription "$SUB" -g "$1" -n "$2" \
     -l "$DSV_LOCATION" --sku Standard_LRS --kind StorageV2 \
-    --tags app=dsv workload=iac env="$ENV_NAME" managed_by=dsv-tf-state.sh \
+    --tags app=dsv workload=iac env="$3" managed_by=dsv-tf-state.sh \
     --allow-blob-public-access false \
     --allow-shared-key-access false \
     --min-tls-version TLS1_2 -o none
@@ -100,7 +100,6 @@ grant_data_role() {
 main() {
   local env_name=${1:-} app=${3:-}
   SUB=${2:-}
-  ENV_NAME=$env_name
   [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID ]] || usage
   [[ -z $app || $app =~ $GUID ]] || usage
 
@@ -123,7 +122,7 @@ main() {
   if storage_account_exists "$rg" "$sa"; then
     info "reusing storage account $sa"
   else
-    create_storage_account "$rg" "$sa"
+    create_storage_account "$rg" "$sa" "$env_name"
   fi
   enable_recovery "$rg" "$sa"
 

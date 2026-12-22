@@ -5,7 +5,7 @@ Reads the files as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT
+from helpers import ROOT, run_scripts
 
 TEXT = (ROOT / ".github/workflows/rel-promote.yml").read_text()
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -13,10 +13,6 @@ CI = (ROOT / ".github/workflows/ci.yml").read_text()
 
 def has_line(pattern, text=TEXT):
     return re.search(pattern, text, re.MULTILINE) is not None
-
-
-def run_blocks():
-    return re.findall(r"^        run: \|\n((?:(?:          .*)?\n)+)", TEXT, re.MULTILINE)
 
 
 def step_index(pattern):
@@ -54,7 +50,7 @@ def test_checkout_is_safe():
 
 
 def test_inputs_reach_scripts_only_via_env():
-    blocks = run_blocks()
+    blocks = run_scripts(TEXT)
     assert blocks
     assert has_line(r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
     for script in blocks:
@@ -63,11 +59,11 @@ def test_inputs_reach_scripts_only_via_env():
 
 def test_validate_version_format():
     assert "^[0-9]+\\.[0-9]+\\.[0-9]+$" in TEXT
-    assert any("::error::" in s and "[0-9]+" in s for s in run_blocks())
+    assert any("::error::" in s and "[0-9]+" in s for s in run_scripts(TEXT))
 
 
 def test_version_matches_version_txt_and_records_sha():
-    script = next(s for s in run_blocks() if "VERSION.txt" in s)
+    script = next(s for s in run_scripts(TEXT) if "VERSION.txt" in s)
     assert "src/dsv-app/VERSION.txt" in script
     assert "::error::" in script
     assert "merge the release PR first" in script
@@ -75,7 +71,7 @@ def test_version_matches_version_txt_and_records_sha():
 
 
 def test_existing_tag_fails_and_never_moves():
-    script = next(s for s in run_blocks() if "ls-remote" in s)
+    script = next(s for s in run_scripts(TEXT) if "ls-remote" in s)
     assert "::error::" in script
     assert "already exists" in script
     assert "--force" not in TEXT
@@ -85,7 +81,7 @@ def test_existing_tag_fails_and_never_moves():
 
 def test_tag_created_on_checked_sha_after_checks():
     assert has_line(r"^          SHA: \$\{\{ steps\.check\.outputs\.sha \}\}$")
-    script = next(s for s in run_blocks() if "git/refs" in s)
+    script = next(s for s in run_scripts(TEXT) if "git/refs" in s)
     assert 'gh api "repos/{owner}/{repo}/git/refs"' in script
     assert '-f ref="refs/tags/v${RELEASE_VERSION}"' in script
     assert '-f sha="${SHA}"' in script
@@ -95,7 +91,7 @@ def test_tag_created_on_checked_sha_after_checks():
 
 
 def test_starts_ci_on_tag_and_writes_summary():
-    script = next(s for s in run_blocks() if "gh workflow run" in s)
+    script = next(s for s in run_scripts(TEXT) if "gh workflow run" in s)
     assert 'gh workflow run ci.yml --ref "v${RELEASE_VERSION}"' in script
     assert "$GITHUB_STEP_SUMMARY" in script
     assert "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions" in script
