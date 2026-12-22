@@ -4,7 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT
+from helpers import ROOT, run_scripts
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 VM_POWER = (ROOT / ".github/workflows/vm-power.yml").read_text()
@@ -16,10 +16,6 @@ JOB = _match.group(1) if _match else ""
 
 def has_line(pattern):
     return re.search(pattern, JOB, re.MULTILINE) is not None
-
-
-def run_blocks():
-    return re.findall(r"^        run: \|\n((?:(?:          .*)?\n)+)", JOB, re.MULTILINE)
 
 
 # --- Trigger, permissions, environment ----------------------------------------
@@ -98,7 +94,7 @@ def test_missing_app_fails_with_install_hint():
 
 
 def test_run_blocks_use_env_not_expressions():
-    blocks = run_blocks()
+    blocks = run_scripts(JOB)
     assert blocks
     for body in blocks:
         assert body.lstrip().startswith("set -euo pipefail")

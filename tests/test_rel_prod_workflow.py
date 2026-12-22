@@ -6,7 +6,7 @@ Reads the files as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT
+from helpers import ROOT, run_scripts
 
 WORKFLOWS = ROOT / ".github/workflows"
 PROD = WORKFLOWS / "rel-prod.yml"
@@ -23,11 +23,6 @@ def job(name):
     m = re.search(rf"^  {name}:\n((?:(?:    .*)?\n)+)", TEXT, re.MULTILINE)
     assert m, name
     return m.group(1)
-
-
-def run_blocks(text=TEXT):
-    """Every run: | block's body, as one string each."""
-    return re.findall(r"^        run: \|\n((?:          .*\n|\n)+)", text, re.MULTILINE)
 
 
 # --- Trigger, permissions ------------------------------------------------------
@@ -55,7 +50,7 @@ def test_permissions_are_least_privilege():
 
 def test_check_validates_version_tag_draft_and_images():
     body = job("check")
-    scripts = run_blocks(body)
+    scripts = run_scripts(body)
     assert scripts
     assert "^[0-9]+\\.[0-9]+\\.[0-9]+$" in body
     first = scripts[0]
@@ -102,7 +97,7 @@ def test_publish_prepends_summary_then_publishes():
     body = job("publish")
     assert re.search(r"SUMMARY: \$\{\{ needs\.summary\.outputs\.summary \}\}", body)
     assert re.search(r"SUMMARY_RESULT: \$\{\{ needs\.summary\.result \}\}", body)
-    script = "".join(run_blocks(body))
+    script = "".join(run_scripts(body))
     assert '"${SUMMARY_RESULT}" == "success"' in script
     assert "printf '%s\\n\\n' \"${SUMMARY}\" > notes.md" in script
     assert 'gh release view "${TAG}" --json body -q .body >> notes.md' in script
@@ -118,7 +113,7 @@ def test_publish_prepends_summary_then_publishes():
 # --- Injection, checkout --------------------------------------------------------
 
 def test_release_version_reaches_scripts_via_env():
-    assert run_blocks()
+    assert run_scripts(TEXT)
     assert has_line(r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
 
 

@@ -950,7 +950,7 @@ def index():
     first, last = get_data_range()
     year, q = parse_year_quarter(request.args, first, last)
     months = get_quarter_months(year, q, first)
-    start, end = months[-1][0], months[0][1]
+    start, end = get_quarter_bounds(year, q, first)
     latest_start, latest_end = months[0]
     rows = _fetch_inspections(latest_start, latest_end)
     prev_q, next_q = get_adjacent_quarters(year, q, first, last)
