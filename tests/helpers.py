@@ -32,20 +32,27 @@ SECRETS = {
 
 # Workflow tests read the YAML as plain text (no YAML library in CI).
 def run_scripts(text):
-    """Every run: script in a workflow, as one string each (block or single line)."""
+    """Every run: script in a workflow, as one string each.
+
+    Handles block scripts (run: | or >), one-line and quoted values, values
+    that wrap onto more lines, and one-line steps ({name: x, run: ...}).
+    Skips defaults: run:, which holds settings, not a script."""
     scripts = []
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        match = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", line)
-        if not match:
+        flow = re.match(r"^\s*- \{.*\brun:\s*('[^']*'|\"[^\"]*\"|[^,}]*)", line)
+        if flow:
+            scripts.append(flow.group(1))
             continue
-        indent, rest = len(match.group(1)), match.group(2)
-        if not rest.startswith(("|", ">")):
-            scripts.append(rest)
+        match = re.match(r"^(\s*)(- )?run:\s*(.*)$", line)
+        if not match or (i > 0 and lines[i - 1].strip() == "defaults:"):
             continue
-        body = []
+        # Column of the run key itself (after "- " when it starts the step).
+        key_indent = len(match.group(1)) + len(match.group(2) or "")
+        rest = match.group(3)
+        body = [] if rest.startswith(("|", ">")) else [rest]
         for later in lines[i + 1:]:
-            if later.strip() and len(later) - len(later.lstrip()) <= indent:
+            if later.strip() and len(later) - len(later.lstrip()) <= key_indent:
                 break
             body.append(later)
         scripts.append("\n".join(body))

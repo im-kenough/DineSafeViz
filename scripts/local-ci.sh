@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs CI's lint and test checks on this machine before a push, so breakage
 # shows up here instead of in the PR. Runs the browser tests too when anything
-# they build from (src/, docker-compose*.yml, tests/e2e/) changed since
-# origin/main, committed or not. Skips every check when only files no local
-# check reads changed (docs/, README.md, .zap/, .gitleaksignore).
+# they build from (src/, scripts/, deploy/, docker-compose*.yml, tests/e2e/)
+# changed since origin/main, committed or not. Skips every check when only
+# files no local check reads changed (README.md, .zap/rules.tsv, .gitleaksignore).
 #
 # Usage: scripts/local-ci.sh            every check, browser tests if their stack changed
 #        scripts/local-ci.sh --no-e2e   every check, never the browser tests
@@ -19,10 +19,11 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Files no local check reads: docs, the top-level README, the ZAP rules (only
-# the DAST workflow uses them) and .gitleaksignore (only gitleaks, which runs
-# in the pre-commit hook and CI). A change to these alone skips every check.
-UNCHECKED_PATHS='^(docs/|README\.md$|\.zap/|\.gitleaksignore$)'
+# Files no local check reads: the top-level README, the ZAP rules (only the
+# DAST workflow uses them) and .gitleaksignore (only gitleaks, which runs in
+# the pre-commit hook and CI). A change to these alone skips every check.
+# docs/ isn't here: pytest tests checks its links, paths and that it holds no IDs.
+UNCHECKED_PATHS='^(README\.md$|\.zap/rules\.tsv$|\.gitleaksignore$)'
 
 # Files the browser tests' stack is built from (same regex as ci.yml's changes job).
 APP_PATHS='^(src/|scripts/|deploy/|docker-compose|tests/e2e/)'
@@ -59,20 +60,21 @@ unit_tests() {
 # Prints the files changed since origin/main, one per line, or fails when there's
 # no origin/main to diff against. --merge-base diffs the working tree, so
 # uncommitted changes count too; ls-files adds new files not yet git added.
+# --no-renames lists both paths of a moved file, so moving code into an
+# unchecked path still counts as a code change.
 changed_files() {
-  git diff --name-only --merge-base origin/main 2>/dev/null || return 1
+  git diff --name-only --no-renames --merge-base origin/main 2>/dev/null || return 1
   git ls-files --others --exclude-standard
 }
 
 # True when something changed and every changed file ($1) is in UNCHECKED_PATHS.
+# grep -v exits 1 when no line is outside UNCHECKED_PATHS. Any other exit
+# (0: a checked file, 2: grep itself failed) means run the checks.
 only_unchecked_changed() {
-  [[ -n $1 ]] && ! grep -qvE "$UNCHECKED_PATHS" <<<"$1"
-}
-
-# True when the browser tests' stack is in the changed files ($1), or when we
-# can't tell (no origin/main), so they run rather than skip silently.
-app_changed() {
-  [[ $can_diff == false ]] || grep -qE "$APP_PATHS" <<<"$1"
+  [[ -n $1 ]] || return 1
+  local status=0
+  grep -qvE "$UNCHECKED_PATHS" <<<"$1" || status=$?
+  [[ $status == 1 ]]
 }
 
 # ---- Main ---------------------------------------------------------------------
@@ -85,15 +87,16 @@ case $# in
 esac
 
 cd "$REPO_DIR"
-can_diff=true
-if ! changed=$(changed_files); then
+# Without origin/main we can't tell what changed, so everything runs,
+# browser tests included.
+if changed=$(changed_files); then
+  if only_unchecked_changed "$changed"; then
+    info "only unchecked files changed: skipping the checks (CI still runs them on the PR)"
+    exit 0
+  fi
+  grep -qE "$APP_PATHS" <<<"$changed" || run_e2e=false
+else
   info "can't diff against origin/main, running every check"
-  can_diff=false
-  changed=
-fi
-if only_unchecked_changed "$changed"; then
-  info "only docs or other unchecked files changed: skipping the checks (CI still runs them on the PR)"
-  exit 0
 fi
 
 if [[ -d $REPO_DIR/.venv/bin ]]; then
@@ -101,7 +104,7 @@ if [[ -d $REPO_DIR/.venv/bin ]]; then
 fi
 lint
 unit_tests
-if [[ $run_e2e == true ]] && app_changed "$changed"; then
+if [[ $run_e2e == true ]]; then
   scripts/e2e.sh run || die "the browser tests failed"
 else
   info "skipping the browser tests"

@@ -4,7 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT
+from helpers import ROOT, run_scripts
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 DAST = (ROOT / ".github/workflows/dast.yml").read_text()
@@ -35,15 +35,18 @@ def test_changes_job_outputs_app_from_path_regex():
 
 def test_local_ci_uses_the_same_app_path_regex():
     # scripts/local-ci.sh makes the same call locally; keep the two in step.
+    regex = re.search(r"grep -qE '(\^\([^']+)'", CHANGES).group(1)
     local_ci = (ROOT / "scripts/local-ci.sh").read_text()
-    assert "APP_PATHS='^(src/|scripts/|deploy/|docker-compose|tests/e2e/)'" in local_ci
+    assert f"APP_PATHS='{regex}'" in local_ci
 
 
 def test_changes_job_passes_base_shas_via_env():
     assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$")
     assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.before \}\}$")
     # No github context inlined in run: scripts (template injection).
-    for block in re.findall(r"^        run: \|\n((?:(?:          .*)?\n)+)", CHANGES, re.MULTILINE):
+    blocks = run_scripts(CHANGES)
+    assert blocks
+    for block in blocks:
         assert "${{" not in block
 
 
