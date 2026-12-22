@@ -68,7 +68,7 @@ In order, from your keyboard to production.
 | # | Step | Trigger | Where | What runs | Lives in |
 |---|---|---|---|---|---|
 | 1 | Commit | `git commit` | your machine | gitleaks, private-key check, Terraform secret-file block | `.pre-commit-config.yaml` |
-| 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests; the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
+| 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests (skipped if only `docs/`, `README.md`, `.zap/` or `.gitleaksignore` changed); the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
 | 3 | Pull request | open or update a PR | GitHub | Lint, Test, Dependency review, Build and scan (all **required**) | `ci.yml` |
 | | | | | Browser tests on the CI dataset (app changes only, not required yet) | `ci.yml`, `scripts/e2e.sh` |
 | | | | | CodeQL, Trivy IaC, Trivy dependencies | `code-scanning.yml` |

@@ -2,7 +2,8 @@
 # Runs CI's lint and test checks on this machine before a push, so breakage
 # shows up here instead of in the PR. Runs the browser tests too when anything
 # they build from (src/, docker-compose*.yml, tests/e2e/) changed since
-# origin/main, committed or not.
+# origin/main, committed or not. Skips every check when only files no local
+# check reads changed (docs/, README.md, .zap/, .gitleaksignore).
 #
 # Usage: scripts/local-ci.sh            every check, browser tests if their stack changed
 #        scripts/local-ci.sh --no-e2e   every check, never the browser tests
@@ -17,6 +18,14 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# Files no local check reads: docs, the top-level README, the ZAP rules (only
+# the DAST workflow uses them) and .gitleaksignore (only gitleaks, which runs
+# in the pre-commit hook and CI). A change to these alone skips every check.
+UNCHECKED_PATHS='^(docs/|README\.md$|\.zap/|\.gitleaksignore$)'
+
+# Files the browser tests' stack is built from (same regex as ci.yml's changes job).
+APP_PATHS='^(src/|scripts/|deploy/|docker-compose|tests/e2e/)'
 
 usage() {
   echo "usage: local-ci.sh [--no-e2e]" >&2
@@ -45,18 +54,25 @@ unit_tests() {
   check pytest src/dsv-pipeline/tests
 }
 
-# True when the browser tests' stack changed since origin/main, or when we
-# can't tell (no origin/main), so they run rather than skip silently.
-# --merge-base diffs the working tree, so uncommitted changes count too;
-# ls-files adds new files that haven't been git added yet.
+# ---- What changed since origin/main --------------------------------------------
+
+# Prints the files changed since origin/main, one per line, or fails when there's
+# no origin/main to diff against. --merge-base diffs the working tree, so
+# uncommitted changes count too; ls-files adds new files not yet git added.
+changed_files() {
+  git diff --name-only --merge-base origin/main 2>/dev/null || return 1
+  git ls-files --others --exclude-standard
+}
+
+# True when something changed and every changed file is in UNCHECKED_PATHS.
+only_unchecked_changed() {
+  [[ -n $changed ]] && ! grep -qvE "$UNCHECKED_PATHS" <<<"$changed"
+}
+
+# True when the browser tests' stack changed, or when we can't tell (no
+# origin/main), so they run rather than skip silently.
 app_changed() {
-  local changed
-  if ! changed=$(git diff --name-only --merge-base origin/main 2>/dev/null); then
-    info "can't diff against origin/main, running the browser tests anyway"
-    return 0
-  fi
-  changed+=$'\n'$(git ls-files --others --exclude-standard)
-  grep -qE '^(src/|scripts/|deploy/|docker-compose|tests/e2e/)' <<<"$changed"
+  [[ $can_diff == false ]] || grep -qE "$APP_PATHS" <<<"$changed"
 }
 
 # ---- Main ---------------------------------------------------------------------
@@ -69,6 +85,17 @@ case $# in
 esac
 
 cd "$REPO_DIR"
+can_diff=true
+if ! changed=$(changed_files); then
+  info "can't diff against origin/main, running every check"
+  can_diff=false
+  changed=
+fi
+if only_unchecked_changed; then
+  info "only docs or other unchecked files changed: skipping the checks (CI still runs them on the PR)"
+  exit 0
+fi
+
 if [[ -d $REPO_DIR/.venv/bin ]]; then
   PATH=$REPO_DIR/.venv/bin:$PATH
 fi
