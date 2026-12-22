@@ -111,6 +111,7 @@ pytest tests && pytest src/dsv-app/tests && pytest src/dsv-pipeline/tests
   - Lint: Ruff, shellcheck, yamllint, actionlint, zizmor. gitleaks, Trivy config and hadolint aren't in it; run them by hand with the commands above.
   - Test: the three pytest suites.
   - `--no-e2e` skips the browser tests.
+  - Skips every check when only `docs/`, `README.md`, `.zap/` or `.gitleaksignore` changed since `origin/main`. CI still runs them on the PR.
 - Adds browser tests on real data (`scripts/e2e.sh run`) when a change touches `src/dsv-app/`.
   - Locally they use the dev DB snapshot, which never leaves the workstation. The `Browser tests` job in `ci.yml` runs them on GitHub against the committed CI dataset.
 - Why: faster feedback. The repo is public, so its Actions minutes are free; the gain is minutes, not money.

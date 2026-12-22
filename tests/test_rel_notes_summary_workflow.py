@@ -4,7 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT
+from helpers import ROOT, run_scripts
 
 WORKFLOW = ROOT / ".github/workflows/rel-notes-summary.yml"
 REVIEW = ROOT / ".github/workflows/claude-code-review.yml"
@@ -13,11 +13,6 @@ TEXT = WORKFLOW.read_text()
 
 def has_line(pattern):
     return re.search(pattern, TEXT, re.MULTILINE) is not None
-
-
-def run_blocks():
-    """Every run: | block's body, as one string each."""
-    return re.findall(r"^        run: \|\n((?:          .*\n|\n)+)", TEXT, re.MULTILINE)
 
 
 # --- Triggers, inputs and output ---------------------------------------------
@@ -73,7 +68,7 @@ def test_checkout_fetches_history_without_credentials():
 
 def test_range_step_validates_version_and_picks_base_and_head():
     assert has_line(r"^          RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
-    script = next(b for b in run_blocks() if "RELEASE_VERSION" in b)
+    script = next(b for b in run_scripts(TEXT) if "RELEASE_VERSION" in b)
     assert r"^[0-9]+\.[0-9]+\.[0-9]+$" in script
     assert "exit 1" in script
     assert "refs/tags/v${RELEASE_VERSION}" in script
@@ -117,7 +112,7 @@ def test_summary_is_checked_and_becomes_job_output():
     m = re.search(r"^          SUMMARY: \$\{\{ fromJSON\(steps\.(\w+)\.outputs\.structured_output\)\.summary \}\}$", TEXT, re.MULTILINE)
     assert m
     assert has_line(rf"^        id: {m.group(1)}$")
-    script = next(b for b in run_blocks() if "SUMMARY" in b and "RELEASE_VERSION" not in b)
+    script = next(b for b in run_scripts(TEXT) if "SUMMARY" in b and "RELEASE_VERSION" not in b)
     assert '[ -z "${SUMMARY}" ]' in script
     assert "exit 1" in script
     summary = rf"\$\{{\{{ fromJSON\(steps\.{m.group(1)}\.outputs\.structured_output\)\.summary \}}\}}"

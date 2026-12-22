@@ -508,11 +508,6 @@ class TestIngest:
             ingest(store, resolve=resolver(), download=download, now=NOW)
         assert store.uploads == []
 
-    def ingest_with_zip(self, tmp_path, **zip_args):
-        store = FakeStore()
-        ingest(store, resolve=resolver(), download=downloader(tmp_path, **zip_args), now=NOW)
-        return store
-
     # Review finding: ZipFile() only parses the central directory, so member
     # corruption shows up only once a member is read.
     @pytest.mark.parametrize("patch_zip, compression", [

@@ -30,6 +30,28 @@ SECRETS = {
     "dsv-tunnel-token": "eyJhIjoiZmFrZSJ9",
 }
 
+# Workflow tests read the YAML as plain text (no YAML library in CI).
+def run_scripts(text):
+    """Every run: script in a workflow, as one string each (block or single line)."""
+    scripts = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        match = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", line)
+        if not match:
+            continue
+        indent, rest = len(match.group(1)), match.group(2)
+        if not rest.startswith(("|", ">")):
+            scripts.append(rest)
+            continue
+        body = []
+        for later in lines[i + 1:]:
+            if later.strip() and len(later) - len(later.lstrip()) <= indent:
+                break
+            body.append(later)
+        scripts.append("\n".join(body))
+    return scripts
+
+
 # The Terraform stacks in infra/terraform/dsv.
 STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 

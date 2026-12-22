@@ -24,7 +24,7 @@ workstation. Most failures show up here in minutes, not later in a PR.
 | `make dsv-e2e` | Browser tests on a throwaway stack | ~3–5 min |
 | `make dsv-e2e-ci-dataset` | Same, loaded with the committed CI dataset, not the snapshot (`scripts/e2e.sh run --ci-dataset`) | ~3–5 min |
 | `make dsv-ci-dataset` | Rewrites the CI dataset from the dev DB (`scripts/e2e.sh ci-dataset`) | Seconds |
-| `make dsv-local-ci` | CI's Lint and Test checks, then `dsv-e2e` if `src/dsv-app/` changed | ~5–10 min |
+| `make dsv-local-ci` | CI's Lint and Test checks, then `dsv-e2e` if `src/dsv-app/` changed. Skips everything if only `docs/`, `README.md`, `.zap/` or `.gitleaksignore` changed | ~5–10 min (seconds for docs only) |
 | `scripts/local-ci.sh --no-e2e` | Same, never the browser tests | Minutes |
 | `make dsv-e2e-clean` | Removes every leftover `dsv-e2e-*` stack (never dev) | Seconds |
 | `make dsv-iac-e2e` | Builds, checks and destroys stg02 in Azure. Paid: about $0.25 CAD a run | Longer |
