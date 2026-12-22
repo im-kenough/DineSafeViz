@@ -64,15 +64,15 @@ changed_files() {
   git ls-files --others --exclude-standard
 }
 
-# True when something changed and every changed file is in UNCHECKED_PATHS.
+# True when something changed and every changed file ($1) is in UNCHECKED_PATHS.
 only_unchecked_changed() {
-  [[ -n $changed ]] && ! grep -qvE "$UNCHECKED_PATHS" <<<"$changed"
+  [[ -n $1 ]] && ! grep -qvE "$UNCHECKED_PATHS" <<<"$1"
 }
 
-# True when the browser tests' stack changed, or when we can't tell (no
-# origin/main), so they run rather than skip silently.
+# True when the browser tests' stack is in the changed files ($1), or when we
+# can't tell (no origin/main), so they run rather than skip silently.
 app_changed() {
-  [[ $can_diff == false ]] || grep -qE "$APP_PATHS" <<<"$changed"
+  [[ $can_diff == false ]] || grep -qE "$APP_PATHS" <<<"$1"
 }
 
 # ---- Main ---------------------------------------------------------------------
@@ -91,7 +91,7 @@ if ! changed=$(changed_files); then
   can_diff=false
   changed=
 fi
-if only_unchecked_changed; then
+if only_unchecked_changed "$changed"; then
   info "only docs or other unchecked files changed: skipping the checks (CI still runs them on the PR)"
   exit 0
 fi
@@ -101,7 +101,7 @@ if [[ -d $REPO_DIR/.venv/bin ]]; then
 fi
 lint
 unit_tests
-if [[ $run_e2e == true ]] && app_changed; then
+if [[ $run_e2e == true ]] && app_changed "$changed"; then
   scripts/e2e.sh run || die "the browser tests failed"
 else
   info "skipping the browser tests"

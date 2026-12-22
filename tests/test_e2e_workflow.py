@@ -33,6 +33,12 @@ def test_changes_job_outputs_app_from_path_regex():
     assert "git diff --name-only" in CHANGES
 
 
+def test_local_ci_uses_the_same_app_path_regex():
+    # scripts/local-ci.sh makes the same call locally; keep the two in step.
+    local_ci = (ROOT / "scripts/local-ci.sh").read_text()
+    assert "APP_PATHS='^(src/|scripts/|deploy/|docker-compose|tests/e2e/)'" in local_ci
+
+
 def test_changes_job_passes_base_shas_via_env():
     assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$")
     assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.before \}\}$")
