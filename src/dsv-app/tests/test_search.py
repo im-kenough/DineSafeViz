@@ -110,14 +110,14 @@ def test_search_sql_has_no_user_input(client):
     for sql_text in (count.as_string(None), pins.as_string(None), query.as_string(None)):
         assert "drop table" not in sql_text.lower()
         assert "pizza" not in sql_text
-    # 4 words, 2 patterns each; the page adds the prefix pattern, limit and offset.
-    assert count.as_string(None).count("%s") == 8
-    assert count_params == params[:8]
-    assert query.as_string(None).count("%s") == 11
-    assert params[:2] == ["%pizza';%", "%pizza';%"]
+    # 4 words, 3 patterns each; the page adds the prefix pattern, limit and offset.
+    assert count.as_string(None).count("%s") == 12
+    assert count_params == params[:12]
+    assert query.as_string(None).count("%s") == 15
+    assert params[:3] == ["%pizza';%", "%pizza';%", "%pizza';%"]
     assert params[-3:] == ["pizza';%", 50, 0]
     # The map query adds the prefix pattern and the pin limit.
-    assert pins.as_string(None).count("%s") == 10
+    assert pins.as_string(None).count("%s") == 14
     assert pin_params == count_params + ["pizza';%", 1000]
 
 
@@ -140,7 +140,7 @@ def test_control_characters_are_stripped_before_searching(client, q):
     html, connect, cur = _search(client, q)
     connect.assert_called_once()
     _, params = cur.execute.call_args.args
-    assert params == ["%abc%", "%abc%", "abc%", 50, 0]
+    assert params == ["%abc%", "%abc%", "%abc%", "abc%", 50, 0]
     assert 'No restaurants match "abc".' in html
 
 
