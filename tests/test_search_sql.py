@@ -28,6 +28,7 @@ NAMELESS = "001Vo000013QclKIAS"
 BIG_ZORBO = "001Vo000013QzYyIAS"
 NOVA_ERA = "001Vo000013QCF4IAO"
 NOVA_BAKERY = "001Vo000013QCF5IAO"
+NONESUCH = "001Vo000013QdN1IAK"
 ROWS = [
     (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
     (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
@@ -55,6 +56,9 @@ ROWS = [
     (NOVA_ERA, "NOVA ERA", None, "200 Geary Ave None M6H 2B9", "Pass", "2026-05-05"),
     (NOVA_ERA, "NOVA ERA", None, "200 Geary Ave None M6H 2B9", "Closed", None),
     (NOVA_BAKERY, "NOVA BAKERY", None, "8 Geary Ave None M6H 2B9", "Pass", None),
+    # The only name with "none" in it; the "None" placeholder in the other
+    # addresses must not match.
+    (NONESUCH, "NONESUCH CAFE", None, "2100 Danforth Ave None M4C 1K1", "Pass", "2026-06-10"),
 ]
 
 # More prefix matches than a page holds: Zorbo 1-50 fill page 1, Zorbo 51-55
@@ -193,3 +197,17 @@ def test_pages_have_no_repeats_or_gaps(search_db):
     assert len(ids) == len(set(ids)) == count(search_db, ["zorbo"])
     assert set(ids) == {zorbo_id(n) for n in range(1, ZORBO + 1)} | {BIG_ZORBO}
     assert search(search_db, ["zorbo"], 3) == []
+
+def test_none_placeholder_does_not_match(search_db):
+    # Almost every address holds the "None" placeholder; only the name matches.
+    assert [r["establishment_id"] for r in search(search_db, ["none"])] == [NONESUCH]
+    assert count(search_db, ["none"]) == 1
+
+
+@pytest.mark.parametrize("terms, expected_ids", [
+    (["bayview"], {PIZZA_PIZZA, PIZZA_PIZZA_OLD}),
+    (["m6k"], {DOMINOS, SUSHI_POKE}),
+    (["unit-37"], {QUISQUEYA}),
+])
+def test_address_parts_still_match(search_db, terms, expected_ids):
+    assert {r["establishment_id"] for r in search(search_db, terms)} == expected_ids

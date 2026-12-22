@@ -39,10 +39,10 @@ def test_count_query_counts_distinct_ids_with_match_params():
     assert "SELECT COUNT(DISTINCT establishment_id) AS total" in text
     assert "FROM inspections WHERE" in text
     assert "pizza" not in text and "queen" not in text
-    assert text.count("%s") == 4
-    assert params == ["%pizza%", "%pizza%", "%queen%", "%queen%"]
+    assert text.count("%s") == 6
+    assert params == ["%pizza%", "%pizza%", "%pizza%", "%queen%", "%queen%", "%queen%"]
     page_query, page_params = app_module.search_query(["pizza", "queen"], 1)
-    assert page_params[:4] == params
+    assert page_params[:6] == params
 
 
 @pytest.mark.parametrize("page, offset", [(1, 0), (2, 50), (4, 150)])
@@ -50,7 +50,7 @@ def test_page_query_limit_and_offset_are_params(page, offset):
     query, params = app_module.search_query(["pizza"], page)
     text = query.as_string(None)
     assert "LIMIT %s OFFSET %s" in text
-    assert params == ["%pizza%", "%pizza%", "pizza%", app_module.SEARCH_LIMIT, offset]
+    assert params == ["%pizza%", "%pizza%", "%pizza%", "pizza%", app_module.SEARCH_LIMIT, offset]
 
 
 # -- page parsing and DB calls -------------------------------------------------
