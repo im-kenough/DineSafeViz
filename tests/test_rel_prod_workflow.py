@@ -97,7 +97,7 @@ def test_publish_prepends_summary_then_publishes():
     body = job("publish")
     assert re.search(r"SUMMARY: \$\{\{ needs\.summary\.outputs\.summary \}\}", body)
     assert re.search(r"SUMMARY_RESULT: \$\{\{ needs\.summary\.result \}\}", body)
-    script = "".join(run_scripts(body))
+    script = "\n".join(run_scripts(body))
     assert '"${SUMMARY_RESULT}" == "success"' in script
     assert "printf '%s\\n\\n' \"${SUMMARY}\" > notes.md" in script
     assert 'gh release view "${TAG}" --json body -q .body >> notes.md' in script

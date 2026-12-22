@@ -29,6 +29,8 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+        # Show local-ci.sh's output, so a skip doesn't look like a full pass.
+        verbose: true
   # Blocks Terraform state, secret variable, and plan files even if someone
   # force-adds them past .gitignore. The committed envs/<env>/*.tfvars and
   # *.tfvars.example files stay allowed.
