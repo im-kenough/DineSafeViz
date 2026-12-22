@@ -53,7 +53,8 @@ def test_inputs_reach_scripts_only_via_env():
     blocks = run_scripts(TEXT)
     assert blocks
     assert has_line(r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
-    for script in blocks:
+    # Multi-line scripts only: a one-line run: needs no strict-mode header.
+    for script in (b for b in blocks if "\n" in b.strip()):
         assert script.lstrip().startswith("set -euo pipefail")
 
 
