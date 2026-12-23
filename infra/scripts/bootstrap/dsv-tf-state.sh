@@ -83,8 +83,7 @@ create_container() {
 # Gives principal $1, of type $2 (User or ServicePrincipal), DATA_ROLE on
 # scope $3, unless it already has it.
 grant_data_role() {
-  if [[ -n $(az role assignment list --assignee "$1" --role "$DATA_ROLE" --scope "$3" \
-    --query '[0].id' -o tsv) ]]; then
+  if has_role "$1" "$3" "$DATA_ROLE"; then
     info "$2 $1 already has $DATA_ROLE"
     return
   fi
@@ -111,8 +110,7 @@ main() {
   local me sa_id sp
 
   # Only a user can assign roles here; the Terraform SP can't set up its own access.
-  [[ $(az account show --query user.type -o tsv) == user ]] \
-    || die "sign in as dsv-admin01, not a service principal"
+  require_az_user
   me=$(az ad signed-in-user show --query id -o tsv)
 
   az group create --subscription "$SUB" -n "$rg" -l "$DSV_LOCATION" \
@@ -129,8 +127,7 @@ main() {
   sa_id=$(az storage account show --subscription "$SUB" -g "$rg" -n "$sa" --query id -o tsv)
   grant_data_role "$me" User "$sa_id"
   if [[ -n $app ]]; then
-    sp=$(az ad sp show --id "$app" --query id -o tsv) && [[ -n $sp ]] \
-      || die "no service principal with app ID $app"
+    sp=$(sp_object_id "$app")
     grant_data_role "$sp" ServicePrincipal "$sa_id"
   else
     warn "no sp-app-id given: rerun with it once the Terraform SP exists"

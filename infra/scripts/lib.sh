@@ -6,7 +6,7 @@
 #   Checks       require_dsv_env
 #   Names        load_naming, dsv_name
 #   Cleanup      on_exit
-#   Azure        az_login
+#   Azure        az_login, require_az_user, sp_object_id, has_role
 
 # ---------------------------------------------------------------------------
 # Globals
@@ -117,4 +117,22 @@ az_login() {
 
   az account set --subscription "$ARM_SUBSCRIPTION_ID" \
     || die "can't select subscription $ARM_SUBSCRIPTION_ID"
+}
+
+# Stops the script unless az is signed in as a user, not a service principal.
+require_az_user() {
+  [[ $(az account show --query user.type -o tsv) == user ]] || die "sign in as dsv-admin01, not a service principal"
+}
+
+# Prints the object ID of the service principal with app ID $1.
+sp_object_id() {
+  local sp
+  sp=$(az ad sp show --id "$1" --query id -o tsv) && [[ -n $sp ]] \
+    || die "no service principal with app ID $1"
+  printf '%s\n' "$sp"
+}
+
+# Succeeds if principal $1 has role $3 at scope $2.
+has_role() {
+  [[ -n $(az role assignment list --assignee "$1" --role "$3" --scope "$2" --query '[0].id' -o tsv) ]]
 }
