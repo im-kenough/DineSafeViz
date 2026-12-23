@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 import app as app_module
-from db_fakes import REAL_EST_IDS, executed_sql, get_html, search_conn, search_row
+from db_fakes import REAL_EST_IDS, executed_sql, fake_conn, get_html, get_page, search_conn, search_row
 from style_css import STYLE_CSS
 
 MAP_JS = STYLE_CSS.with_name("map.js")
@@ -88,8 +88,8 @@ def test_no_map_without_matches(client):
 
 
 def test_no_map_without_query(client):
-    with patch("app.psycopg2.connect") as connect:
-        html = client.get("/search").data.decode()
+    resp, connect = get_page(client, "/search", fake_conn())
+    html = resp.data.decode()
     connect.assert_not_called()
     assert 'id="map"' not in html
     assert "leaflet" not in html
