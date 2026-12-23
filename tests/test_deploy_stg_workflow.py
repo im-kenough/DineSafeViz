@@ -4,7 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT, run_scripts
+from helpers import ROOT, has_line, run_scripts
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 VM_POWER = (ROOT / ".github/workflows/vm-power.yml").read_text()
@@ -14,51 +14,47 @@ _match = re.search(r"^  deploy-stg:\n((?:(?:    .*)?\n)+)", CI, re.MULTILINE)
 JOB = _match.group(1) if _match else ""
 
 
-def has_line(pattern):
-    return re.search(pattern, JOB, re.MULTILINE) is not None
-
-
 # --- Trigger, permissions, environment ----------------------------------------
 
 def test_job_runs_after_publish_on_main_push():
     assert JOB
-    assert has_line(r"^    needs: publish-images$")
-    assert has_line(r"^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$")
+    assert has_line(JOB, r"^    needs: publish-images$")
+    assert has_line(JOB, r"^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$")
 
 
 def test_environment_permissions_and_concurrency():
-    assert has_line(r"^    environment: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
-    assert has_line(r"^    permissions:\n      id-token: write\n      contents: read\n    \S")
-    assert has_line(r"^    concurrency:\n      group: deploy-stg\n      cancel-in-progress: false$")
+    assert has_line(JOB, r"^    environment: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
+    assert has_line(JOB, r"^    permissions:\n      id-token: write\n      contents: read\n    \S")
+    assert has_line(JOB, r"^    concurrency:\n      group: deploy-stg\n      cancel-in-progress: false$")
 
 
 def test_azure_login_pinned_like_vm_power():
     sha = re.search(r"uses: azure/login@([0-9a-f]{40})", VM_POWER).group(1)
-    assert has_line(rf"uses: azure/login@{sha} # v\d")
+    assert has_line(JOB, rf"uses: azure/login@{sha} # v\d")
     for key, var in [("client-id", "CLIENT_ID"), ("tenant-id", "TENANT_ID"), ("subscription-id", "SUBSCRIPTION_ID")]:
-        assert has_line(rf"^          {key}: \$\{{\{{ secrets\.AZURE_{var} \}}\}}$")
+        assert has_line(JOB, rf"^          {key}: \$\{{\{{ secrets\.AZURE_{var} \}}\}}$")
 
 
 # --- Skip steps ---------------------------------------------------------------
 
 def test_stale_run_check_skips_when_main_moved_on():
-    assert has_line(r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
-    assert has_line(r"^          COMMIT_SHA: \$\{\{ github\.sha \}\}$")
-    assert has_line(r"^          REPO: \$\{\{ github\.repository \}\}$")
+    assert has_line(JOB, r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
+    assert has_line(JOB, r"^          COMMIT_SHA: \$\{\{ github\.sha \}\}$")
+    assert has_line(JOB, r"^          REPO: \$\{\{ github\.repository \}\}$")
     assert 'gh api "repos/${REPO}/commits/main" --jq .sha' in JOB
     assert re.search(r"newer commit on main.*skipped.*GITHUB_STEP_SUMMARY", JOB)
-    assert has_line(r"^        if: steps\.fresh\.outputs\.current == 'true'")
+    assert has_line(JOB, r"^        if: steps\.fresh\.outputs\.current == 'true'")
 
 
 def test_power_state_check_skips_when_vm_off():
     assert 'az vm get-instance-view --name "${VM}" --resource-group "${RG}"' in JOB
     assert "PowerState/running" in JOB
     assert re.search(r"VM off, deploy skipped.*GITHUB_STEP_SUMMARY", JOB)
-    assert has_line(r"^        if: steps\.power\.outputs\.running == 'true'$")
+    assert has_line(JOB, r"^        if: steps\.power\.outputs\.running == 'true'$")
 
 
 def test_vm_names_come_from_the_envs_naming_file():
-    assert has_line(r"^          sparse-checkout: infra/terraform/dsv/envs$")
+    assert has_line(JOB, r"^          sparse-checkout: infra/terraform/dsv/envs$")
     assert 'source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"' in JOB
     assert 'prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"' in JOB
     assert 'echo "vm=vm-${prefix}-001"' in JOB
@@ -67,7 +63,7 @@ def test_vm_names_come_from_the_envs_naming_file():
 
 
 def test_target_env_must_be_stg():
-    assert has_line(r"^          DSV_ENV: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
+    assert has_line(JOB, r"^          DSV_ENV: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
     assert '[[ "${DSV_ENV}" =~ ^stg[0-9]*$ ]]' in JOB
     assert re.search(r"not a stg environment.*\n\s+exit 1", JOB)
 
