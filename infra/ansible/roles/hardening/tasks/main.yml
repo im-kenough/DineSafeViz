@@ -72,9 +72,12 @@
     group: root
     mode: "0644"
   loop:
-    - { src: 90-dsv-nocore.conf, dest: /etc/security/limits.d/90-dsv-nocore.conf }
-    - { src: coredump-90-dsv.conf, dest: /etc/systemd/coredump.conf.d/90-dsv.conf }
-    - { src: 90-dsv-tmout.sh, dest: /etc/profile.d/90-dsv-tmout.sh }
+    - src: 90-dsv-nocore.conf
+      dest: /etc/security/limits.d/90-dsv-nocore.conf
+    - src: coredump-90-dsv.conf
+      dest: /etc/systemd/coredump.conf.d/90-dsv.conf
+    - src: 90-dsv-tmout.sh
+      dest: /etc/profile.d/90-dsv-tmout.sh
 
 - name: Read root's password status
   ansible.builtin.command: passwd -S root
