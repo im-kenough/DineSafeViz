@@ -36,9 +36,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history for gitleaks, so a secret added and then deleted in
-          # a later commit is still caught.
-          fetch-depth: 0
       # No pip cache: this workflow publishes images, and a poisoned cache
       # could pass checks that gate the push. Installs take seconds anyway.
       - name: Set up Python 3.14
@@ -64,8 +61,20 @@ jobs:
         run: zizmor --format github .
         env:
           GH_TOKEN: ${{ github.token }}
-      # Same digest pinning as hadolint below. Accepted false positives are
-      # fingerprinted in .gitleaksignore. Actions sets HOME=/github/home, so
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history for gitleaks, so a secret added and then deleted in
+          # a later commit is still caught.
+          fetch-depth: 0
+      # Same digest pinning as hadolint in iac-scan. Accepted false positives
+      # are fingerprinted in .gitleaksignore. Actions sets HOME=/github/home, so
       # the image's /root/.gitconfig is ignored and git refuses the
       # runner-owned checkout; without safe.directory it scans 0 commits and
       # still passes.
@@ -77,6 +86,15 @@ jobs:
           GIT_CONFIG_VALUE_0: /github/workspace
         with:
           args: git --redact --no-banner --verbose .
+
+  iac-scan:
+    name: IaC scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Terraform and Dockerfile misconfigurations. Only CRITICAL blocks the
       # merge (and so the image push); code-scanning.yml reports everything.
       - name: Fail on CRITICAL IaC misconfigurations (Trivy)
@@ -98,13 +116,27 @@ jobs:
             src/dsv-app/Dockerfile src/dsv-pipeline/Dockerfile
 
   test:
-    name: Test
+    name: Test (${{ matrix.name }})
     runs-on: ubuntu-latest
+    # Each suite runs in its own leg: each has its own conftest.py and helper
+    # modules. The DB tests (repo leg) start the real Postgres image.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: repo
+            path: tests
+          - name: dsv-app
+            path: src/dsv-app/tests
+          - name: dsv-pipeline
+            path: src/dsv-pipeline/tests
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # No pip cache: this workflow publishes images, and a poisoned cache
+      # could pass checks that gate the push. Installs take seconds anyway.
       - name: Set up Python 3.14
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -115,14 +147,10 @@ jobs:
           -r src/dsv-app/requirements.txt
           -r src/dsv-app/requirements-dev.txt
           -r src/dsv-pipeline/requirements.txt
-      # Separate runs: each suite has its own conftest.py and helper modules.
-      # The DB tests start the real Postgres image.
-      - name: Test deploy, Compose, and DB (tests/)
-        run: pytest tests
-      - name: Test dsv-app
-        run: pytest src/dsv-app/tests
-      - name: Test dsv-pipeline
-        run: pytest src/dsv-pipeline/tests
+      - name: Test ${{ matrix.name }}
+        run: pytest "$SUITE_PATH"
+        env:
+          SUITE_PATH: ${{ matrix.path }}
 
   # Decides whether the browser tests below need to run: "app" is true when
   # the push or PR touches a path the stack runs (same regex as app_changed()
@@ -268,9 +296,10 @@ jobs:
 
   publish-images:
     name: Publish images
-    # Nothing reaches GHCR unless lint, tests, and both image scans pass, even
-    # for a v* tag on a commit that never went through a PR.
-    needs: [lint, test, build-scan]
+    # Nothing reaches GHCR unless lint, the secret and IaC scans, tests, and
+    # both image scans pass, even for a v* tag on a commit that never went
+    # through a PR.
+    needs: [lint, secret-scan, iac-scan, test, build-scan]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

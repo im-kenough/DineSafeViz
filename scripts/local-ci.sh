@@ -33,7 +33,7 @@ usage() {
   exit 2
 }
 
-# ---- Checks (same commands and order as .github/workflows/ci.yml) -----------
+# ---- Checks (the commands of ci.yml's Lint and Test jobs) -------------------
 
 # Runs one check, and stops the script with exit 1 if it fails.
 check() {
