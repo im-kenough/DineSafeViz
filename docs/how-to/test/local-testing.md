@@ -35,8 +35,9 @@ workstation. Most failures show up here in minutes, not later in a PR.
 
 | Check | Local | GitHub (on a PR) |
 |---|---|---|
-| `Lint` | `make dsv-local-ci`: Ruff, shellcheck, yamllint, actionlint, zizmor. Run gitleaks, Trivy and hadolint by hand (`docs/ref/4-ci.md`) | Yes |
-| `Test` | `make dsv-local-ci`: the three pytest suites | Yes |
+| `Lint` | `make dsv-local-ci`: Ruff, shellcheck, yamllint, actionlint, zizmor | Yes |
+| `Secret scan`, `IaC scan` | No: run gitleaks, Trivy and hadolint by hand (`docs/ref/4-ci.md`) | Yes |
+| `Test (<suite>)` | `make dsv-local-ci`: the three pytest suites | Yes, one leg per suite |
 | `Dependency review` | No | Yes |
 | `Build and scan` | No (`make dsv-e2e` builds the images, doesn't scan them) | Yes |
 | `CodeQL` | No | Yes |
