@@ -1,10 +1,9 @@
 from datetime import date
-from unittest.mock import patch
 
 import pytest
 
 import app as app_module
-from db_fakes import EST_ID, search_conn, search_row
+from db_fakes import EST_ID, get_page, search_conn, search_row
 
 HINT = "Search by restaurant name or address, like pizza or queen."
 
@@ -13,8 +12,7 @@ def _search(client, q, rows=()):
     """GET /search?q=... with a fake DB. Returns (html, connect mock, cursor mock)."""
     conn = search_conn(list(rows))
     query_string = None if q is None else {"q": q}
-    with patch("app.psycopg2.connect", return_value=conn) as connect:
-        resp = client.get("/search", query_string=query_string)
+    resp, connect = get_page(client, "/search", conn, query_string)
     assert resp.status_code == 200
     return resp.data.decode(), connect, conn.cursor.return_value
 
@@ -153,8 +151,7 @@ def test_nul_in_query_returns_200(client):
             raise ValueError("A string literal cannot contain NUL (0x00) characters.")
 
     conn.cursor.return_value.execute.side_effect = execute
-    with patch("app.psycopg2.connect", return_value=conn):
-        resp = client.get("/search?q=abc%00")
+    resp, _ = get_page(client, "/search?q=abc%00", conn)
     assert resp.status_code == 200
 
 

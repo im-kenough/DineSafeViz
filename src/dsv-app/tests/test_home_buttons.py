@@ -2,11 +2,10 @@
 border, a filled hero Search button, Explore cards that look clickable."""
 import re
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
-from db_fakes import search_conn
+from db_fakes import get_page, search_conn
 
 _APP = Path(__file__).resolve().parent.parent
 
@@ -32,8 +31,7 @@ def test_explore_cards_have_call_to_action(client):
 
 @pytest.mark.parametrize("url", ["/info", "/search?q=pizza", "/no-such-page"])
 def test_nav_search_button_stays_outline(client, url):
-    with patch("app.psycopg2.connect", return_value=search_conn([])):
-        html = client.get(url).data.decode()
+    html = get_page(client, url, search_conn([]))[0].data.decode()
     form = html[html.index('<form class="search-form nav-search"'):]
     form = form[:form.index("</form>")]
     assert '<button type="submit" class="nav-btn">Search</button>' in form

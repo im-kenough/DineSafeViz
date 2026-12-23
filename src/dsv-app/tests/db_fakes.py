@@ -109,10 +109,17 @@ def stats_conn(total, min_date, max_date):
 def get_html(client, url, conn, query_string=None):
     """GET url (plus query_string, if given) with the database faked by conn,
     like rows_conn(...) or search_conn(...); assert 200, return the HTML."""
-    with patch("app.psycopg2.connect", return_value=conn):
-        resp = client.get(url, query_string=query_string)
+    resp, _ = get_page(client, url, conn, query_string)
     assert resp.status_code == 200
     return resp.data.decode()
+
+
+def get_page(client, url, conn, query_string=None):
+    """GET url (plus query_string, if given) with the database faked by conn;
+    return (response, connect mock) without checking the status."""
+    with patch("app.psycopg2.connect", return_value=conn) as connect:
+        resp = client.get(url, query_string=query_string)
+    return resp, connect
 
 
 def executed_sql(cursor):
