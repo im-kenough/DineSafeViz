@@ -86,13 +86,13 @@ build.
 
 ## Release
 
-A `v*` tag publishes images and the draft release, but only after lint, tests,
-and both image scans pass. That holds even for a tag on a commit that never
+A `v*` tag publishes images and the draft release, but only after lint, the
+secret and IaC scans, tests, and both image scans pass. That holds even for a tag on a commit that never
 went through a PR.
 
 | Practice           | Tool                                  |
 | ------------------ | ------------------------------------- |
-| Gated publish      | `ci.yml` `publish-images` needs `lint`, `test`, and `build-scan` |
+| Gated publish      | `ci.yml` `publish-images` needs `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` |
 | Immutable tags     | `X.Y.Z`, `sha-<7>`, no `latest`       |
 | Release notes      | Release Drafter                       |
 
