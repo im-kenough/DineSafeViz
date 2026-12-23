@@ -6,16 +6,12 @@ Reads the files as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT, run_scripts
+from helpers import ROOT, has_line, run_scripts
 
 WORKFLOWS = ROOT / ".github/workflows"
 PROD = WORKFLOWS / "rel-prod.yml"
 TEXT = PROD.read_text()
 CI = (WORKFLOWS / "ci.yml").read_text()
-
-
-def has_line(pattern, text=TEXT):
-    return re.search(pattern, text, re.MULTILINE) is not None
 
 
 def job(name):
@@ -29,8 +25,8 @@ def job(name):
 
 def test_starts_with_comment_and_only_manual_trigger():
     assert TEXT.startswith("# ")
-    assert has_line(r"^on:\n  workflow_dispatch:\n    inputs:\n      release_version:\n")
-    assert not has_line(r"^  (push|pull_request\w*|workflow_run|schedule):")
+    assert has_line(TEXT, r"^on:\n  workflow_dispatch:\n    inputs:\n      release_version:\n")
+    assert not has_line(TEXT, r"^  (push|pull_request\w*|workflow_run|schedule):")
     block = re.search(r"^      release_version:\n((?:        .*\n)+)", TEXT, re.MULTILINE)
     assert block
     assert "type: string" in block.group(1)
@@ -40,7 +36,7 @@ def test_starts_with_comment_and_only_manual_trigger():
 
 
 def test_permissions_are_least_privilege():
-    assert has_line(r"^permissions:\n  contents: read\n\n")
+    assert has_line(TEXT, r"^permissions:\n  contents: read\n\n")
     assert len(re.findall(r"contents: write", TEXT)) == 1
     assert "contents: write" in job("publish")
     assert re.search(r"^      id-token: write", job("summary"), re.MULTILINE)
@@ -114,7 +110,7 @@ def test_publish_prepends_summary_then_publishes():
 
 def test_release_version_reaches_scripts_via_env():
     assert run_scripts(TEXT)
-    assert has_line(r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
+    assert has_line(TEXT, r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
 
 
 def test_checkout_does_not_keep_credentials():
@@ -125,4 +121,4 @@ def test_checkout_does_not_keep_credentials():
 # --- ci.yml and release-drafter.yml --------------------------------------------
 
 def test_tag_no_longer_publishes_release():
-    assert not has_line(r"^  publish-release:", CI)
+    assert not has_line(CI, r"^  publish-release:")

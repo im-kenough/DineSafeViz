@@ -4,7 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT, run_scripts
+from helpers import ROOT, has_line, run_scripts
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 DAST = (ROOT / ".github/workflows/dast.yml").read_text()
@@ -18,10 +18,6 @@ def job(name):
 
 CHANGES = job("changes")
 E2E = job("e2e")
-
-
-def has_line(text, pattern):
-    return re.search(pattern, text, re.MULTILINE) is not None
 
 
 # --- changes job: which paths count as an app change ----------------------------

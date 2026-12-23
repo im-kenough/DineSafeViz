@@ -5,14 +5,10 @@ Reads the files as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT, run_scripts
+from helpers import ROOT, has_line, run_scripts
 
 TEXT = (ROOT / ".github/workflows/rel-promote.yml").read_text()
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
-
-
-def has_line(pattern, text=TEXT):
-    return re.search(pattern, text, re.MULTILINE) is not None
 
 
 def step_index(pattern):
@@ -25,8 +21,8 @@ def step_index(pattern):
 
 def test_starts_with_comment_and_only_manual_trigger():
     assert TEXT.startswith("# ")
-    assert has_line(r"^on:\n  workflow_dispatch:\n    inputs:\n      release_version:\n")
-    assert not has_line(r"^  (push|pull_request\w*|workflow_run|schedule):")
+    assert has_line(TEXT, r"^on:\n  workflow_dispatch:\n    inputs:\n      release_version:\n")
+    assert not has_line(TEXT, r"^  (push|pull_request\w*|workflow_run|schedule):")
     block = re.search(r"^      release_version:\n((?:        .*\n)+)", TEXT, re.MULTILINE)
     assert block
     assert "type: string" in block.group(1)
@@ -36,23 +32,23 @@ def test_starts_with_comment_and_only_manual_trigger():
 
 
 def test_permissions_and_concurrency():
-    assert has_line(r"^permissions:\n  contents: read\n\n")
-    assert has_line(r"^    permissions:\n      contents: write\n      actions: write\n    \S")
+    assert has_line(TEXT, r"^permissions:\n  contents: read\n\n")
+    assert has_line(TEXT, r"^    permissions:\n      contents: write\n      actions: write\n    \S")
     assert len(re.findall(r"^    permissions:", TEXT, re.MULTILINE)) == 1
-    assert has_line(r"^concurrency: rel-promote$")
+    assert has_line(TEXT, r"^concurrency: rel-promote$")
 
 
 # --- Steps -------------------------------------------------------------------
 
 def test_checkout_is_safe():
-    assert has_line(r"^          persist-credentials: false$")
-    assert has_line(r"^          ref: main$")
+    assert has_line(TEXT, r"^          persist-credentials: false$")
+    assert has_line(TEXT, r"^          ref: main$")
 
 
 def test_inputs_reach_scripts_only_via_env():
     blocks = run_scripts(TEXT)
     assert blocks
-    assert has_line(r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
+    assert has_line(TEXT, r"^      RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
     # Multi-line scripts only: a one-line run: needs no strict-mode header.
     for script in (b for b in blocks if "\n" in b.strip()):
         assert script.lstrip().startswith("set -euo pipefail")
@@ -81,7 +77,7 @@ def test_existing_tag_fails_and_never_moves():
 
 
 def test_tag_created_on_checked_sha_after_checks():
-    assert has_line(r"^          SHA: \$\{\{ steps\.check\.outputs\.sha \}\}$")
+    assert has_line(TEXT, r"^          SHA: \$\{\{ steps\.check\.outputs\.sha \}\}$")
     script = next(s for s in run_scripts(TEXT) if "git/refs" in s)
     assert 'gh api "repos/{owner}/{repo}/git/refs"' in script
     assert '-f ref="refs/tags/v${RELEASE_VERSION}"' in script
@@ -103,6 +99,6 @@ def test_starts_ci_on_tag_and_writes_summary():
 # --- ci.yml --------------------------------------------------------------------
 
 def test_ci_manual_run_publishes_images():
-    assert has_line(r"^on:\n  pull_request:\n  push:\n    branches: \[main\]\n    tags: \[\"v\*\"\]\n  workflow_dispatch:$", CI)
+    assert has_line(CI, r"^on:\n  pull_request:\n  push:\n    branches: \[main\]\n    tags: \[\"v\*\"\]\n  workflow_dispatch:$")
     job = re.search(r"^  publish-images:\n((?:(?:    .*)?\n)+)", CI, re.MULTILINE).group(1)
     assert re.search(r"^    if: github\.event_name != 'pull_request'$", job, re.MULTILINE)

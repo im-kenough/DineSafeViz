@@ -59,6 +59,11 @@ def run_scripts(text):
     return scripts
 
 
+def has_line(text, pattern):
+    """True when pattern matches in text, with ^ and $ matching at each line."""
+    return re.search(pattern, text, re.MULTILINE) is not None
+
+
 # The Terraform stacks in infra/terraform/dsv.
 STACKS = ["10-infra", "15-cloudflare", "20-vms"]
 

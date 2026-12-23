@@ -4,15 +4,11 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
-from helpers import ROOT, run_scripts
+from helpers import ROOT, has_line, run_scripts
 
 WORKFLOW = ROOT / ".github/workflows/rel-notes-summary.yml"
 REVIEW = ROOT / ".github/workflows/claude-code-review.yml"
 TEXT = WORKFLOW.read_text()
-
-
-def has_line(pattern):
-    return re.search(pattern, TEXT, re.MULTILINE) is not None
 
 
 # --- Triggers, inputs and output ---------------------------------------------
@@ -45,14 +41,14 @@ def test_call_declares_one_summary_output_from_job():
 # --- Permissions -------------------------------------------------------------
 
 def test_permissions_are_least_privilege():
-    assert has_line(r"^permissions:\n  contents: read\n\n")
-    assert has_line(r"^    permissions:\n      contents: read\n      id-token: write( #.*)?\n    [a-z]")
+    assert has_line(TEXT, r"^permissions:\n  contents: read\n\n")
+    assert has_line(TEXT, r"^    permissions:\n      contents: read\n      id-token: write( #.*)?\n    [a-z]")
     writes = re.findall(r"^\s*([\w-]+): write", TEXT, re.MULTILINE)
     assert writes == ["id-token"]
 
 
 def test_has_timeout():
-    assert has_line(r"^    timeout-minutes: \d+$")
+    assert has_line(TEXT, r"^    timeout-minutes: \d+$")
 
 
 # --- Checkout ----------------------------------------------------------------
@@ -67,7 +63,7 @@ def test_checkout_fetches_history_without_credentials():
 # --- Range step --------------------------------------------------------------
 
 def test_range_step_validates_version_and_picks_base_and_head():
-    assert has_line(r"^          RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
+    assert has_line(TEXT, r"^          RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
     script = next(b for b in run_scripts(TEXT) if "RELEASE_VERSION" in b)
     assert r"^[0-9]+\.[0-9]+\.[0-9]+$" in script
     assert "exit 1" in script
@@ -84,8 +80,8 @@ def test_range_step_validates_version_and_picks_base_and_head():
 def test_claude_action_matches_review_workflow_pin_and_secret():
     pin = re.search(r"uses: (anthropics/claude-code-action@[0-9a-f]{40} # \S+)", REVIEW.read_text())
     assert pin
-    assert has_line(rf"^        uses: {re.escape(pin.group(1))}$")
-    assert has_line(r"^          claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}$")
+    assert has_line(TEXT, rf"^        uses: {re.escape(pin.group(1))}$")
+    assert has_line(TEXT, r"^          claude_code_oauth_token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}$")
 
 
 def test_claude_tools_are_read_only():
@@ -111,14 +107,14 @@ def test_claude_returns_structured_summary():
 def test_summary_is_checked_and_becomes_job_output():
     m = re.search(r"^          SUMMARY: \$\{\{ fromJSON\(steps\.(\w+)\.outputs\.structured_output\)\.summary \}\}$", TEXT, re.MULTILINE)
     assert m
-    assert has_line(rf"^        id: {m.group(1)}$")
+    assert has_line(TEXT, rf"^        id: {m.group(1)}$")
     script = next(b for b in run_scripts(TEXT) if "SUMMARY" in b and "RELEASE_VERSION" not in b)
     assert '[ -z "${SUMMARY}" ]' in script
     assert "exit 1" in script
     summary = rf"\$\{{\{{ fromJSON\(steps\.{m.group(1)}\.outputs\.structured_output\)\.summary \}}\}}"
-    assert has_line(rf"^    outputs:\n      summary: {summary}$")
+    assert has_line(TEXT, rf"^    outputs:\n      summary: {summary}$")
 
 
 def test_manual_run_writes_step_summary():
-    assert has_line(r"^        if: github\.event_name == 'workflow_dispatch'$")
+    assert has_line(TEXT, r"^        if: github\.event_name == 'workflow_dispatch'$")
     assert '>> "$GITHUB_STEP_SUMMARY"' in TEXT
