@@ -30,8 +30,7 @@ usage() {
 # Gives you role $1 on scope $2 until the script exits, unless you have it.
 grant_for_this_run() {
   local role=$1 scope=$2 id
-  if [[ -n $(az role assignment list --assignee "$ME" --role "$role" --scope "$scope" \
-    --query '[0].id' -o tsv) ]]; then
+  if has_role "$ME" "$scope" "$role"; then
     info "you already have $role on $scope"
     return
   fi
@@ -99,8 +98,7 @@ main() {
   [[ $src != "$dest" ]] || die "the source is the env's own account, $dest"
 
   # Only a user can assign roles here; the Terraform SP can't.
-  [[ $(az account show --query user.type -o tsv) == user ]] \
-    || die "sign in as dsv-admin01, not a service principal"
+  require_az_user
   ME=$(az ad signed-in-user show --query id -o tsv)
   az account set --subscription "$SUB"
 

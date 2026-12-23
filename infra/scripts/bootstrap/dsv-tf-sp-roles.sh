@@ -41,14 +41,6 @@ usage() {
   exit 2
 }
 
-# Prints the object ID of the service principal with app ID $1.
-sp_object_id() {
-  local sp
-  sp=$(az ad sp show --id "$1" --query id -o tsv) && [[ -n $sp ]] \
-    || die "no service principal with app ID $1"
-  printf '%s\n' "$sp"
-}
-
 # Prints the ALLOWED_ROLES' definition IDs, comma separated.
 allowed_role_ids() {
   local role id ids=() list
@@ -104,11 +96,6 @@ ensure_tf_role() {
     az role definition create --role-definition "@$ROLE_FILE" -o none
     info "created $TF_ROLE (if the next assign fails, wait a minute and rerun)"
   fi
-}
-
-# Succeeds if SP object $1 has role $3 at scope $2.
-has_role() {
-  [[ -n $(az role assignment list --assignee "$1" --role "$3" --scope "$2" --query '[0].id' -o tsv) ]]
 }
 
 # Assigns role $3 to SP object $1 at scope $2, with any extra az arguments,
