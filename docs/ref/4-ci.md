@@ -45,13 +45,15 @@ when it finds a problem, so it can be a required check on `main`.
 A PR lists each check as `<workflow> / <job>`, for example `CI / Lint`. The
 ruleset requires the check by its job name alone, so renaming a job in
 `ci.yml` means updating the `force-pr-force-checks` ruleset in the same PR.
-`Lint`, `Test`, `Dependency review`, and both `Build and scan` legs are
-required.
+`Lint`, `Secret scan`, `IaC scan`, the three `Test (<suite>)` legs,
+`Dependency review`, and both `Build and scan` legs are required.
 
 | Check                         | Where               | Tool                    | Fails on                                           |
 | ----------------------------- | ------------------- | ----------------------- | -------------------------------------------------- |
-| `Lint`                        | `ci.yml`            | Ruff, shellcheck, yamllint, actionlint, zizmor, hadolint, gitleaks, Trivy config | Python errors, likely bugs, Bandit security rules, shell bugs, invalid YAML or workflows, insecure workflows, Dockerfile warnings, secrets in git history, `CRITICAL` IaC misconfigurations |
-| `Test`                        | `ci.yml`            | pytest                  | Any failing test in the three suites               |
+| `Lint`                        | `ci.yml`            | Ruff, shellcheck, yamllint, actionlint, zizmor | Python errors, likely bugs, Bandit security rules, shell bugs, invalid YAML or workflows, insecure workflows |
+| `Secret scan`                 | `ci.yml`            | gitleaks                | Secrets in git history                             |
+| `IaC scan`                    | `ci.yml`            | Trivy config, hadolint  | `CRITICAL` IaC misconfigurations, Dockerfile warnings |
+| `Test (<suite>)`              | `ci.yml`            | pytest                  | Any failing test in that suite (`repo`, `dsv-app`, `dsv-pipeline`) |
 | `Dependency review`           | `ci.yml` (PRs only) | Dependency review       | A new dependency with a `high` or `critical` advisory |
 | `Build and scan (<image>)`    | `ci.yml`            | Docker Buildx, Trivy    | A Dockerfile that doesn't build, or fixable `CRITICAL` vulnerabilities in an image |
 | `Browser tests`               | `ci.yml` (app changes only, not required yet) | pytest-playwright, Chromium | A broken user flow on the CI dataset ([Testing](9-testing.md)) |
@@ -76,7 +78,7 @@ required.
 - **IaC:** Trivy config fails on `CRITICAL` Terraform and Dockerfile
   misconfigurations. `code-scanning.yml` reports every severity to
   **Security > Code scanning**.
-- **Test:** the three suites run separately, because each has its own
+- **Test:** the three suites run as separate `Test (<suite>)` legs, because each has its own
   `conftest.py` and helper modules. The database tests start the real Postgres
   image on the runner, the same way they do locally.
 - **Tool versions:** Ruff, shellcheck, yamllint, actionlint, and zizmor are
@@ -108,8 +110,8 @@ pytest tests && pytest src/dsv-app/tests && pytest src/dsv-pipeline/tests
 ## Local checks before a push
 
 - `scripts/local-ci.sh` runs the Lint and Test jobs' main commands on the workstation (`make dsv-local-ci`, or the pre-push hook).
-  - Lint: Ruff, shellcheck, yamllint, actionlint, zizmor. gitleaks, Trivy config and hadolint aren't in it; run them by hand with the commands above.
-  - Test: the three pytest suites.
+  - Lint: Ruff, shellcheck, yamllint, actionlint, zizmor. The Secret scan (gitleaks) and IaC scan (Trivy config, hadolint) jobs aren't in it; run them by hand with the commands above.
+  - Test: the three pytest suites, one after another (CI runs them as parallel `Test (<suite>)` legs).
   - `--no-e2e` skips the browser tests.
   - Skips every check when only `README.md`, `.zap/rules.tsv` or `.gitleaksignore` changed since `origin/main`. CI still runs them on the PR.
   - `docs/` changes still run the checks: `pytest tests` checks docs links, paths and that no IDs are in them.
@@ -129,19 +131,21 @@ rebuilt.
 | `ghcr.io/im-kenough/dsv-app`      | `src/dsv-app`      |
 | `ghcr.io/im-kenough/dsv-pipeline` | `src/dsv-pipeline` |
 
-`ci.yml` has eight jobs. Which jobs run depends on the trigger. The Actions UI
+`ci.yml` has ten jobs. Which jobs run depends on the trigger. The Actions UI
 shows the display name in parentheses. The job ID before it is what `needs:`
 refers to:
 
 | Job                                   | Runs on                                    | Does                                                         |
 | ------------------------------------- | ------------------------------------------ | ------------------------------------------------------------ |
-| `lint` (Lint)                         | PR, push                                   | Runs the linters and security checks                         |
-| `test` (Test)                         | PR, push                                   | Runs the three pytest suites                                 |
+| `lint` (Lint)                         | PR, push                                   | Runs the linters and zizmor                                  |
+| `secret-scan` (Secret scan)           | PR, push                                   | Scans the full git history with gitleaks                     |
+| `iac-scan` (IaC scan)                 | PR, push                                   | Trivy config `CRITICAL` gate and hadolint                    |
+| `test` (Test (<suite>))               | PR, push                                   | Runs one pytest suite per matrix leg: `repo`, `dsv-app`, `dsv-pipeline` |
 | `changes` (Detect app changes)        | PR, push                                   | Sets `app=true` when `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed |
 | `e2e` (Browser tests)                 | PR, push, when `changes` says `app=true`   | Runs `scripts/e2e.sh run --ci-dataset`; uploads `tests/e2e/.artifacts/` on failure |
 | `dependency-review` (Dependency review) | PR                                       | Reviews new dependencies                                     |
 | `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy     |
-| `publish-images` (Publish images)     | Push, after `lint`, `test`, and `build-scan` pass | Rebuilds from the `build-scan` layer cache, pushes to GHCR |
+| `publish-images` (Publish images)     | Push, after `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` pass | Rebuilds from the `build-scan` layer cache, pushes to GHCR |
 
 On a PR, the publish job shows as skipped.
 

@@ -40,22 +40,22 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 
 | Category | Check | Status | Tools | Where it runs |
 |---|---|---|---|---|
-| **Code quality** | Lint | ✅ | Ruff, shellcheck, yamllint, actionlint, hadolint | `ci.yml` Lint, every PR |
+| **Code quality** | Lint | ✅ | Ruff, shellcheck, yamllint, actionlint, hadolint | `ci.yml` Lint and IaC scan, every PR |
 | | AI code review | ✅ | Claude | `claude-code-review.yml` |
 | | Terraform format and lint | ⚠️ local only | `terraform fmt`, tflint | `infra/make/dsv.mk` |
-| **Security** | Secret scan | ✅ | gitleaks (full history), GitHub push protection | pre-commit hook, `ci.yml` Lint |
+| **Security** | Secret scan | ✅ | gitleaks (full history), GitHub push protection | pre-commit hook, `ci.yml` Secret scan |
 | | Workflow security | ✅ | zizmor | `ci.yml` Lint, every PR |
 | | SAST (reads the code for security bugs) | ✅ | CodeQL, Ruff Bandit rules | `code-scanning.yml`, `ci.yml` |
 | | Dependency scan | ✅ | Dependency review, Trivy, Dependabot | `ci.yml`, `code-scanning.yml` |
 | | Image scan | ✅ | Trivy | `ci.yml` Build and scan, `rescan-images.yml` weekly |
-| | IaC misconfiguration scan | ✅ | Trivy config | `ci.yml` (CRITICAL gate), `code-scanning.yml` |
+| | IaC misconfiguration scan | ✅ | Trivy config | `ci.yml` IaC scan (CRITICAL gate), `code-scanning.yml` |
 | | DAST (checks the running site from outside) | ✅ report + header gate | OWASP ZAP baseline scan | `dast.yml`, app PRs, `main`, weekly |
 | | AI security review | ✅ | Claude | `claude-security-review.yml` |
-| **Functional tests** | Unit tests | ✅ | pytest | `ci.yml` Test, every PR |
-| | Integration tests | ✅ | pytest + real Postgres and nginx images | `ci.yml` Test, every PR |
+| **Functional tests** | Unit tests | ✅ | pytest | `ci.yml` Test (<suite>), every PR |
+| | Integration tests | ✅ | pytest + real Postgres and nginx images | `ci.yml` Test (repo), every PR |
 | | End-to-end browser tests | ✅ | pytest-playwright, Chromium | `ci.yml` Browser tests (app changes), `make dsv-e2e`, `make dsv-local-ci` |
 | | IaC tests | ⚠️ opt-in, paid | Terraform + Ansible on stg02, then the browser tests | `make dsv-iac-e2e` ([IaC e2e](../how-to/test/iac-e2e.md)) |
-| **Non-functional tests** | Accessibility | ⚠️ | unit checks in `test_a11y.py`, factory `ux-reviewer` | `ci.yml` Test |
+| **Non-functional tests** | Accessibility | ⚠️ | unit checks in `test_a11y.py`, factory `ux-reviewer` | `ci.yml` Test (dsv-app) |
 | | Load test | ❌ | (free: k6 or Locust, against local or stg only) | n/a |
 | **Operations** | Smoke test after deploy | ✅ | `deploy.sh` checks `/readyz` through nginx | every deploy, stg and prod |
 | | Uptime monitoring and alerts | ❌ | (free: UptimeRobot free tier or Grafana alerts) | n/a |
@@ -69,7 +69,7 @@ In order, from your keyboard to production.
 |---|---|---|---|---|---|
 | 1 | Commit | `git commit` | your machine | gitleaks, private-key check, Terraform secret-file block | `.pre-commit-config.yaml` |
 | 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests (skipped if only `docs/`, `README.md`, `.zap/` or `.gitleaksignore` changed); the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
-| 3 | Pull request | open or update a PR | GitHub | Lint, Test, Dependency review, Build and scan (all **required**) | `ci.yml` |
+| 3 | Pull request | open or update a PR | GitHub | Lint, Secret scan, IaC scan, Test (<suite>), Dependency review, Build and scan (all **required**) | `ci.yml` |
 | | | | | Browser tests on the CI dataset (app changes only, not required yet) | `ci.yml`, `scripts/e2e.sh` |
 | | | | | CodeQL, Trivy IaC, Trivy dependencies | `code-scanning.yml` |
 | | | | | ZAP baseline (app changes only, not required) | `dast.yml` |
@@ -98,7 +98,7 @@ In order, from your keyboard to production.
 ## Integration tests
 
 Our code against the real images pinned in `docker-compose.yml`. They live in
-`tests/` and run in `ci.yml`'s Test job and locally. Each test run starts its
+`tests/` and run in `ci.yml`'s Test (repo) leg and locally. Each test run starts its
 own throwaway containers and removes them at the end.
 
 | File | Real dependency | What it proves |

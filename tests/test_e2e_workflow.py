@@ -101,5 +101,5 @@ def test_new_jobs_use_no_secrets_and_read_only_token():
     assert has_line(CI, r"^permissions:\n  contents: read$")
 
 
-def test_publish_images_needs_unchanged():
-    assert has_line(job("publish-images"), r"^    needs: \[lint, test, build-scan\]$")
+def test_publish_images_needs_every_check():
+    assert has_line(job("publish-images"), r"^    needs: \[lint, secret-scan, iac-scan, test, build-scan\]$")

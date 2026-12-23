@@ -8,7 +8,7 @@ import pytest
 
 from helpers import ROOT, calls, run
 
-# CI's lint and test commands, in ci.yml's order, as the fakes log them.
+# The commands of ci.yml's Lint and Test jobs, as the fakes log them.
 CHECKS = [
     "ruff check .",
     "git ls-files -z *.sh tests/fakes/*",
