@@ -1,11 +1,10 @@
 """Shared a11y fixes from base.html and style.css (issue #361): muted text
 contrast, a <main> landmark on every page, 44px top nav buttons."""
 import re
-from unittest.mock import patch
 
 import pytest
 
-from db_fakes import rows_conn, search_conn
+from db_fakes import get_page, rows_conn, search_conn
 from style_css import css_rule
 
 
@@ -44,8 +43,7 @@ _PAGES = [
 
 @pytest.mark.parametrize("url,db,content", _PAGES)
 def test_page_has_one_main_landmark_around_content(client, url, db, content):
-    with patch("app.psycopg2.connect", return_value=db or rows_conn([])):
-        html = client.get(url).data.decode()
+    html = get_page(client, url, db or rows_conn([]))[0].data.decode()
     assert html.count("<main") == 1
     assert html.count("</main>") == 1
     nav_end = html.index("</nav>")

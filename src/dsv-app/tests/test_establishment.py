@@ -1,11 +1,10 @@
 from datetime import date
-from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
 
 import app as app_module
-from db_fakes import EST_ID, HISTORICAL_EST_ID, inspection_row, rows_conn
+from db_fakes import EST_ID, HISTORICAL_EST_ID, get_page, inspection_row, rows_conn
 
 
 # A real old-style ID (HASHTAG INDIA RESTAURANT), used where no rows come back.
@@ -13,9 +12,7 @@ OLD_EST_ID = "10752656"
 
 
 def _get(client, url, rows=()):
-    with patch("app.psycopg2.connect", return_value=rows_conn(list(rows))) as connect:
-        resp = client.get(url)
-    return resp, connect
+    return get_page(client, url, rows_conn(list(rows)))
 
 
 def test_build_history_groups_by_date_newest_first():

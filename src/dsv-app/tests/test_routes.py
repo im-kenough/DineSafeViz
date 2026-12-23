@@ -7,7 +7,7 @@ import psycopg2
 import pytest
 
 from app import quarter_of
-from db_fakes import get_html, inspection_row, rows_conn
+from db_fakes import get_html, get_page, inspection_row, rows_conn
 
 
 # Real infractions from the recent DineSafe feed.
@@ -31,8 +31,7 @@ def _render(client, rows):
 
 def _render_page(client, db=None, url="/inspections?year=2024&q=1"):
     """Render an /inspections page, Q1 2024 by default."""
-    with patch("app.psycopg2.connect", return_value=db or rows_conn([])):
-        return client.get(url).data.decode()
+    return get_html(client, url, db or rows_conn([]))
 
 
 _HOME_STATS = {
@@ -83,8 +82,7 @@ def test_route_shows_inspection_data(client):
 
 
 def test_route_invalid_params_returns_200(client):
-    with patch("app.psycopg2.connect", return_value=rows_conn([])):
-        resp = client.get("/inspections?year=1900&q=99")
+    resp, _ = get_page(client, "/inspections?year=1900&q=99", rows_conn([]))
     assert resp.status_code == 200
 
 
@@ -403,8 +401,7 @@ def test_timeline_has_single_expand_collapse_toggle(client):
 
 def test_month_fragment_renders_only_that_month(client):
     db = rows_conn([_row()])
-    with patch("app.psycopg2.connect", return_value=db):
-        resp = client.get("/inspections/month?year=2024&m=2")
+    resp, _ = get_page(client, "/inspections/month?year=2024&m=2", db)
     html = resp.data.decode()
     assert resp.status_code == 200
     assert "Thursday, February 29, 2024" in html
@@ -419,8 +416,7 @@ def test_month_fragment_bad_params_404(client):
     next_year = date.today().year + 1
     for qs in ("", "year=2024", "year=2024&m=13", "year=2024&m=0", "year=abc&m=2",
                "year=2000&m=12", f"year={next_year}&m=1"):
-        with patch("app.psycopg2.connect", return_value=rows_conn([])):
-            resp = client.get(f"/inspections/month?{qs}")
+        resp, _ = get_page(client, f"/inspections/month?{qs}", rows_conn([]))
         assert resp.status_code == 404, qs
 
 
@@ -434,8 +430,7 @@ def test_unknown_url_renders_styled_404(client):
 
 
 def test_month_fragment_404_uses_styled_page(client):
-    with patch("app.psycopg2.connect", return_value=rows_conn([])):
-        resp = client.get("/inspections/month?year=1900&m=1")
+    resp, _ = get_page(client, "/inspections/month?year=1900&m=1", rows_conn([]))
     assert resp.status_code == 404
     assert "Page not found" in resp.data.decode()
 
