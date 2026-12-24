@@ -46,25 +46,8 @@ else
   compose_file=docker-compose.yml:docker-compose.vm.yml
   # Only the VM runs the tunnel (docker-compose.vm.yml).
   SECRETS+=(DSV_TUNNEL_TOKEN=dsv-tunnel-token)
-  # The dhi.io login deploy.sh pulls images with. On a workstation you log in
-  # yourself: docker login dhi.io
-  SECRETS+=(DSV_DHI_USERNAME=dsv-dhi-username)
-  SECRETS+=(DSV_DHI_TOKEN=dsv-dhi-token)
-  token=$(imds_token https%3A%2F%2Fvault.azure.net)
-  read_secret() {
-    local body reason
-    # The token goes in on stdin (-H @-), not as an argument, so it never
-    # shows in ps or /proc/<pid>/cmdline.
-    if body=$(curl -sS --fail-with-body --max-time 10 -H @- \
-        "https://$vault.vault.azure.net/secrets/$2?api-version=7.4" \
-        <<<"Authorization: Bearer $token"); then
-      jq -r .value <<<"$body"
-    else
-      reason=$(jq -r '.error.innererror.code // .error.code' <<<"$body" 2>/dev/null) \
-        || reason="no response from the vault"
-      die "can't read $2 from $vault: $reason"
-    fi
-  }
+  token=$(key_vault_token)
+  read_secret() { key_vault_secret "$vault" "$2" "$token"; }
   secret_label() { echo "$2"; }
 fi
 

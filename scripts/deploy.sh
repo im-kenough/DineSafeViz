@@ -6,9 +6,10 @@
 #        scripts/deploy.sh dev
 #
 # stg and prod: resolves the ref to a commit, confirms that commit's images
-# are in GHCR, checks it out, writes .env from Key Vault, pulls and starts
-# the stack, then runs the database migrations and loads the newest data
-# from the Blob raw zone. Deploys never contact Toronto Open Data.
+# are in GHCR, checks it out (and hands over to its deploy.sh if scripts/
+# changed), writes .env from Key Vault, pulls and starts the stack, then runs
+# the database migrations and loads the newest data from the Blob raw zone.
+# Deploys never contact Toronto Open Data.
 # dev: deploys the working tree as it is. Writes .env from deploy/dev.env,
 # builds and starts the stack on http://localhost:8080, then migrates and
 # loads from stg's raw zone (needs az login). Last, removes the old dsv
@@ -50,14 +51,39 @@ fail() {
   exit 1
 }
 
-# Pulls every image, including the pipeline's, which is in a profile. dhi.io
-# (Docker Hardened Images) refuses anonymous pulls, so this logs in first, and
-# logs out so the token doesn't stay on the VM's disk in ~/.docker. The token
-# goes in on stdin, which keeps it out of the process list.
+# Checks out commit $1. If that changed scripts/, starts the deploy over with the
+# checked-out deploy.sh, given main's arguments $2 and $3: each version's scripts
+# only work with that version's files, so a rollback needs the old ones. The
+# second run is already at $1, so it doesn't hand over again.
+check_out() {
+  local commit=$1 env_name=$2 ref=$3 before
+  # v0.8.0 and older ignore DSV_DEPLOY_LOGS, and would print container logs into
+  # the public job log.
+  if [[ ${DSV_DEPLOY_LOGS:-on} == off ]] \
+      && ! git grep -q DSV_DEPLOY_LOGS "$commit" -- scripts/deploy.sh; then
+    die "$ref is too old for this workflow"
+  fi
+  before=$(git rev-parse HEAD)
+  git checkout --quiet --detach "$commit" \
+    || die "git checkout failed. Fix the working tree on the VM, then rerun."
+  if [[ $before != "$commit" ]] && ! git diff --quiet "$before" "$commit" -- scripts; then
+    info "handing over to the deploy.sh from $ref"
+    exec scripts/deploy.sh "$env_name" "$ref"
+  fi
+}
+
+# Pulls every image for environment $1, including the pipeline's, which is in a
+# profile. dhi.io (Docker Hardened Images) refuses anonymous pulls, so this logs
+# in first with the login from Key Vault. It never goes in .env, and the logout
+# deletes it from ~/.docker, so it doesn't stay on the VM's disk. The token goes
+# in on stdin, which keeps it out of the process list.
 pull_images() {
-  local user pulled=0
-  user=$(env_secret DSV_DHI_USERNAME)
-  env_secret DSV_DHI_TOKEN | docker login dhi.io --username "$user" --password-stdin >/dev/null \
+  local vault kv_token user token pulled=0
+  vault=$(require_setting "deploy/$1.env" DSV_KEY_VAULT)
+  kv_token=$(key_vault_token)
+  user=$(key_vault_secret "$vault" dsv-dhi-username "$kv_token")
+  token=$(key_vault_secret "$vault" dsv-dhi-token "$kv_token")
+  printf '%s' "$token" | docker login dhi.io --username "$user" --password-stdin >/dev/null \
     || die "can't log in to dhi.io. Check dsv-dhi-username and dsv-dhi-token in the env's Key Vault."
   docker compose --profile pipeline pull --quiet || pulled=1
   docker logout dhi.io >/dev/null || warn "couldn't log out of dhi.io"
@@ -203,8 +229,7 @@ $dirty"
   pipeline_digest=$(image_digest dsv-pipeline "$tag")
 
   # 3. Check out the code that matches the images.
-  git checkout --quiet --detach "$commit" \
-    || die "git checkout failed. Fix the working tree on the VM, then rerun."
+  check_out "$commit" "$env_name" "$ref"
 
   # 4. Write .env from Key Vault, pinned to this image tag and digests.
   DSV_VERSION="$tag" DSV_APP_DIGEST="$app_digest" DSV_PIPELINE_DIGEST="$pipeline_digest" \
@@ -212,7 +237,7 @@ $dirty"
 
   # 5. Pull, start and wait for health, migrate and set the database
   # passwords, then load.
-  pull_images
+  pull_images "$env_name"
   start_stack --no-build
   load_data "$env_name"
   set_grafana_admin_password

@@ -158,7 +158,8 @@ jobs:
           -r src/dsv-app/requirements.txt
           -r src/dsv-app/requirements-dev.txt
           -r src/dsv-pipeline/requirements.txt
-      # dhi.io (Docker Hardened Images) refuses anonymous pulls.
+      # dhi.io (Docker Hardened Images) refuses anonymous pulls. A pull request
+      # from a fork gets no secrets, so it fails here: docs/ref/4-ci.md, Known limits.
       - name: Log in to dhi.io
         if: matrix.name == 'repo'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

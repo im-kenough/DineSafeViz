@@ -46,6 +46,21 @@ def test_local_grafana_and_app_use_their_own_roles(local):
     assert services["dsv-app"]["environment"]["DSV_DB_USER"] == "dinesafe_app"
 
 
+# The postgres image used before the hardened one kept the database in 18/docker
+# inside dsv-db-data. Any other volume or folder starts with an empty database.
+def test_db_opens_the_data_from_before_the_hardened_image(local, vm):
+    for stack in (local, vm):
+        db = stack["services"]["dsv-db"]
+        [data] = [v for v in db["volumes"] if v["type"] == "volume"]
+        assert data["source"] == "dsv-db-data"
+        assert db["environment"]["PGDATA"] == data["target"] + "/18/docker"
+
+
+def test_db_gets_time_to_create_its_database(local):
+    # A first start on a small VM can outlast the 25 s that the retries allow.
+    assert seconds(local["services"]["dsv-db"]["healthcheck"]["start_period"]) >= 120
+
+
 # Postgres always listens on 5432 inside dsv-db, so clients can't be told otherwise.
 @pytest.mark.parametrize("name", ["dsv-app", "dsv-analytics", "dsv-pipeline"])
 def test_db_clients_use_postgres_default_port(local, name):

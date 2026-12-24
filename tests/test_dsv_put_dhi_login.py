@@ -40,10 +40,10 @@ def test_rerun_writes_no_new_version(dhi_env):
 
 
 @pytest.mark.parametrize("missing", ["DHI_USERNAME", "DHI_TOKEN"])
-def test_missing_login_says_where_to_put_it(dhi_env, missing):
+def test_refuses_to_run_without_dsv_env_sh(dhi_env, missing):
     env, log, _ = dhi_env
     del env[missing]
     result = run([SCRIPT], env)
     assert result.returncode == 1
-    assert "stg02.env" in result.stderr
+    assert "dsv-env.sh" in result.stderr
     assert calls(log) == []

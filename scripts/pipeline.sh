@@ -89,7 +89,9 @@ fi
 
 # Runs as you: the image's nonroot user (UID 65532) can't read the mode-600
 # token file you own. Not exec: the EXIT trap deletes the token.
-docker compose --profile pipeline run --rm "${build[@]}" \
+# --no-deps: without it, Compose recreates dsv-db if the Compose files or .env
+# changed since the last deploy, while the app still runs with the old ones.
+docker compose --profile pipeline run --rm --no-deps "${build[@]}" \
   --user "$(id -u):$(id -g)" \
   -v "$token_dir/token:/run/secrets/storage-token:ro" \
   -e "DSV_STORAGE_ACCOUNT=$account" \

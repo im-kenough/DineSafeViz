@@ -85,8 +85,9 @@ apply_migrations() {
   done
 }
 
-# Sets the database roles' passwords to the ones in .env. Migrations create the
-# roles without one, and Postgres never rereads them, so without this a password
+# Sets the database roles' passwords to the ones in dsv-db's environment, which
+# Compose filled in from .env at the last deploy. Migrations create the roles
+# without one, and Postgres never rereads them, so without this a password
 # rotated in Key Vault never replaces the old one. Run it after
 # apply_migrations. The script goes in on stdin: the image doesn't have it.
 set_db_passwords() {
@@ -106,6 +107,27 @@ imds_token() {
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=$1" \
     | jq -r .access_token \
     || die "can't get a token from IMDS. Run this on the Azure VM, with its managed identity attached."
+}
+
+# Prints secret $2 from Key Vault $1, using $3, a token from key_vault_token. The
+# token goes in on stdin (-H @-), not as an argument, so it never shows in ps or
+# /proc/<pid>/cmdline.
+key_vault_secret() {
+  local vault=$1 name=$2 token=$3 body reason
+  if body=$(curl -sS --fail-with-body --max-time 10 -H @- \
+      "https://$vault.vault.azure.net/secrets/$name?api-version=7.4" \
+      <<<"Authorization: Bearer $token"); then
+    jq -r .value <<<"$body"
+  else
+    reason=$(jq -r '.error.innererror.code // .error.code' <<<"$body" 2>/dev/null) \
+      || reason="no response from the vault"
+    die "can't read $name from $vault: $reason"
+  fi
+}
+
+# Prints a token for Key Vault, as the VM's managed identity.
+key_vault_token() {
+  imds_token https%3A%2F%2Fvault.azure.net
 }
 
 # Prints the type of environment $1: dev, stg, or prod. Names are dev, stg,

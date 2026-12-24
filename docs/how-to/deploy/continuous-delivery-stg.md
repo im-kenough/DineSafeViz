@@ -36,9 +36,11 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 - `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
   - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
 
-- `can't log in to dhi.io`: check `dsv-dhi-username` and `dsv-dhi-token` in the env's Key Vault
-- The first deploy that switches to the `dhi.io` images fails at the pull, because the old `deploy.sh`
-  is still the one running. Nothing changes on the site. Re-run it once.
+- `can't read dsv-dhi-...` or `can't log in to dhi.io`: the login is missing from the env's Key Vault, or wrong
+  - Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/<env>.env`
+  - Run `infra/scripts/dsv-env.sh <env> infra/scripts/dsv-put-dhi-login.sh`, then re-run
+- `failed to fetch anonymous token` for `dhi.io`: the first deploy that switches to these images still
+  runs the old `deploy.sh`, which doesn't log in. Nothing changes on the site. Re-run it once.
 
 ## Limits
 

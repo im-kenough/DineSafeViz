@@ -65,6 +65,15 @@ def test_runs_as_calling_user(vm_repo):
     assert "--user 1234:5678" in run_calls(log)[0]
 
 
+# Without --no-deps, Compose recreates dsv-db when its settings changed since the
+# last deploy: a new image, volume or password, under an app that has the old ones.
+@pytest.mark.parametrize("env_name, command", [("stg", "run"), ("stg", "ingest"), ("dev", "load")])
+def test_never_recreates_the_database_container(vm_repo, env_name, command):
+    repo, env, log = vm_repo
+    assert pipeline_sh(repo, env, env_name, command).returncode == 0
+    assert " --no-deps " in run_calls(log)[0]
+
+
 def test_token_file_is_removed_afterwards(vm_repo, tmp_path):
     repo, env, log = vm_repo
     env = {**env, "TMPDIR": str(tmp_path / "tmp")}

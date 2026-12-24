@@ -47,7 +47,7 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | | Workflow security | ✅ | zizmor | `ci.yml` Lint, every PR |
 | | SAST (reads the code for security bugs) | ✅ | CodeQL, Ruff Bandit rules | `code-scanning.yml`, `ci.yml` |
 | | Dependency scan | ✅ | Dependency review, Trivy, Dependabot | `ci.yml`, `code-scanning.yml` |
-| | Image scan | ✅ | Trivy | `ci.yml` Build and scan, `rescan-images.yml` weekly |
+| | Image scan | ✅ | Trivy, Grype (`dhi.io` images) | `ci.yml` Build and scan, `rescan-images.yml` weekly |
 | | IaC misconfiguration scan | ✅ | Trivy config | `ci.yml` IaC scan (full table, CRITICAL gate), `code-scanning.yml` (push, weekly) |
 | | DAST (checks the running site from outside) | ✅ report + header gate | OWASP ZAP baseline scan | `dast.yml`, app PRs, `main`, weekly |
 | | AI security review | ✅ | Claude | `claude-security-review.yml` |

@@ -56,12 +56,15 @@ set in each place that pulls:
     `infra/scripts/dsv.env-example`).
   - `infra/scripts/dsv-put-dhi-login.sh` writes them to the vault;
     `make dsv-infra` runs it.
-  - `deploy.sh` logs in for the pull, then logs out.
+  - `deploy.sh` logs in for the pull, then logs out. The login never goes in
+    `.env`, so it doesn't stay on the VM's disk or in its snapshots.
 
 Good to know:
 
-- Trivy can't list the packages in the DHI `nginx` and `postgres` images, so
-  "0 findings" for those two doesn't prove they're clean.
+- Trivy doesn't know the OS of the DHI `nginx` and `postgres` images yet, so it
+  skips their packages and reports 0 findings. `rescan-images.yml` scans every
+  DHI image with [Grype](https://github.com/anchore/grype) instead.
+  - Trivy's fix is open: [aquasecurity/trivy#11027](https://github.com/aquasecurity/trivy/pull/11027).
 - The images run as non-root users, and Grafana and cloudflared have no shell.
   `docker compose exec dsv-analytics sh` doesn't work.
 

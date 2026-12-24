@@ -97,7 +97,7 @@ flowchart LR
         internet((Internet))
     end
 
-    dbvol[/"volume<br/>dsv-postgres-data"/]
+    dbvol[/"volume<br/>dsv-db-data"/]
     gvol[/"volume<br/>dsv-grafana-data"/]
 
     tunnel -- ":80" --> nginx
@@ -116,7 +116,7 @@ flowchart LR
 | `dsv-tunnel`    | `edge`              | 64 MiB      | VM only. Token from `TUNNEL_TOKEN`.          |
 | `dsv-nginx`     | `edge`, `backend`   | 64 MiB      | Re-resolves container names every 5 seconds. |
 | `dsv-app`       | `backend`           | 192 MiB     | Runs as `nonroot`.                           |
-| `dsv-db`        | `backend`           | 320 MiB     | Data in the `dsv-postgres-data` volume.      |
+| `dsv-db`        | `backend`           | 320 MiB     | Data in the `dsv-db-data` volume.            |
 | `dsv-analytics` | `backend`           | 320 MiB     | Fixed IP for the admin SSH tunnel.           |
 | `dsv-pipeline`  | `egress`, `backend` | 256 MiB     | `ingest`, `load`, or `run`. One-shot.        |
 

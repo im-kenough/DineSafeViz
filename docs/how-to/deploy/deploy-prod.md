@@ -101,6 +101,8 @@ Deploy the previous version, then approve the run:
 gh workflow run rel-deploy.yml -f release_version=0.4.0
 ```
 
+- The site keeps its data: every version uses the same database volume.
+
 ## Troubleshoot
 
 | Error | Fix |
@@ -112,13 +114,14 @@ gh workflow run rel-deploy.yml -f release_version=0.4.0
 | `No draft release v0.5.0 (already published, or missing).` | Check `gh release list`. If it's already out, there's nothing to do. |
 | `Image ... not found in GHCR. Did CI finish on the tag?` | Wait for `ci.yml` on the tag, or fix it and release a new patch version. |
 | `... isn't published` | `ci.yml` is still running on the tag, or failed. Check `gh run list --branch v0.5.0`. |
-| `v... is too old for this workflow` | Both the VM and the version you picked are v0.8.0 or older. Set `dsv_ref` to it and run `make deploy-dsv-app env=prod01`. |
+| `v... is too old for this workflow` | The version you picked is v0.8.0 or older. Set `dsv_ref` to it and run `make deploy-dsv-app env=prod01`. |
 | `Snapshot the OS disk` fails with `AuthorizationFailed` | GitHub's login has no snapshot role yet. Run `make dsv-infra env=prod01`. |
 | Release deploy fails and the VM is off | Start it with [VM power](vm-power.md), then rerun. |
 | `the checkout has local changes` | `git status` on the VM, then discard the changes. |
 | `pipeline: recent/ is empty` | `./scripts/pipeline.sh prod01 ingest` on the VM, then rerun. |
 | `pipeline: historical/ has no complete folder` | `./scripts/pipeline.sh prod01 ingest --historical`, then rerun. |
 | `a container reached IMDS` | `sudo systemctl restart dsv-imds-block`, then rerun. |
-| `can't log in to dhi.io` | Check `dsv-dhi-username` and `dsv-dhi-token` in `kv-dsv-prod01-cac-001`. |
+| `can't read dsv-dhi-...` or `can't log in to dhi.io` | Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/prod01.env`, run `infra/scripts/dsv-env.sh prod01 infra/scripts/dsv-put-dhi-login.sh`, then rerun. |
+| `failed to fetch anonymous token` for `dhi.io` | The first deploy that switches to these images still runs the old `deploy.sh`, which doesn't log in. The site hasn't changed. Rerun it once. |
 | Fails with `dsv-tunnel` logs | Check `dsv-tunnel-token` in `kv-dsv-prod01-cac-001`. |
 | SSH times out | Home IP changed, see [this guide](../../../docs/archived/docs/how-to/azure-vm/troubleshoot-home-ip-change.md). |

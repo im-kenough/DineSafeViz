@@ -76,6 +76,11 @@ services:
   dsv-db:
     image: dhi.io/postgres:18.7-alpine3.24@sha256:2bb1e6faef785433bc5f92c7ff1e34aed19439dca859322a017de86ea50a7ee2
     environment:
+      # Don't change this, or Postgres starts with an empty database. The
+      # postgres image used before this one kept the database in 18/docker inside
+      # the volume. With the same folder here, this image opens that database,
+      # and a rollback opens this one.
+      PGDATA: /var/lib/postgresql/18/data/18/docker
       POSTGRES_USER: ${DSV_DB_USER}
       POSTGRES_PASSWORD: ${DSV_DB_PASSWORD}
       POSTGRES_DB: ${DSV_DB_NAME}
@@ -86,15 +91,18 @@ services:
       DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
       # Persist the database data in a named volume so it survives container restarts and rebuilds.
-      # The image keeps PGDATA in a versioned subdirectory
-      # (/var/lib/postgresql/18/data), so mount the parent directory.
-      - dsv-postgres-data:/var/lib/postgresql
+      # Mounted on 18/data because the image's user (UID 70) can't create
+      # folders above it.
+      - dsv-db-data:/var/lib/postgresql/18/data
     healthcheck:
       # -h: during first start a temporary server listens on the socket only.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DSV_DB_USER}"]
       interval: 5s
       timeout: 5s
       retries: 5
+      # The first start on a new volume creates the database, which is slow on a
+      # small VM.
+      start_period: 120s
 
   # Data pipeline: Toronto Open Data -> Blob raw zone -> Postgres. One-shot,
   # run only by scripts/pipeline.sh, which mounts the storage token and
@@ -145,8 +153,9 @@ services:
       dsv-db:
         condition: service_healthy
 
-# The images before the hardened ones used dsv-db-data and dsv-analytics-data.
-# Their files belong to other users, so these start empty and deploy.sh fills them.
 volumes:
-  dsv-postgres-data:
+  dsv-db-data:
+  # The Grafana image before the hardened one used dsv-analytics-data. Its files
+  # belong to another user, so this one starts empty. The dashboards come from
+  # this repo; only changes made by hand in Grafana are left behind.
   dsv-grafana-data:
