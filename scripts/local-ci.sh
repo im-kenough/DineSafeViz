@@ -18,15 +18,13 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/ci-checks.sh"
 
 # Files no local check reads: the top-level README, the ZAP rules (only the
 # DAST workflow uses them) and .gitleaksignore (only gitleaks, which runs in
 # the pre-commit hook and CI). A change to these alone skips every check.
 # docs/ isn't here: pytest tests checks its links, paths and that it holds no IDs.
 UNCHECKED_PATHS='^(README\.md$|\.zap/rules\.tsv$|\.gitleaksignore$)'
-
-# Files the browser tests' stack is built from (same regex as ci.yml's changes job).
-APP_PATHS='^(src/|scripts/|deploy/|docker-compose|tests/e2e/)'
 
 usage() {
   echo "usage: local-ci.sh [--no-e2e]" >&2
@@ -42,8 +40,7 @@ check() {
 
 lint() {
   check ruff check .
-  # In a pipeline, check's die ends the subshell; pipefail and set -e pass it on.
-  git ls-files -z '*.sh' 'tests/fakes/*' | check xargs -0 shellcheck
+  check lint_shell
   check yamllint .
   check actionlint
   check zizmor .
@@ -94,7 +91,7 @@ if changed=$(changed_files); then
     info "only unchecked files changed: skipping the checks (CI still runs them on the PR)"
     exit 0
   fi
-  grep -qE "$APP_PATHS" <<<"$changed" || run_e2e=false
+  is_app_path_change <<<"$changed" || run_e2e=false
 else
   info "can't diff against origin/main, running every check"
 fi

@@ -4,6 +4,7 @@ Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
 import re
 
+from helpers import run_scripts
 from test_e2e_workflow import CI, has_line, job
 
 LINT = job("lint")
@@ -33,13 +34,21 @@ def test_lint_job_runs_the_linters_in_order():
         SETUP_PYTHON,
         "pip install -r requirements-ci.txt",
         "ruff check --output-format github .",
-        "git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck",
+        "|",  # shellcheck: source scripts/ci-checks.sh, then lint_shell
         "yamllint --format github .",
         "actionlint -color",
         "zizmor --format github .",
     ]
     assert has_line(LINT, r'^          python-version: "3\.14"$')
     assert has_line(LINT, r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
+
+
+def test_lint_job_lints_shell_with_ci_checks():
+    step = LINT.split("- name: Lint shell scripts (shellcheck)\n", 1)[1]
+    script = run_scripts(step)[0]
+    assert script.split() == [
+        "#", "shellcheck", "source=/dev/null", "source", "scripts/ci-checks.sh", "lint_shell",
+    ]
 
 
 def test_lint_job_has_no_scanners_or_full_history():
