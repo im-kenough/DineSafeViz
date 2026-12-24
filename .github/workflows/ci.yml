@@ -48,7 +48,10 @@ jobs:
       - name: Lint Python (Ruff, with Bandit security rules)
         run: ruff check --output-format github .
       - name: Lint shell scripts (shellcheck)
-        run: git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck
+        run: |
+          # shellcheck source=/dev/null
+          source scripts/ci-checks.sh
+          lint_shell
       - name: Lint YAML (yamllint)
         run: yamllint --format github .
       - name: Lint workflows (actionlint)
@@ -161,9 +164,10 @@ jobs:
           SUITE_PATH: ${{ matrix.path }}
 
   # Decides whether the browser tests below need to run: "app" is true when
-  # the push or PR touches a path the stack runs (same regex as app_changed()
-  # in scripts/local-ci.sh). With no usable base to diff against (manual run,
-  # tag push, new branch, rewritten history) it is true: safer to run than skip.
+  # the push or PR touches a path the stack runs (is_app_path_change in
+  # scripts/ci-checks.sh, which local-ci.sh uses too). With no usable base to
+  # diff against (manual run, tag push, new branch, rewritten history) it is
+  # true: safer to run than skip.
   changes:
     name: Detect app changes
     runs-on: ubuntu-latest
@@ -183,11 +187,13 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          # shellcheck source=/dev/null
+          source scripts/ci-checks.sh
           base="${PR_BASE:-${PUSH_BEFORE}}"
           if [ -z "${base}" ] || [[ "${base}" =~ ^0+$ ]] || ! changed=$(git diff --name-only "${base}" HEAD); then
             echo "No usable base to diff against; running the browser tests anyway."
             app=true
-          elif grep -qE '^(src/|scripts/|deploy/|docker-compose|tests/e2e/)' <<<"${changed}"; then
+          elif is_app_path_change <<<"${changed}"; then
             app=true
           else
             app=false

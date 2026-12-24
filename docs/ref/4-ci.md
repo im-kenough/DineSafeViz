@@ -92,7 +92,7 @@ To run the same checks locally:
 pip install -r requirements-ci.txt -r src/dsv-app/requirements.txt \
   -r src/dsv-app/requirements-dev.txt -r src/dsv-pipeline/requirements.txt
 ruff check .
-git ls-files -z '*.sh' 'tests/fakes/*' | xargs -0 shellcheck
+source scripts/ci-checks.sh && lint_shell
 yamllint .
 actionlint
 zizmor .

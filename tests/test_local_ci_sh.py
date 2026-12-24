@@ -46,12 +46,12 @@ fi
 
 @pytest.fixture
 def ci(tmp_path):
-    """A repo copy holding local-ci.sh, lib.sh and a fake e2e.sh, plus fake
+    """A repo copy holding local-ci.sh, lib.sh, ci-checks.sh and a fake e2e.sh, plus fake
     tools on PATH. Returns (repo, env, log)."""
     repo, bin_dir, log = tmp_path / "repo", tmp_path / "bin", tmp_path / "calls.log"
     (repo / "scripts").mkdir(parents=True)
     bin_dir.mkdir()
-    for name in ("local-ci.sh", "lib.sh"):
+    for name in ("local-ci.sh", "lib.sh", "ci-checks.sh"):
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
     fakes = [bin_dir / n for n in ("ruff", "git", "shellcheck", "yamllint", "actionlint", "zizmor", "pytest")]
     for path in [*fakes, repo / "scripts" / "e2e.sh"]:
