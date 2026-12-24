@@ -29,8 +29,10 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 ## Reading a failure
 
 - The job log shows the last 4 KB of deploy output
-  - Failing service logs are at the end
-- The line `DSV_DEPLOY_EXIT=` shows the exit code `deploy.sh` returned
+  - It names the failing services, but not their logs: the job log is public,
+    and those logs hold visitors' addresses and searches
+  - To read them, run `docker compose logs --tail 50 <service>` on the VM
+- The line `DSV_DEPLOY_EXIT_<random>=` shows the exit code `deploy.sh` returned
 - `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
   - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
 

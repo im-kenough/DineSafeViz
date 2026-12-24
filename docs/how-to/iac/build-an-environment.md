@@ -209,6 +209,9 @@ secret_versions = { "dsv-db-password" = 2 }
 Postgres keeps the old password until the database is rebuilt. On `stg01`,
 rebuild the VM after you rotate a database password.
 
+Grafana's admin password (`dsv-analytics-admin-password`) needs no rebuild:
+the next deploy sets it.
+
 ## Start the app over
 
 When a deploy leaves the VM broken, purge the app and deploy it again:

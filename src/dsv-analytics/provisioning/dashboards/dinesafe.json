@@ -87,7 +87,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) AS \"Total\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n) v;",
+          "rawSql": "SELECT COUNT(*) AS \"Total\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM public.inspections\n  WHERE $__timeFilter(inspection_date)\n) v;",
           "refId": "A"
         }
       ],
@@ -280,7 +280,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT COUNT(*) FILTER (WHERE pass) AS \"Pass\",\n  COALESCE(AVG(pass::int), 0) AS \"Pass %\",\n  COUNT(*) FILTER (WHERE conditional_pass) AS \"Conditional Pass\",\n  COALESCE(AVG(conditional_pass::int), 0) AS \"Conditional Pass %\",\n  COUNT(*) FILTER (WHERE closed) AS \"Closed\",\n  COALESCE(AVG(closed::int), 0) AS \"Closed %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Pass') AS pass,\n    bool_or(establishment_status = 'Conditional Pass') AS conditional_pass,\n    bool_or(establishment_status = 'Closed') AS closed\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
+          "rawSql": "SELECT COUNT(*) FILTER (WHERE pass) AS \"Pass\",\n  COALESCE(AVG(pass::int), 0) AS \"Pass %\",\n  COUNT(*) FILTER (WHERE conditional_pass) AS \"Conditional Pass\",\n  COALESCE(AVG(conditional_pass::int), 0) AS \"Conditional Pass %\",\n  COUNT(*) FILTER (WHERE closed) AS \"Closed\",\n  COALESCE(AVG(closed::int), 0) AS \"Closed %\"\nFROM (\n  SELECT bool_or(establishment_status = 'Pass') AS pass,\n    bool_or(establishment_status = 'Conditional Pass') AS conditional_pass,\n    bool_or(establishment_status = 'Closed') AS closed\n  FROM public.inspections\n  WHERE $__timeFilter(inspection_date)\n  GROUP BY establishment_id, inspection_date\n) v;",
           "refId": "A"
         }
       ],
@@ -369,7 +369,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(inspection_date, $__interval), COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 1;",
+          "rawSql": "SELECT $__timeGroupAlias(inspection_date, $__interval), COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM public.inspections\n  WHERE $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 1;",
           "refId": "A"
         }
       ],
@@ -455,7 +455,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT to_char(inspection_date, 'Dy') AS \"Day\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM inspections\n  WHERE $__timeFilter(inspection_date)\n) v\nGROUP BY EXTRACT(dow FROM inspection_date), 1\nORDER BY EXTRACT(dow FROM inspection_date);",
+          "rawSql": "SELECT to_char(inspection_date, 'Dy') AS \"Day\", COUNT(*) AS \"Inspections\"\nFROM (\n  SELECT DISTINCT establishment_id, inspection_date\n  FROM public.inspections\n  WHERE $__timeFilter(inspection_date)\n) v\nGROUP BY EXTRACT(dow FROM inspection_date), 1\nORDER BY EXTRACT(dow FROM inspection_date);",
           "refId": "A"
         }
       ],
@@ -621,7 +621,7 @@
               "editorMode": "code",
               "format": "table",
               "rawQuery": true,
-              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"${status}\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = ${status:sqlstring} AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
+              "rawSql": "SELECT establishment_type AS \"Establishment Type\", COUNT(*) AS \"${status}\"\nFROM (\n  SELECT DISTINCT establishment_type, establishment_id, inspection_date\n  FROM public.inspections\n  WHERE establishment_status = ${status:sqlstring} AND establishment_type IS NOT NULL AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
               "refId": "A"
             }
           ],
@@ -782,7 +782,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"${severity:text}\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM inspections\n  WHERE establishment_status = ${status:sqlstring} AND severity = ${severity:sqlstring} AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
+          "rawSql": "SELECT infraction AS \"Infraction\", COUNT(*) AS \"${severity:text}\"\nFROM (\n  SELECT DISTINCT COALESCE(infraction_category, infraction_details) AS infraction, establishment_id, inspection_date\n  FROM public.inspections\n  WHERE establishment_status = ${status:sqlstring} AND severity = ${severity:sqlstring} AND $__timeFilter(inspection_date)\n) v\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10;",
           "refId": "A"
         }
       ],

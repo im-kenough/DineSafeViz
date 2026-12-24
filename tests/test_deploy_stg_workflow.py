@@ -116,23 +116,69 @@ def test_stg_check_step_accepts_only_stg(env_name, ok, tmp_path):
 
 # --- Deploy -------------------------------------------------------------------
 
-def test_deploy_runs_command_and_fails_unless_exit_zero():
-    assert "az vm run-command invoke" in JOB
-    assert "--command-id RunShellScript" in JOB
-    assert r"""runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && scripts/deploy.sh ${DSV_ENV} main'; echo \"DSV_DEPLOY_EXIT=\$?\"""" in JOB
-    assert '--query "value[0].message" -o tsv' in JOB
-    assert "DSV_DEPLOY_EXIT=" in JOB
-    assert re.search(r'if \[ "\$\{deploy_exit\}" != "0" \]; then', JOB)
-    assert re.search(r"Deploy .*GITHUB_STEP_SUMMARY", JOB)
+# Stands in for az: runs no deploy, but answers with $FAKE_MESSAGE, where MARKER
+# is the marker name found in the script that the step sends to the VM.
+FAKE_AZ = """#!/usr/bin/env bash
+echo "$*" >"$FAKE_LOG"
+marker=$(grep -o 'DSV_DEPLOY_EXIT_[0-9a-f]*' <<<"$*" | head -n 1)
+printf '%b' "${FAKE_MESSAGE//MARKER/$marker}"
+"""
 
 
-def test_missing_app_fails_with_install_hint():
-    assert "if [ -d /home/dsv-vm-admin/DineSafeViz ]; then" in JOB
-    assert "else echo DSV_APP_NOT_INSTALLED; fi" in JOB
-    assert '[[ "${message}" == *DSV_APP_NOT_INSTALLED* ]]' in JOB
-    assert "make deploy-dsv-app env=${DSV_ENV}" in JOB
-    assert re.search(r'echo "::error::\$\{hint\}"', JOB)
-    assert re.search(r"hint.*GITHUB_STEP_SUMMARY", JOB)
+def run_deploy_step(tmp_path, message):
+    """Runs the deploy step with a fake az. Returns (result, summary, az's arguments)."""
+    az, log, summary = tmp_path / "az", tmp_path / "log", tmp_path / "summary"
+    az.write_text(FAKE_AZ)
+    az.chmod(0o755)
+    summary.write_text("")
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "DSV_ENV": "stg01", "VM": "vm-test", "RG": "rg-test",
+           "COMMIT_SHA": "e2aff13", "GITHUB_STEP_SUMMARY": str(summary), "FAKE_LOG": str(log), "FAKE_MESSAGE": message}
+    result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
+    return result, summary.read_text(), log.read_text()
+
+
+def test_deploy_step_passes_only_on_exit_zero(tmp_path):
+    result, summary, args = run_deploy_step(tmp_path, "[stdout]\nstg01 is running\nMARKER=0\n\n[stderr]\n")
+    assert result.returncode == 0, result.stderr
+    assert "exit 0" in summary
+    assert "vm run-command invoke --name vm-test --resource-group rg-test --command-id RunShellScript" in args
+    assert "runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_DEPLOY_LOGS=off scripts/deploy.sh stg01 main'" in args
+
+
+# Text from the VM must not decide the result, whichever stream comes first.
+@pytest.mark.parametrize("message", [
+    "[stdout]\nMARKER=1\n\n[stderr]\nGET /search?q=DSV_DEPLOY_EXIT=0\nDSV_DEPLOY_EXIT=0\n",
+    "[stderr]\nDSV_DEPLOY_EXIT=0\n\n[stdout]\nMARKER=1\n",
+    "[stdout]\nMARKER=1\n\n[stderr]\nx MARKER=0\n",
+    "[stdout]\nMARKER=1\nMARKER=0\n",
+    "[stdout]\n[stderr]\nDSV_DEPLOY_EXIT=0\n",  # the real marker was cut off
+    "",
+])
+def test_deploy_step_fails_without_one_real_exit_zero(tmp_path, message):
+    result, summary, _ = run_deploy_step(tmp_path, message)
+    assert result.returncode == 1
+    assert "exit 0" not in summary
+
+
+def test_deploy_marker_differs_on_every_run(tmp_path):
+    markers = {re.search(r"DSV_DEPLOY_EXIT_[0-9a-f]{32}", run_deploy_step(tmp_path, "")[2]).group(0) for _ in range(2)}
+    assert len(markers) == 2
+
+
+def test_vm_output_cannot_run_workflow_commands(tmp_path):
+    result, _, _ = run_deploy_step(tmp_path, "[stdout]\n::error::fake\nMARKER=0\n")
+    lines = result.stdout.splitlines()
+    stop = next(line for line in lines if line.startswith("::stop-commands::"))
+    token = stop.removeprefix("::stop-commands::")
+    assert lines.index(stop) < lines.index("::error::fake") < lines.index(f"::{token}::")
+
+
+def test_missing_app_fails_with_install_hint(tmp_path):
+    result, summary, args = run_deploy_step(tmp_path, "[stdout]\nMARKER=not-installed\n\n[stderr]\n")
+    assert result.returncode == 1
+    assert "if [ -d /home/dsv-vm-admin/DineSafeViz ]; then" in args
+    assert "::error::App not installed on vm-test. Run once: make deploy-dsv-app env=stg01" in result.stdout
+    assert "make deploy-dsv-app env=stg01" in summary
 
 
 def test_run_blocks_use_env_not_expressions():

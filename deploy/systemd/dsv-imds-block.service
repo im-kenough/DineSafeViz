@@ -3,11 +3,12 @@
 # WireServer (168.63.129.16). DOCKER-USER runs before Docker's own FORWARD
 # rules and Docker never edits it. The host's own traffic (OUTPUT chain,
 # used by fetch-secrets.sh and pipeline.sh) isn't affected.
+# Starts before Docker and leaves the rules in place when it stops, so no
+# container runs without them. Docker keeps what it finds in DOCKER-USER.
 # Installed by docs/archived/docs/how-to/azure-vm/vm-first-time-setup.md.
 [Unit]
 Description=Block container access to Azure IMDS and WireServer
-After=docker.service
-Requires=docker.service
+Before=docker.service
 PartOf=docker.service
 
 [Service]
@@ -16,8 +17,9 @@ RemainAfterExit=yes
 # $$ passes a literal $ to the shell; systemd expands a single $ itself.
 # WireServer is blocked on its agent ports only: Docker before 28 sends
 # container DNS queries to 168.63.129.16:53 from the container's namespace.
-ExecStart=/bin/sh -c 'for r in "-d 169.254.169.254/32 -j DROP" "-d 168.63.129.16/32 -p tcp -m multiport --dports 80,32526 -j DROP"; do iptables -C DOCKER-USER $$r 2>/dev/null || iptables -I DOCKER-USER $$r; done'
-ExecStop=/bin/sh -c 'for r in "-d 169.254.169.254/32 -j DROP" "-d 168.63.129.16/32 -p tcp -m multiport --dports 80,32526 -j DROP"; do iptables -D DOCKER-USER $$r 2>/dev/null || true; done'
+# On the first boot Docker hasn't made its chain yet, so make it here (-N fails
+# harmlessly if it exists). A rule that can't be added fails the unit.
+ExecStart=/bin/sh -c 'iptables -w -N DOCKER-USER 2>/dev/null; for r in "-d 169.254.169.254/32 -j DROP" "-d 168.63.129.16/32 -p tcp -m multiport --dports 80,32526 -j DROP"; do iptables -w -C DOCKER-USER $$r 2>/dev/null || iptables -w -I DOCKER-USER $$r || exit 1; done'
 
 [Install]
 WantedBy=docker.service

@@ -166,6 +166,17 @@ class TestResolveResources:
             "historical": {"url": HIST_URL, "last_modified": "2026-07-06T13:07:17.168414"},
         }
 
+    @pytest.mark.parametrize("last_modified, message", [
+        ("9999-01-01T00:00:00", "in the future"),
+        ("yesterday", "unreadable"),
+        ("", "unreadable"),
+        (None, "unreadable"),
+    ])
+    def test_bad_recent_last_modified_is_a_data_error(self, last_modified, message):
+        bad = {**RECENT_RES, "last_modified": last_modified}
+        with pytest.raises(DataError, match=message):
+            resolve_resources(opener=lambda url, timeout=None: package(bad, HIST_RES), now=NOW)
+
     # Review focus 2: the package still lists the old-schema Dinesafe™.csv.
     def test_ignores_the_trademark_variant(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(TM_RES, RECENT_RES, HIST_RES))
@@ -466,6 +477,14 @@ class TestIngest:
         ingest(store, resolve=resolver(), download=dl, now=NOW)
         assert dl.calls == []
 
+    def test_stored_future_date_does_not_block_new_data(self, tmp_path):
+        store = seeded(tmp_path)
+        newest = "recent/20261009T113005Z/Dinesafe.csv"
+        store.set_metadata(newest, {"source_last_modified": "9999-01-01T00:00:00"})
+        # Even when Toronto's file is the same, the wrong date is replaced.
+        assert ingest(store, resolve=resolver(), download=downloader(tmp_path), now=NOW) is None
+        assert store.blobs[newest][1] == {"source_last_modified": "2026-10-12T09:14:00"}
+
     def test_force_with_new_content_uploads(self, tmp_path):
         store = seeded(tmp_path)
         dl = downloader(tmp_path, recent_extra=b"x\n")
@@ -672,6 +691,15 @@ class TestCheckFresh:
         store.put(RECENT_BLOB, b"x")
         with pytest.raises(DataError, match="source_last_modified"):
             check_fresh(store, now=NOW)
+
+    # Clocks can differ a little, but a later date than that is a mistake that
+    # would hide stale data until it passes.
+    def test_date_up_to_a_day_ahead_is_fresh(self):
+        check_fresh(self.store("2026-10-13T11:30:12"), now=NOW)
+
+    def test_date_more_than_a_day_ahead_is_an_error(self):
+        with pytest.raises(DataError, match="in the future"):
+            check_fresh(self.store("2026-10-13T11:30:13"), now=NOW)
 
     def test_unparseable_metadata_is_an_error(self):
         with pytest.raises(DataError, match="not-a-date"):
