@@ -200,7 +200,7 @@ The load reads Blob with a storage token and writes Postgres as
 | Hop                         | Identity                                      | Credential                    | Permission                                  |
 | --------------------------- | --------------------------------------------- | ----------------------------- | ------------------------------------------- |
 | Pipeline → Blob (stg, prod) | VM managed identity `id-dsv-<env>01-vm`       | IMDS token, mode-600 file     | Storage Blob Data Contributor               |
-| Pipeline → Blob (dev)       | `dsv-ops01`, through `sg-dsv-stg01-operators` | `az account get-access-token` | Storage Blob Data Reader on stg's container |
+| Pipeline → Blob (dev)       | `dsv-ops-stg01`, through `sg-dsv-stg01-operators` | `az account get-access-token` | Storage Blob Data Reader on stg's container |
 | Pipeline → Postgres         | `dinesafe_migrator`                           | Key Vault secret → `.env`     | `SELECT`, `INSERT`, `DELETE` on both tables |
 
 - `dinesafe_migrator` has no `UPDATE` grant, so the pipeline changes data

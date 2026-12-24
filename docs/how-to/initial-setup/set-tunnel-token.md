@@ -9,7 +9,7 @@ deploy time, so it has to be in the vault before the first deploy.
 - The tunnel `tun-dsv-<env>01` exists, and its token is saved in Bitwarden.
   To create it, see
   [azure-checklist step 5.1](../../../docs/archived/docs/how-to/azure-vm/azure-checklist.md#51-create-the-tunnel-and-store-its-token).
-- Signed in as `dsv-ops01` (`az login`). The operators group manages the
+- Signed in as `dsv-ops-<env>01` (`az login`). The operators group manages the
   vault's secrets.
 - On your home network. The vault firewall only allows your home IP and
   the VM subnet.
