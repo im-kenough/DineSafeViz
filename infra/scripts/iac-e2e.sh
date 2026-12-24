@@ -103,6 +103,13 @@ make_stg02() {
   AUTO_APPROVE=1 make -C "$REPO_DIR" --no-print-directory "$1" env="$E2E_ENV"
 }
 
+# Lets this machine's home IP through the state account's firewall. The make
+# targets do it too, but the first state check runs before any of them.
+allow_home_ip() {
+  "$REPO_DIR/infra/scripts/dsv-env.sh" "$E2E_ENV" \
+    "$REPO_DIR/infra/scripts/dsv-state-allow-home-ip.sh"
+}
+
 # Runs read-only check $1 (empty, gone or secrets) on stg02's state.
 state_check() {
   "$REPO_DIR/infra/scripts/dsv-env.sh" "$E2E_ENV" \
@@ -169,6 +176,7 @@ cmd_run() {
   take_lock
   start_logs
   local rc=0
+  step allow-home-ip allow_home_ip || fail
   step check-gone state_check gone || rc=$?
   if ((rc == STATE_CHECK_FAILED)); then
     info "stg02 has leftovers from an earlier run; destroying them first"
@@ -192,6 +200,7 @@ cmd_clean() {
   take_lock
   start_logs
   local rc=0
+  step allow-home-ip allow_home_ip || fail
   step check-gone state_check gone || rc=$?
   if ((rc == 0)); then
     info "stg02 is already gone"

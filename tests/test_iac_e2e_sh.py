@@ -25,6 +25,8 @@ var=FAKE_CHECK_$check
 exit "${!var:-0}"
 """
 
+# The state's firewall must let this machine in before the first state check.
+START = ["allow-home-ip", "check:gone"]
 BUILD = ["dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms", "deploy-dsv-app"]
 DESTROY = ["destroy-dsv-vms", "destroy-dsv-infra", "check:gone"]
 
@@ -54,13 +56,15 @@ def iac_e2e(repo, env, *args):
 
 
 def events(log):
-    """make targets, state checks and browser tests, in the order they ran."""
+    """make targets, state checks, the home IP update and browser tests, in the order they ran."""
     out = []
     for line in calls(log):
         if line.startswith("make "):
             out.append(line.split()[1])
         elif line.startswith("python "):
             out.append("browser")
+        elif line.endswith("/infra/scripts/dsv-state-allow-home-ip.sh"):
+            out.append("allow-home-ip")
         elif line.startswith("dsv-env.sh "):
             out.append("check:" + line.split()[-1])
     return out
@@ -89,7 +93,7 @@ def test_run_builds_checks_and_destroys_in_order(e2e):
     repo, env, log, _ = e2e
     result = iac_e2e(repo, env, "run")
     assert result.returncode == 0, result.stderr
-    assert events(log) == ["check:gone", *BUILD, "check:secrets", "browser", *DESTROY]
+    assert events(log) == [*START, *BUILD, "check:secrets", "browser", *DESTROY]
     assert result.stdout.rstrip().endswith("iac e2e: stg02 built, tested and destroyed")
 
 
@@ -128,7 +132,7 @@ def test_changes_on_the_second_run_fail(e2e):
     env["FAKE_MAKE_CHANGED"] = "1"
     result = iac_e2e(repo, env, "run")
     assert result.returncode == 1
-    assert events(log) == ["check:gone", "dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms"]
+    assert events(log) == [*START, "dsv-infra", "dsv-vms", "deploy-dsv-app", "dsv-vms"]
     assert "second run" in result.stdout
 
 
@@ -143,7 +147,7 @@ def test_leftovers_are_destroyed_before_the_build(e2e):
     repo, env, log, _ = e2e
     gone_results(env, 10, 0, 0)
     assert iac_e2e(repo, env, "run").returncode == 0
-    assert events(log) == ["check:gone", *DESTROY, *BUILD, "check:secrets", "browser", *DESTROY]
+    assert events(log) == [*START, *DESTROY, *BUILD, "check:secrets", "browser", *DESTROY]
 
 
 def sleeps(log):
@@ -201,7 +205,7 @@ def test_a_check_error_stops_without_destroying(e2e, command):
     repo, env, log, _ = e2e
     gone_results(env, 1)
     assert iac_e2e(repo, env, command).returncode == 1
-    assert events(log) == ["check:gone"]
+    assert events(log) == START
 
 
 def test_browser_tests_run_against_stg02(e2e):
@@ -240,14 +244,14 @@ def test_clean_on_a_gone_env_does_nothing(e2e):
     result = iac_e2e(repo, env, "clean")
     assert result.returncode == 0
     assert "stg02 is already gone" in result.stdout
-    assert events(log) == ["check:gone"]
+    assert events(log) == START
 
 
 def test_clean_destroys_a_kept_env(e2e):
     repo, env, log, _ = e2e
     gone_results(env, 10, 0)
     assert iac_e2e(repo, env, "clean").returncode == 0
-    assert events(log) == ["check:gone", *DESTROY]
+    assert events(log) == [*START, *DESTROY]
 
 
 def test_clean_fails_if_stg02_is_still_there_after(e2e):

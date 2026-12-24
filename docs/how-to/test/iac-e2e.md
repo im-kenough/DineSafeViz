@@ -8,16 +8,17 @@ stg01 or prod.
 
 Each step is one log file. In order:
 
-1. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first. If the check itself fails (missing settings, failed sign-in), the run stops and destroys nothing.
-2. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
-3. `dsv-vms`: builds the VMs and sets them up with Ansible.
-4. `deploy-dsv-app`: deploys the app.
-5. `rerun-dsv-vms`: runs `dsv-vms` again. Must report `changed=0`.
-6. `rerun-deploy-dsv-app`: runs `deploy-dsv-app` again. Must report `changed=0`.
-7. `secrets`: checks no Terraform state holds a secret value.
-8. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`. The search and establishment tests are skipped for now: search times out on stg02's 1 GiB VM right after a deploy. They still run locally (`make dsv-e2e`).
-9. `destroy-dsv-vms`, then `destroy-dsv-infra`: destroys stg02.
-10. `confirm-gone`: checks nothing is left.
+1. `allow-home-ip`: lets your home IP (`TF_VAR_home_ip`) through the Terraform state's firewall.
+2. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first. If the check itself fails (missing settings, failed sign-in), the run stops and destroys nothing.
+3. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
+4. `dsv-vms`: builds the VMs and sets them up with Ansible.
+5. `deploy-dsv-app`: deploys the app.
+6. `rerun-dsv-vms`: runs `dsv-vms` again. Must report `changed=0`.
+7. `rerun-deploy-dsv-app`: runs `deploy-dsv-app` again. Must report `changed=0`.
+8. `secrets`: checks no Terraform state holds a secret value.
+9. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`. The search and establishment tests are skipped for now: search times out on stg02's 1 GiB VM right after a deploy. They still run locally (`make dsv-e2e`).
+10. `destroy-dsv-vms`, then `destroy-dsv-infra`: destroys stg02.
+11. `confirm-gone`: checks nothing is left.
 
 - A passed run always destroys stg02.
 - A build starts at least 5 min after the last destroy (by a run or by clean), so Azure can finish deleting. Set `DSV_IAC_E2E_RECREATE_WAIT` (seconds) to change it.

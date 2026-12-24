@@ -5,6 +5,7 @@ import re
 import shlex
 
 import pytest
+import yaml
 
 from helpers import ROOT, run
 
@@ -44,7 +45,20 @@ def test_imds_block_drops_metadata_and_wireserver_from_containers():
     assert "-p tcp" in start and "80,32526" in start
     assert "DOCKER-USER" in start
     assert svc["Unit"]["PartOf"] == "docker.service"
-    assert svc["Install"]["WantedBy"] == "docker.service"
+    # Required, not wanted: Docker must not start if the rules can't be added.
+    assert svc["Install"]["RequiredBy"] == "docker.service"
+    assert "WantedBy" not in svc["Install"]
+
+
+def test_a_changed_imds_unit_is_enabled_again():
+    """enabled: true skips a unit that's already enabled, so a VM set up
+    earlier would keep the old [Install] link."""
+    role = ROOT / "infra" / "ansible" / "dsv" / "roles" / "dsv_host"
+    tasks = yaml.safe_load((role / "tasks" / "main.yml").read_text())
+    handlers = yaml.safe_load((role / "handlers" / "main.yml").read_text())
+    [install] = [task for task in tasks if task.get("register") == "dsv_host_imds_unit"]
+    [reenable] = [h for h in handlers if h.get("ansible.builtin.command") == "systemctl reenable dsv-imds-block.service"]
+    assert reenable["name"] in install["notify"]
 
 
 def test_imds_block_covers_docker_starting_and_stopping():

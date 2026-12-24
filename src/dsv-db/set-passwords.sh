@@ -12,15 +12,17 @@ set -euo pipefail
 : "${DSV_DB_MIGRATOR_PASSWORD:?DSV_DB_MIGRATOR_PASSWORD must be set}"
 : "${DSV_DB_GRAFANA_PASSWORD:?DSV_DB_GRAFANA_PASSWORD must be set}"
 
+# \getenv reads each password from the environment, so none is in psql's
+# arguments, which every user on the VM can see (ps).
 # psql variables (:'name') quote the values, so any character is safe.
 # The lock is apply_migrations' (scripts/lib.sh): a migration also alters
 # dinesafe_grafana, and two changes to one role at once fail.
 psql -q -1 -f - -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-  -v superuser="$POSTGRES_USER" \
-  -v superuser_pw="$POSTGRES_PASSWORD" \
-  -v app_pw="$DSV_DB_APP_PASSWORD" \
-  -v migrator_pw="$DSV_DB_MIGRATOR_PASSWORD" \
-  -v grafana_pw="$DSV_DB_GRAFANA_PASSWORD" >/dev/null <<'EOSQL'
+  -v superuser="$POSTGRES_USER" >/dev/null <<'EOSQL'
+\getenv superuser_pw POSTGRES_PASSWORD
+\getenv app_pw       DSV_DB_APP_PASSWORD
+\getenv migrator_pw  DSV_DB_MIGRATOR_PASSWORD
+\getenv grafana_pw   DSV_DB_GRAFANA_PASSWORD
 SELECT pg_advisory_xact_lock(293455937613);
 ALTER ROLE :"superuser"      PASSWORD :'superuser_pw';
 ALTER ROLE dinesafe_app      PASSWORD :'app_pw';

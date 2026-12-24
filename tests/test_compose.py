@@ -149,8 +149,11 @@ def test_vm_grafana_has_a_fixed_admin_address(vm):
 def test_vm_db_uses_the_repo_pg_hba(vm):
     db = vm["services"]["dsv-db"]
     assert db["command"] == ["-c", "hba_file=/etc/postgresql/pg_hba.conf"]
-    [mount] = [v for v in db["volumes"] if v["target"] == "/etc/postgresql/pg_hba.conf"]
-    assert mount["source"].endswith("src/dsv-db/pg_hba.conf")
+    # The directory, not the file: git checkout replaces the file, and a running
+    # container keeps reading the old one.
+    [mount] = [v for v in db["volumes"] if v["target"].startswith("/etc/postgresql")]
+    assert mount["target"] == "/etc/postgresql"
+    assert mount["source"].endswith("src/dsv-db")
     assert mount["read_only"] is True
 
 
