@@ -82,7 +82,7 @@ services:
       # Migrations aren't mounted: deploy.sh and pipeline.sh apply
       # src/dsv-db/migrations/ before every load.
       # init.sql creates the app and migrator roles and the tables.
-      - ./src/dsv-db/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./src/dsv-db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
       # set-passwords.sh sets the app-role and migrator-role passwords
       # from their environment variables.
@@ -135,7 +135,7 @@ services:
       DSV_DB_USER: dinesafe_grafana
       DSV_DB_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
-      - ./src/dsv-analytics/provisioning:/etc/grafana/provisioning
+      - ./src/dsv-analytics/provisioning:/etc/grafana/provisioning:ro
       - dsv-analytics-data:/var/lib/grafana
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/analytics/api/health"]

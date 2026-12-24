@@ -23,18 +23,29 @@ vm_power_client_id() {
   printf '%s\n' "$client_id"
 }
 
-# Creates the env's GitHub Environment if there's none. Never sends a PUT for
-# one that exists: a PUT without settings could clear its reviewers. For prod,
+# Creates the env's GitHub Environment if there's none, limited to the main
+# branch, so a workflow edited on another branch can't log in to Azure. Never
+# sends a PUT for one that exists: a PUT without settings could clear its
+# reviewers. It only warns if that one is open to every branch. For prod,
 # dies unless the Environment has required reviewers, the only approval step
 # before vm-power.yml logs in to prod.
 ensure_github_environment() {
-  local path="repos/{owner}/{repo}/environments/$DSV_ENV" reviewer_rules
-  local count_rules='[.protection_rules[]? | select(.type == "required_reviewers")] | length'
-  if ! reviewer_rules=$(gh api "$path" --jq "$count_rules" 2>&1); then
-    [[ $reviewer_rules == *"HTTP 404"* ]] \
-      || die "can't read GitHub Environment $DSV_ENV (is gh logged in?): $reviewer_rules"
-    gh api -X PUT "$path" >/dev/null || die "can't create GitHub Environment $DSV_ENV"
-    reviewer_rules=0
+  local path="repos/{owner}/{repo}/environments/$DSV_ENV" settings reviewer_rules limits_branches
+  # Prints two words, like "1 true": reviewer rules, and are branches limited?
+  local query='"\([.protection_rules[]? | select(.type == "required_reviewers")] | length) \(.deployment_branch_policy != null)"'
+  if ! settings=$(gh api "$path" --jq "$query" 2>&1); then
+    [[ $settings == *"HTTP 404"* ]] \
+      || die "can't read GitHub Environment $DSV_ENV (is gh logged in?): $settings"
+    gh api -X PUT "$path" -F "deployment_branch_policy[protected_branches]=false" \
+      -F "deployment_branch_policy[custom_branch_policies]=true" >/dev/null \
+      || die "can't create GitHub Environment $DSV_ENV"
+    gh api -X POST "$path/deployment-branch-policies" -f name=main >/dev/null \
+      || die "can't limit GitHub Environment $DSV_ENV to main. Add main under Deployment branches in the repo's Settings > Environments > $DSV_ENV, then rerun."
+    settings="0 true"
+  fi
+  read -r reviewer_rules limits_branches <<<"$settings"
+  if [[ $limits_branches != true ]]; then
+    warn "GitHub Environment $DSV_ENV takes any branch. Limit it to main under Deployment branches in the repo's Settings > Environments > $DSV_ENV"
   fi
   if [[ $(env_type_of "$DSV_ENV") == prod && $reviewer_rules == 0 ]]; then
     die "GitHub Environment $DSV_ENV has no required reviewers. Turn on Required reviewers in the repo's Settings > Environments > $DSV_ENV, then rerun."

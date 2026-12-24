@@ -36,13 +36,19 @@ grant_for_this_run() {
   fi
   id=$(az role assignment create --assignee-object-id "$ME" --assignee-principal-type User \
     --role "$role" --scope "$scope" --query id -o tsv)
-  on_exit "az role assignment delete --ids '$id' && info 'removed your $role'"
+  on_exit "az role assignment delete --ids '$id' && info 'removed your $role' || warn \"couldn't remove your $role. Run: az role assignment delete --ids '$id'\""
   info "gave you $role on $scope for this run"
 }
 
 # ---------------------------------------------------------------------------
 # Blobs
 # ---------------------------------------------------------------------------
+
+# Uploads every file in directory $2 to account $1's container.
+upload_dir() {
+  az storage blob upload-batch --auth-mode login --account-name "$1" -d "$CONTAINER" \
+    -s "$2" -o none
+}
 
 # Prints the number of blobs in account $1's container.
 count_blobs() {
@@ -92,7 +98,7 @@ main() {
   # The env's names, built like Terraform's (rg-<name>, st<name without dashes>).
   load_naming "$env_name"
   export DSV_ENV=$env_name
-  local name dest src_id dest_id src_count dest_count dir
+  local name dest src_id dest_id src_count dest_count dir markers
   name=$(dsv_name)
   dest=st${name//-/}
   [[ $src != "$dest" ]] || die "the source is the env's own account, $dest"
@@ -112,7 +118,7 @@ main() {
 
   src_count=$(wait_for_access "$src")
   dest_count=$(wait_for_access "$dest")
-  [[ $dest_count == 0 ]] || die "$dest already has $dest_count blobs. It copies only into an empty raw zone"
+  [[ $dest_count == 0 ]] || die "$dest already has $dest_count blobs. It copies only into an empty raw zone. If an earlier copy stopped halfway, empty it first (Troubleshooting in docs/how-to/iac/cut-over-prod01.md)"
   [[ $src_count -gt 0 ]] || die "$src has no blobs to copy"
 
   # Copies through this machine: simple, and the raw zone is under 1 GB.
@@ -121,11 +127,16 @@ main() {
   info "downloading $src_count blobs from $src"
   az storage blob download-batch --auth-mode login --account-name "$src" -s "$CONTAINER" \
     -d "$dir" -o none
+  # The pipeline trusts a historical folder once it has _SUCCESS, so those
+  # files go up last: an interrupted copy never looks complete.
+  markers=$(mktemp -d)
+  on_exit "rm -rf '$markers'"
+  (cd "$dir" && find . -name _SUCCESS -exec cp --parents -t "$markers" {} \; -delete)
   info "uploading them to $dest"
-  az storage blob upload-batch --auth-mode login --account-name "$dest" -d "$CONTAINER" \
-    -s "$dir" -o none
+  upload_dir "$dest" "$dir"
   info "copying each recent file's source_last_modified"
   copy_source_dates "$src" "$dest"
+  upload_dir "$dest" "$markers"
 
   dest_count=$(count_blobs "$dest")
   [[ $dest_count == "$src_count" ]] || die "$dest has $dest_count blobs, expected $src_count. Check it, then rerun"

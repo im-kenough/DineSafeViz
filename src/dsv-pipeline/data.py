@@ -17,7 +17,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -63,6 +62,9 @@ API_VERSION = "2023-11-03"
 # Seconds without data before a download gives up, so a stalled server
 # can't hang a deploy or the timer.
 DOWNLOAD_TIMEOUT = 120
+
+# Largest file accepted from Toronto Open Data. Today's are under 50 MiB.
+MAX_DOWNLOAD_BYTES = 256 << 20
 
 # Largest historical CSV accepted from the ZIP, decompressed. Today's are a
 # few MiB each; the cap stops a decompression bomb from running unbounded.
@@ -130,10 +132,16 @@ _no_redirect_open = build_opener(_NoRedirects()).open
 
 
 def http_download(url, path, opener=_no_redirect_open):
-    """Download url to path, raising DataError on any network failure."""
+    """Download url to path, raising DataError on any network failure or past
+    MAX_DOWNLOAD_BYTES."""
+    size = 0
     try:
         with opener(url, timeout=DOWNLOAD_TIMEOUT) as resp, open(path, "wb") as out:
-            shutil.copyfileobj(resp, out)
+            for chunk in iter(lambda: resp.read(1 << 20), b""):
+                size += len(chunk)
+                if size > MAX_DOWNLOAD_BYTES:
+                    raise DataError(f"download from {url}: more than the {MAX_DOWNLOAD_BYTES} byte limit")
+                out.write(chunk)
     except OSError as e:  # URLError, HTTPError, and timeouts are all OSErrors
         raise DataError(f"download from {url} failed: {e}") from e
 
@@ -157,7 +165,7 @@ def parse_modified(value, now):
     return when
 
 
-def resolve_resources(opener=urlopen, now=None):
+def resolve_resources(opener=_no_redirect_open, now=None):
     """Find the recent CSV and the historical ZIP in the CKAN package.
 
     Returns {"recent": {"url", "last_modified"}, "historical": {...}}.

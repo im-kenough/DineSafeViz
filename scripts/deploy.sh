@@ -50,12 +50,25 @@ fail() {
   exit 1
 }
 
+# Sets the database roles' passwords to the ones in .env. Postgres reads them
+# only when its volume is empty, so without this a password rotated in Key
+# Vault never replaces the old one. The script goes in on stdin: a running
+# container's mounted copy can be the previous version.
+set_db_passwords() {
+  docker compose exec -T dsv-db bash -s <src/dsv-db/set-passwords.sh || fail dsv-db
+}
+
 # Starts the stack with `up $1` (--build or --no-build), waits for every
-# service to be healthy, and smoke-tests nginx: /readyz checks that the app
+# service to be healthy, applies the migrations and database passwords, and
+# smoke-tests nginx: /readyz checks that the app
 # behind it can also query the database. dsv-pipeline, the only
 # one-shot job, is in a profile, so `up --wait` never waits on it.
 start_stack() {
   docker compose up -d "$1" --remove-orphans --wait --wait-timeout 600 || fail
+  # pipeline.sh applies the migrations too; migrating here first makes a
+  # failed migration fail the deploy, not just the load.
+  apply_migrations || fail dsv-db
+  set_db_passwords
   # nginx.conf is a single-file bind mount. git checkout replaces the file, and
   # a running nginx keeps reading the old one, so recreate it every time.
   docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx
@@ -63,14 +76,10 @@ start_stack() {
     || fail dsv-nginx dsv-app dsv-db
 }
 
-# Applies every migration as the database superuser, then loads the newest
-# raw-zone data (scripts/pipeline.sh <env> load). Migrations are idempotent.
-# A failed load keeps the site up on the data it has, unless there's none.
+# Loads the newest raw-zone data (scripts/pipeline.sh <env> load). A failed
+# load keeps the site up on the data it has, unless there's none.
 load_data() {
   local env_name=$1 has_rows
-  # pipeline.sh applies them too; migrating here first makes a failed
-  # migration fail the deploy, not just the load.
-  apply_migrations || fail dsv-db
   if scripts/pipeline.sh "$env_name" load; then
     return
   fi
@@ -195,7 +204,7 @@ $dirty"
     scripts/fetch-secrets.sh "$env_name"
 
   # 5. Pull (including the pipeline image, which is in a profile), start and
-  # wait for health, then migrate and load.
+  # wait for health, migrate and set the database passwords, then load.
   docker compose --profile pipeline pull --quiet
   start_stack --no-build
   load_data "$env_name"

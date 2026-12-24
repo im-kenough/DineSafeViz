@@ -84,3 +84,36 @@ def test_refuses_a_service_principal_login(admin_env):
     result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
     assert result.returncode == 1
     assert "sign in as dsv-admin01" in result.stderr
+
+
+def test_success_markers_go_up_last(admin_env):
+    """The pipeline trusts a historical folder once it has _SUCCESS, so an
+    interrupted copy must not have written one yet."""
+    env, log = admin_env
+    env["FAKE_AZ_DOWNLOADS"] = ("historical/20261014T153259Z/_SUCCESS historical/20261014T153259Z/2001.csv "
+                                "recent/20261112T231507Z/Dinesafe.csv")
+    env["FAKE_AZ_BLOB_METADATA"] = "recent/20261112T231507Z/Dinesafe.csv\t2026-11-12T18:12:44.381592"
+    result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
+    assert result.returncode == 0, result.stderr
+    lines = calls(log)
+    uploads = [line.removeprefix("uploaded: ") for line in lines if line.startswith("uploaded: ")]
+    assert sorted(uploads[:2]) == ["historical/20261014T153259Z/2001.csv", "recent/20261112T231507Z/Dinesafe.csv"]
+    assert uploads[2:] == ["historical/20261014T153259Z/_SUCCESS"]
+    assert first(lines, "az storage blob metadata update") < first(lines, "uploaded: historical/20261014T153259Z/_SUCCESS")
+
+
+def test_a_leftover_partial_copy_says_how_to_start_over(admin_env):
+    env, _ = admin_env
+    env["FAKE_AZ_BLOBS"] = "stdsvprod01=3 stdsvprod01cac001=1"
+    result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
+    assert "docs/how-to/iac/cut-over-prod01.md" in result.stderr
+
+
+def test_a_failed_role_cleanup_warns_with_the_command(admin_env):
+    env, _ = admin_env
+    env["FAKE_AZ_MISSING_ROLE"] = "Storage Blob Data Contributor"
+    env["FAKE_AZ_FAIL"] = "role assignment delete"
+    result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
+    assert result.returncode == 0, result.stderr
+    assert "warning: couldn't remove your Storage Blob Data Contributor" in result.stderr
+    assert "az role assignment delete --ids" in result.stderr

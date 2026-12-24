@@ -126,3 +126,10 @@ def test_help_lists_the_iac_e2e_targets():
     # make -n would print help's grep, not its output. help only greps, so run it.
     out = run(["make", "-C", ROOT, "help"], os.environ).stdout
     assert "dsv-iac-e2e\t" in out and "dsv-iac-e2e-clean\t" in out
+
+
+@pytest.mark.parametrize("args", [("dsv-infra",), ("dsv-plan", "stack=20-vms"), ("dsv-vms",), ("destroy-dsv-vms",),
+                                  ("destroy-dsv-infra",)])
+def test_state_firewall_lets_the_home_ip_in_before_terraform(args):
+    out = make_n(*args, "env=stg02")
+    assert at(out, "dsv-env.sh stg02 infra/scripts/dsv-state-allow-home-ip.sh") < at(out, "dsv-tf.sh")

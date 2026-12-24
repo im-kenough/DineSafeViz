@@ -139,10 +139,7 @@ Four roles. The pipeline and readers never use the superuser.
 - A role can also change its own stored settings. `migrations/004` resets
   `dinesafe_grafana`'s on every deploy and load.
 - `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
-  password, since `set-passwords.sh` doesn't rerun. Set it once, from
-  `DSV_DB_GRAFANA_PASSWORD`:
-  - `docker compose exec dsv-db psql -U "$DSV_DB_USER" -d dinesafe -c '\password dinesafe_grafana'`
-  - psql prompts for the password, so it stays out of shell history and `ps`
+  password, then the same deploy sets it.
 
 ### Schema lifecycle
 
@@ -156,5 +153,5 @@ Postgres creates the schema once. Deploys keep it current.
 3. The load step fills the tables. See [Seed pipeline](datapipe-seed.md).
 
 - `DSV_DB_NAME` must be `dinesafe`, because `init.sql` grants on that name.
-- `set-passwords.sh` runs only on a new volume. Changing a password later
-  needs `ALTER ROLE`.
+- `set-passwords.sh` runs on a new volume, and `deploy.sh` runs it again on
+  every deploy. A password changed in Key Vault takes effect on the next deploy.

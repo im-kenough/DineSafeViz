@@ -4,7 +4,7 @@ This guide shows you how to create a separate Azure storage account that holds
 Terraform state files. Keep it apart from the resources Terraform manages, so
 a `terraform destroy` can't delete its own state.
 
-- Quick way: `infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> [sp-app-id]`
+- Quick way: `infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> <home-ip> [sp-app-id]`
   runs every step below. It's safe to rerun.
 
 ## Before you begin
@@ -44,6 +44,7 @@ RG="rg-iac-${ENV}-cac-001"
 SA="stiac${ENV}cac001"   # 16 characters, no dashes
 CONTAINER="tfstate"
 SP_APP_ID="<service-principal-app-id>"
+HOME_IP="<your-public-ipv4-address>"
 echo "$SA"   # note this name, you need it in the backend config
 ```
 
@@ -76,6 +77,19 @@ Create the resource group, the storage account, and its settings.
      --enable-versioning true \
      --enable-delete-retention true --delete-retention-days 14
    ```
+
+4. Let only your home IP address through the firewall. Allow it first, so you
+   don't lock yourself out:
+
+   ```bash
+   az storage account network-rule add --subscription "$SUB_ID" -g "$RG" \
+     --account-name "$SA" --ip-address "$HOME_IP"
+   az storage account update --subscription "$SUB_ID" -g "$RG" -n "$SA" \
+     --default-action Deny --bypass AzureServices
+   ```
+
+   When your IP address changes, the `make` targets update this rule from
+   `TF_VAR_home_ip`.
 
 ## Assign permissions
 
