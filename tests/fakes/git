@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# Test double for git, used through PATH by tests/test_deploy.py.
+# Test double for git, used through PATH by tests/test_deploy.py and
+# tests/test_piv_sh.py.
 # FAKE_GIT_HEAD is the commit the VM runs before the checkout (default: the one
 # being deployed). FAKE_GIT_SCRIPTS is a folder that the checkout copies over
-# scripts/, like a version with other scripts would.
+# scripts/, like a version with other scripts would. For piv.sh,
+# FAKE_GIT_FETCH_FAIL fails the fetch, FAKE_GIT_NOT_ON_MAIN is a commit that
+# isn't on main, and FAKE_GIT_BEHIND is how many commits main is ahead.
 echo "git $*" >> "${FAKE_LOG:-/dev/null}"
 case "$1" in
   fetch)
+    [[ -z ${FAKE_GIT_FETCH_FAIL:-} ]]
+    ;;
+  merge-base)
+    [[ -z ${FAKE_GIT_NOT_ON_MAIN:-} ]]
+    ;;
+  rev-list)
+    echo "${FAKE_GIT_BEHIND:-0}"
     ;;
   status)
     [[ -n ${FAKE_GIT_DIRTY:-} ]] && echo "$FAKE_GIT_DIRTY"

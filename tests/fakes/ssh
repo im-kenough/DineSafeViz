@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Test double for ssh, used through PATH by tests/test_piv_sh.py. Runs the
+# remote command (the last argument) here, in $HOME, with the other fakes.
+# $FAKE_SSH_REFUSED refuses the connection. $FAKE_SSH_DROP drops it for a
+# command that contains that text, after some output. Logs its arguments, and
+# whether the Azure login's secret is in its environment.
+echo "ssh $*${ARM_CLIENT_SECRET:+ [has the Azure secret]}" >> "${FAKE_LOG:-/dev/null}"
+command=${*: -1}
+if [[ -n ${FAKE_SSH_REFUSED:-} ]]; then
+  echo "ssh: connect to host 198.51.100.4 port 22: Connection refused" >&2
+  exit 255
+fi
+if [[ -n ${FAKE_SSH_DROP:-} && $command == *"$FAKE_SSH_DROP"* ]]; then
+  echo "wget exit 1"
+  echo "client_loop: send disconnect: Broken pipe" >&2
+  exit 255
+fi
+cd "$HOME" && exec bash -c "$command"
