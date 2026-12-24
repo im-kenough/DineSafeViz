@@ -3,8 +3,8 @@
 # environment.
 #
 # set_db_passwords (scripts/lib.sh) runs this inside dsv-db after the
-# migrations. deploy.sh does that on every deploy, so a password changed in Key
-# Vault replaces the old one.
+# migrations, on every deploy and load, so a password changed in Key Vault
+# replaces the old one.
 set -euo pipefail
 
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"

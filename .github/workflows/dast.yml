@@ -62,8 +62,7 @@ jobs:
       - name: Set up the database
         run: |
           source scripts/lib.sh
-          apply_migrations
-          set_db_passwords
+          set_up_db
 
       # ZAP runs as its own user, so its work folder must be writable by anyone.
       # -I: WARN rules don't fail the job; only FAIL rules in rules.tsv do.

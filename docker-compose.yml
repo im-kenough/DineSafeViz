@@ -40,6 +40,8 @@ services:
       timeout: 3s
       retries: 5
       start_period: 60s
+      # Without this the first check waits a full interval, on every deploy.
+      start_interval: 1s
     depends_on:
       dsv-app:
         condition: service_healthy
@@ -70,8 +72,7 @@ services:
 
   # The Postgres database for the app and analytics.
   # The image creates an empty database on first start and runs no init scripts.
-  # apply_migrations and set_db_passwords (scripts/lib.sh) then add the roles,
-  # tables and passwords.
+  # set_up_db (scripts/lib.sh) then adds the roles, tables and passwords.
   dsv-db:
     image: dhi.io/postgres:18.7-alpine3.24@sha256:2bb1e6faef785433bc5f92c7ff1e34aed19439dca859322a017de86ea50a7ee2
     environment:

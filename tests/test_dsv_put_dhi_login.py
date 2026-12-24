@@ -1,10 +1,10 @@
 """infra/scripts/dsv-put-dhi-login.sh with a fake az."""
 import pytest
 
-from helpers import ROOT, calls, ran, run
+from helpers import ROOT, SECRETS, calls, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-put-dhi-login.sh"
-LOGIN = {"dsv-dhi-username": "dhi-user", "dsv-dhi-token": "dhi-token-value"}
+LOGIN = {name: SECRETS[name] for name in ("dsv-dhi-username", "dsv-dhi-token")}
 
 
 @pytest.fixture

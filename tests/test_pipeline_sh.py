@@ -156,8 +156,8 @@ def test_invalid_account_name_is_rejected(vm_repo):
     assert "isn't a valid storage account name" in result.stderr
 
 
-# A fresh volume has no load_log and no grants for dinesafe_migrator until the
-# migrations run, so every load applies them first, not only deploy.sh.
+# A fresh volume has no load_log, and dinesafe_migrator has no grants or password,
+# so every load sets the database up first, not only deploy.sh.
 @pytest.mark.parametrize("env_name, command", [("stg", "load"), ("stg", "run"), ("dev", "load")])
 def test_loads_apply_every_migration_first(vm_repo, env_name, command):
     repo, env, log = vm_repo
@@ -167,7 +167,7 @@ def test_loads_apply_every_migration_first(vm_repo, env_name, command):
     # The command line itself is exercised against real Postgres in test_db_init.py.
     assert len([line for line in lines if line.startswith(MIGRATE)]) == len(migrations)
     assert max(i for i, line in enumerate(lines) if line.startswith(MIGRATE)) \
-        < first(lines, RUN)
+        < first(lines, "docker compose exec -T dsv-db bash -s") < first(lines, RUN)
 
 
 def test_ingest_never_touches_the_database(vm_repo):

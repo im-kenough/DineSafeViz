@@ -93,6 +93,12 @@ set_db_passwords() {
   docker compose exec -T dsv-db bash -s <"$REPO_DIR/src/dsv-db/set-passwords.sh"
 }
 
+# Brings dsv-db to the current schema and passwords, whether it's empty or
+# already set up. Returns 1 on the first failure.
+set_up_db() {
+  apply_migrations && set_db_passwords
+}
+
 # Prints a token for resource $1 (URL-encoded) from IMDS, as the VM's managed
 # identity.
 imds_token() {

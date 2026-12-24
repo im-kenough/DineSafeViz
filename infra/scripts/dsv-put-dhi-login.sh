@@ -11,21 +11,6 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Stores value $3 as secret $2 in Key Vault $1, unless it's already there.
-put_secret() {
-  local vault=$1 name=$2 value=$3 current
-  current=$(az keyvault secret show --vault-name "$vault" -n "$name" \
-    --query value -o tsv 2>/dev/null) || current=""
-  if [[ $current == "$value" ]]; then
-    info "$vault already has $name"
-    return
-  fi
-  az keyvault secret set --vault-name "$vault" -n "$name" \
-    --value @<(printf '%s' "$value") -o none \
-    || die "can't write $name to $vault"
-  info "stored $name in $vault"
-}
-
 main() {
   require_dsv_env DSV_ENV
   [[ -n ${DHI_USERNAME:-} && -n ${DHI_TOKEN:-} ]] \

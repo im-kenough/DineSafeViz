@@ -71,13 +71,12 @@ pull_images() {
 # one-shot job, is in a profile, so `up --wait` never waits on it.
 start_stack() {
   docker compose up -d "$1" --remove-orphans --wait --wait-timeout 600 || fail dsv-analytics
-  # pipeline.sh applies the migrations too; migrating here first makes a
-  # failed migration fail the deploy, not just the load.
-  apply_migrations || fail dsv-db
-  set_db_passwords || fail dsv-db
+  # pipeline.sh does this too; doing it here first makes a failed migration
+  # fail the deploy, not just the load.
+  set_up_db || fail dsv-db
   # nginx.conf is a single-file bind mount. git checkout replaces the file, and
   # a running nginx keeps reading the old one, so recreate it every time.
-  docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx
+  docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx dsv-analytics
   docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/readyz \
     || fail dsv-nginx dsv-app dsv-db
 }

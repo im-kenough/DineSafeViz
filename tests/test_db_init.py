@@ -64,12 +64,8 @@ def test_app_role_is_still_read_only(ready_db):
 @pytest.mark.parametrize("missing", [
     "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD", "DSV_DB_GRAFANA_PASSWORD",
 ])
-def test_set_passwords_fails_when_one_is_unset(db, missing):
-    env = dict(ROLE_PASSWORDS)
-    del env[missing]
-    name = db(env)
-    assert wait_ready(name), docker("logs", name).stderr
-    result = set_passwords(name)
+def test_set_passwords_fails_when_one_is_empty(own_db, missing):
+    result = set_passwords(own_db, {missing: ""})
     assert result.returncode != 0
     assert missing in result.stderr
 
@@ -212,24 +208,21 @@ def test_migrations_clear_settings_the_grafana_role_stored(own_db):
 
 # A role can also change its own password. pg_hba.conf lets Grafana's address
 # in without one, so that can't break the dashboard.
-def test_vm_pg_hba_needs_no_password_from_grafana_only(db):
-    name = db(ROLE_PASSWORDS)
-    assert wait_ready(name), docker("logs", name).stderr
-    assert migrate(name).returncode == 0
-    assert set_passwords(name).returncode == 0
-    # psql() connects from the container's own address: use it as Grafana's.
-    hba = (DB_DIR / "pg_hba.conf").read_text()
-    assert "172.30.10.30/32" in hba
-    hba = hba.replace("172.30.10.30/32", f"{container_ip(name)}/32")
-    write = run(["docker", "exec", "-i", name, "sh", "-c", 'cat >"$PGDATA/pg_hba.conf"'], host_env(), input=hba)
-    assert write.returncode == 0, write.stderr
-    docker("restart", name)
-    container_ip.cache_clear()  # a restart can change the address
-    assert wait_ready(name), docker("logs", name).stderr
-    assert login(name, "dinesafe_grafana", "not-the-password").returncode == 0
-    for role in ("dinesafe_app", "dinesafe_migrator", "test_superuser"):
-        assert login(name, role, "not-the-password").returncode != 0
-    assert login(name, "dinesafe_app", APP_PW).returncode == 0
+def test_vm_pg_hba_needs_no_password_from_grafana_only():
+    with migrated_db() as name:
+        # psql() connects from the container's own address: use it as Grafana's.
+        hba = (DB_DIR / "pg_hba.conf").read_text()
+        assert "172.30.10.30/32" in hba
+        hba = hba.replace("172.30.10.30/32", f"{container_ip(name)}/32")
+        write = run(["docker", "exec", "-i", name, "sh", "-c", 'cat >"$PGDATA/pg_hba.conf"'], host_env(), input=hba)
+        assert write.returncode == 0, write.stderr
+        docker("restart", name)
+        container_ip.cache_clear()  # a restart can change the address
+        assert wait_ready(name), docker("logs", name).stderr
+        assert login(name, "dinesafe_grafana", "not-the-password").returncode == 0
+        for role in ("dinesafe_app", "dinesafe_migrator", "test_superuser"):
+            assert login(name, role, "not-the-password").returncode != 0
+        assert login(name, "dinesafe_app", APP_PW).returncode == 0
 
 
 # Visitors' search terms are in the app's query text.
@@ -262,20 +255,17 @@ def test_grafana_migration_creates_role_on_old_db(own_db):
     assert result.returncode == 0, result.stderr
 
 
-def test_set_passwords_rotates_them_on_a_running_database(db):
+def test_set_passwords_rotates_them_on_a_running_database():
     """deploy.sh pipes the script in on every deploy, so a password changed in
     Key Vault replaces the old one, the superuser's included."""
-    name = db(ROLE_PASSWORDS)
-    wait_ready(name)
-    assert migrate(name).returncode == 0
-    assert set_passwords(name).returncode == 0
-    new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
-           "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
-    result = set_passwords(name, new)
-    assert result.returncode == 0, result.stderr
-    for role, old, key in [("test_superuser", "superpw", "POSTGRES_PASSWORD"),
-                           ("dinesafe_app", APP_PW, "DSV_DB_APP_PASSWORD"),
-                           ("dinesafe_migrator", MIGRATOR_PW, "DSV_DB_MIGRATOR_PASSWORD"),
-                           ("dinesafe_grafana", GRAFANA_PW, "DSV_DB_GRAFANA_PASSWORD")]:
-        assert login(name, role, new[key]).returncode == 0, role
-        assert login(name, role, old).returncode != 0, role
+    with migrated_db() as name:
+        new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
+               "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
+        result = set_passwords(name, new)
+        assert result.returncode == 0, result.stderr
+        for role, old, key in [("test_superuser", "superpw", "POSTGRES_PASSWORD"),
+                               ("dinesafe_app", APP_PW, "DSV_DB_APP_PASSWORD"),
+                               ("dinesafe_migrator", MIGRATOR_PW, "DSV_DB_MIGRATOR_PASSWORD"),
+                               ("dinesafe_grafana", GRAFANA_PW, "DSV_DB_GRAFANA_PASSWORD")]:
+            assert login(name, role, new[key]).returncode == 0, role
+            assert login(name, role, old).returncode != 0, role

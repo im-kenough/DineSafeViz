@@ -13,9 +13,6 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The Key Vault secret that holds the tunnel token.
-SECRET=dsv-tunnel-token
-
 # Prints the body of a Cloudflare API GET of URL $1, or dies with its errors.
 cf_get() {
   local body
@@ -40,20 +37,6 @@ fetch_tunnel_token() {
   printf '%s\n' "$token"
 }
 
-# Prints the token stored in Key Vault $1. Fails if there isn't one.
-stored_token() {
-  az keyvault secret show --vault-name "$1" -n "$SECRET" \
-    --query value -o tsv 2>/dev/null
-}
-
-# Stores token $2 in Key Vault $1.
-store_token() {
-  local vault=$1 token=$2
-  az keyvault secret set --vault-name "$vault" -n "$SECRET" \
-    --value @<(printf '%s' "$token") -o none \
-    || die "can't write $SECRET to $vault"
-}
-
 main() {
   require_dsv_env DSV_ENV
   local tunnel vault
@@ -62,19 +45,12 @@ main() {
   # dsv-env.sh checked that TF_VAR_cloudflare_account_id is set.
   # shellcheck disable=SC2154
   local api=https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/cfd_tunnel
-  local token current
+  local token
 
   token=$(fetch_tunnel_token "$api" "$tunnel")
 
   az_login
-  current=$(stored_token "$vault") || current=""
-  if [[ $current == "$token" ]]; then
-    info "$vault already has $tunnel's token"
-    return
-  fi
-
-  store_token "$vault" "$token"
-  info "stored $tunnel's token in $vault"
+  put_secret "$vault" dsv-tunnel-token "$token"
 }
 
 main "$@"

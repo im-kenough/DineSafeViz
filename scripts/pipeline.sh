@@ -80,11 +80,11 @@ token_dir=$(mktemp -d)
 trap 'rm -rf "$token_dir"' EXIT
 (umask 077 && printf '%s' "$token" >"$token_dir/token")
 
-# Loads need the current schema and dinesafe_migrator's grants, which a new
-# volume doesn't have until the migrations run. ingest never touches the DB.
+# Loads need the current schema and dinesafe_migrator's grants and password,
+# which a new volume doesn't have yet. ingest never touches the DB.
 if [[ $command != ingest ]]; then
-  apply_migrations \
-    || die "the database migrations failed. Is the stack running? (scripts/deploy.sh $env_name)"
+  set_up_db \
+    || die "the database migrations or passwords failed. Is the stack running? (scripts/deploy.sh $env_name)"
 fi
 
 # Runs as you: the image's nonroot user (UID 65532) can't read the mode-600

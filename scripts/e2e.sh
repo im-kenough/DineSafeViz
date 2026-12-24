@@ -145,12 +145,6 @@ find_port() {
   info "$PROJECT is on http://localhost:$PORT"
 }
 
-# A new database is empty: add the roles, tables and passwords.
-set_up_db() {
-  apply_migrations || die "setting up the empty database failed"
-  set_db_passwords || die "setting the database passwords failed"
-}
-
 # set_up_db has already created the roles, so the grants come back as they were.
 load_snapshot() {
   info "loading the snapshot (this takes a minute)"
@@ -206,7 +200,7 @@ run_e2e() {
   trap 'exit 130' INT TERM
   start_stack
   find_port
-  set_up_db
+  set_up_db || die "setting up the empty database failed"
   "load_$data"
   migrate
   run_browser_tests
