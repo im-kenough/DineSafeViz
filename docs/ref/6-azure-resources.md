@@ -97,7 +97,7 @@ while you're testing; everything else persists.
     state. Made once by `infra/scripts/bootstrap/dsv-tf-state.sh`; no stack
     manages it.
     - `stiacstg01cac001`: state storage account, no shared keys, versioning
-      and 14-day soft delete. Container `tfstate`.
+      and 14-day soft delete, reachable only from your home IP address. Container `tfstate`.
     - `lock-tfstate`: `CanNotDelete` lock on the resource group.
   - **Resource group `rg-dsv-stg01-cac-001`** (`dsv` workload): the app. Built
     by Terraform (`make dsv-infra`, `make dsv-vms env=stg01`).
@@ -131,7 +131,8 @@ while you're testing; everything else persists.
     - **Storage**
       - `stdsvstg01cac001`: StorageV2 account with shared keys and public
         access off, reachable only from the VM subnet and your home IP address.
-        - `dinesafe`: private blob container for the DineSafe CSVs.
+        - `dinesafe`: private blob container for the DineSafe CSVs, with
+          versioning and 7-day soft delete.
 
 ## Stg02
 

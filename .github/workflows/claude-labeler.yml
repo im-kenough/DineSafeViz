@@ -63,11 +63,19 @@ jobs:
             --allowedTools "Bash(gh label list:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"
 
-      # gh fails on a label that doesn't exist, so a made-up name fails the job.
+      # Only a name that exactly matches one of the repo's labels is applied. gh
+      # would split a name with a comma into several labels.
       - name: Apply the label
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           LABEL: ${{ fromJSON(steps.claude.outputs.structured_output).label }}
-        run: gh pr edit "$PR_NUMBER" --add-label "$LABEL"
+        run: |
+          set -euo pipefail
+          known="$(gh label list --limit 200 --json name --jq 'any(.[]; .name == env.LABEL)')"
+          if [[ "${known}" != "true" ]]; then
+            echo "Claude picked a label this repo doesn't have." >&2
+            exit 1
+          fi
+          gh pr edit "${PR_NUMBER}" --add-label "${LABEL}"

@@ -20,11 +20,12 @@ DSV_PYTEST := $(if $(wildcard .venv/bin/python),.venv/bin/python -m pytest,pytes
 .PHONY: dsv-tools dsv-check dsv-infra dsv-vms deploy-dsv-app dsv-plan destroy-dsv-vms destroy-dsv-app destroy-dsv-infra dsv-iac-e2e dsv-iac-e2e-clean
 
 ## Build or update the env's Azure resources and Cloudflare tunnel
-## - Allow my home IP to the env's KV firewall
+## - Allow my home IP to the Terraform state's and the env's KV firewalls
 ## - Build AZ infra + Cloudflare tunnel with terraform
 ## - Point the env's GitHub Environment at its new VM power login
 ## - Upload Cloudflare tunnel token to the env's KV
 dsv-infra:
+	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
 	$(DSV_TF) 10-infra apply
 	$(DSV_RUN) infra/scripts/dsv-gh-vm-power-vars.sh
@@ -36,6 +37,7 @@ dsv-infra:
 ## - Configure SSH access to the VMs
 ## - Run Ansible playbook to set up the VMs
 dsv-vms: $(INFRA_TOOLS)
+	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(DSV_TF) 20-vms apply
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh add
 	$(DSV_RUN) $(ANSIBLE_PLAYBOOK) -i $(DSV_INVENTORY) $(DSV_PLAYBOOKS)/vm-setup.yml
@@ -46,11 +48,13 @@ deploy-dsv-app: $(INFRA_TOOLS)
 
 ## Plan one stack: make dsv-plan env=stg02 stack=10-infra
 dsv-plan:
+	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(if $(filter 10-infra,$(stack)),$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh)
 	$(DSV_TF) $(stack) plan
 
 ## Destroy the env's VMs and forget their SSH host keys
 destroy-dsv-vms:
+	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(DSV_TF) 20-vms destroy
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh remove
 
@@ -62,6 +66,7 @@ destroy-dsv-app: $(INFRA_TOOLS) ## Purge the app from the env's VMs (asks first)
 
 ## Destroy the env's tunnel and Azure resources (VMs first)
 destroy-dsv-infra:
+	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(DSV_RUN) infra/scripts/dsv-vm-access.sh none
 	$(DSV_TF) 15-cloudflare destroy
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh

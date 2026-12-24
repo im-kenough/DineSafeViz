@@ -153,11 +153,24 @@ def test_vm_db_uses_the_repo_pg_hba(vm):
     assert mount["read_only"] is True
 
 
-@pytest.mark.parametrize("name", ["dsv-app", "dsv-tunnel", "dsv-pipeline"])
-def test_vm_read_only_services(vm, name):
+@pytest.mark.parametrize("name", LONG_RUNNING + ONE_SHOT)
+def test_vm_services_have_a_read_only_root(vm, name):
     svc = vm["services"][name]
     assert svc["read_only"] is True
     assert "/tmp" in svc["tmpfs"]
+
+
+def test_vm_nginx_buffers_to_disk_not_memory(vm):
+    # A tmpfs counts toward the 64 MiB limit, and nginx buffers big pages here.
+    mounts = {v["target"]: v["type"] for v in vm["services"]["dsv-nginx"]["volumes"]}
+    assert mounts["/var/cache/nginx"] == "volume"
+
+
+def test_repo_files_are_mounted_read_only(vm):
+    for name, svc in vm["services"].items():
+        for mount in svc.get("volumes", []):
+            if mount["type"] == "bind":
+                assert mount.get("read_only") is True, (name, mount["target"])
 
 
 def test_vm_minimal_capabilities(vm):

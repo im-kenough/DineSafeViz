@@ -54,6 +54,11 @@ case "$1 $2" in
         exit 0
       fi
     fi
+    # deploy.sh: src/dsv-db/set-passwords.sh, on stdin
+    if [[ $* == *"dsv-db bash -s" ]]; then
+      grep -q "ALTER ROLE" || exit 99
+      exit "${FAKE_DB_PASSWORDS_EXIT:-0}"
+    fi
     if [[ $* == *"reset-admin-password"* ]]; then
       exit "${FAKE_GRAFANA_RESET_EXIT:-0}"
     fi

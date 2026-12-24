@@ -56,15 +56,15 @@ def sp_env(tmp_path, fake_env):
 
 @pytest.fixture
 def vm_repo(tmp_path, fake_env):
-    """A copy of scripts/, deploy/ (examples copied to the real names) and the
-    migrations, run with fake_env and a fake Key Vault holding SECRETS.
+    """A copy of scripts/, deploy/ (examples copied to the real names) and
+    src/dsv-db/, run with fake_env and a fake Key Vault holding SECRETS.
 
     Returns (repo_dir, env, log_path).
     """
     repo = tmp_path / "repo"
     shutil.copytree(ROOT / "scripts", repo / "scripts")
     shutil.copytree(ROOT / "deploy", repo / "deploy")
-    shutil.copytree(ROOT / "src" / "dsv-db" / "migrations", repo / "src" / "dsv-db" / "migrations")
+    shutil.copytree(ROOT / "src" / "dsv-db", repo / "src" / "dsv-db")
     # The real settings files are gitignored; the operator copies them from
     # the committed examples, as the VM setup guide says.
     for example in (repo / "deploy").glob("*.env-example"):

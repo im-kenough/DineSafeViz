@@ -144,8 +144,8 @@ refers to:
 | `changes` (Detect app changes)        | PR, push                                   | Sets `app=true` when `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed |
 | `e2e` (Browser tests)                 | PR, push, when `changes` says `app=true`   | Runs `scripts/e2e.sh run --ci-dataset`; uploads `tests/e2e/.artifacts/` on failure |
 | `dependency-review` (Dependency review) | PR                                       | Reviews new dependencies                                     |
-| `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy     |
-| `publish-images` (Publish images)     | Push, after `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` pass | Rebuilds from the `build-scan` layer cache, pushes to GHCR |
+| `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy; on a push, saves it as a 1-day artifact |
+| `publish-images` (Publish images)     | Push, after `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` pass | Pushes the image `build-scan` scanned to GHCR |
 
 On a PR, the publish job shows as skipped.
 
@@ -159,15 +159,18 @@ anything is pushed.
 - **Report:** on pushes, a second Trivy pass uploads every severity as SARIF
   to **Security > Code scanning**. On PRs, only the gate's table appears, in
   the job log.
-- **Cache:** layers go to the GitHub Actions cache, scoped per image. The
-  `publish-images` job reuses them, so the image it pushes is the one that was scanned.
+- **Cache:** layers go to the GitHub Actions cache, scoped per image.
+- **Handover:** on a push, the scanned image and its tags are saved as a
+  workflow artifact. `publish-images` pushes that image and never builds one.
 
 ### Publish: push deployable tags
 
 The `publish-images` job runs only on pushes, and only after `lint`, `test`,
 and `build-scan` pass for both images. A `v*` tag doesn't go through a PR, so this is what
-keeps an unlinted or untested commit out of GHCR. Every deployable tag is
-immutable. There's no `latest`.
+keeps an unlinted or untested commit out of GHCR. There's no `latest`.
+
+An `X.Y.Z` tag is pushed once. If it's already in GHCR, a rerun pushes nothing
+and still passes.
 
 | Trigger        | Tags pushed           | Deployed with           |
 | -------------- | --------------------- | ----------------------- |

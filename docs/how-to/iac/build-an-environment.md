@@ -191,9 +191,9 @@ To preview a change to one stack, run:
 make dsv-plan env=stg01 stack=10-infra
 ```
 
-When your home IP address changes, SSH, Key Vault, and Storage stop letting
-you in. Update `TF_VAR_home_ip` in `~/.config/dsv/stg01.env`, then run
-`make dsv-infra env=stg01`. One run updates the SSH rule and both firewalls.
+When your home IP address changes, SSH, Key Vault, Storage, and the Terraform
+state stop letting you in. Update `TF_VAR_home_ip` in `~/.config/dsv/stg01.env`, then run
+`make dsv-infra env=stg01`. One run updates the SSH rule and all three firewalls.
 
 ## Rotate a password
 
@@ -206,11 +206,8 @@ random value, raise that password's number in `secret_versions` in
 secret_versions = { "dsv-db-password" = 2 }
 ```
 
-Postgres keeps the old password until the database is rebuilt. On `stg01`,
-rebuild the VM after you rotate a database password.
-
-Grafana's admin password (`dsv-analytics-admin-password`) needs no rebuild:
-the next deploy sets it.
+The next deploy sets the new password in Postgres and Grafana:
+`make deploy-dsv-app env=stg01`.
 
 ## Start the app over
 
@@ -251,6 +248,8 @@ This table lists the problems you're most likely to hit and how to fix them.
 | 403 when Terraform writes a Key Vault secret on the first apply | A new role assignment wasn't ready yet. Run the same target again. |
 | `VaultAlreadyExists`, or the vault name is in use | A soft-deleted vault holds the name. Run `az keyvault list-deleted`, then `az keyvault purge -n kv-dsv-stg01-cac-001`. |
 | `StorageAccountAlreadyTaken` | Storage account names are global. Change the name. |
+| Terraform can't read its state: 403 `AuthorizationFailure` | The state firewall doesn't allow your IP address. Update `TF_VAR_home_ip` and run the same target again. |
+| `make dsv-infra env=prod01` fails with 403 on `github_vm_power` | The Terraform service principal's role condition is older than the role prod01 uses. Delete its Role Based Access Control Administrator assignment, then rerun `dsv-tf-sp-roles.sh` (step 1). |
 | SSH or Key Vault times out after your IP address changed | Update `TF_VAR_home_ip` and run `make dsv-infra env=stg01`. |
 | 409 `The maintenance configuration is being deleted` right after `make destroy-dsv-infra` | Azure is still cleaning up the old one, even though the delete said it succeeded. Wait 5 minutes, then run `make dsv-infra env=stg01` again. |
 

@@ -155,5 +155,5 @@ container.
   - has a memory limit
 - Every service except `dsv-analytics` drops all Linux capabilities and adds
   back only the ones it needs.
-- `dsv-tunnel`, `dsv-app`, and `dsv-pipeline` run with a read-only root
-  filesystem and a `/tmp` tmpfs.
+- Every service runs with a read-only root filesystem and a `/tmp` tmpfs.
+  `dsv-nginx` also has a volume for its page buffers, `dsv-nginx-cache`.
