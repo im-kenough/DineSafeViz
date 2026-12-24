@@ -8,8 +8,6 @@ interactive analytics from Toronto Public Health's food safety data.
 The app retrieves and parses the DineSafe dataset (Toronto Public Health's food
 safety program) from the City of Toronto's Open Data Portal.
 
-![DineSafeViz home page](docs/archived/docs/img/root-readme/dsv-home-1.png)
-
 ## 2. Features
 
 ### 2.1 Search
