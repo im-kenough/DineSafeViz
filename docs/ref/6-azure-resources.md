@@ -19,8 +19,9 @@ These Entra ID objects are shared by both environments.
 - **Accounts**
   - `dsv-admin01`: cloud-only admin that creates resources, role
     assignments, and locks.
-  - `dsv-ops01`: daily operator that manages secrets and snapshots through the
-    operator groups.
+  - `dsv-ops-stg01`, `dsv-ops-prod01`: daily operators, one per environment,
+    that manage secrets and snapshots through that environment's operator
+    group.
   - Break-glass account: separate Global Admin used only if `dsv-admin01` is
     locked out.
 

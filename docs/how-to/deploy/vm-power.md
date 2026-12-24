@@ -36,5 +36,5 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
 ## Prerequisites
 
 - The environment's secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the OIDC identity's role on the VM. `make dsv-infra` sets all of these (`infra/scripts/dsv-gh-vm-power-vars.sh`), so `gh` must be logged in with admin rights on the repo
-- On prod01 that role can only start and stop the VM. On stg it can also run commands, because CI deploys with Run Command
+- That role can also run commands on the VM, because `ci.yml` (stg) and `rel-deploy.yml` (prod01) deploy with Run Command
 - Limit each environment to the `main` branch: repo **Settings** > **Environments** > the env > **Deployment branches**. `make dsv-infra` does this for a new environment, and warns if an existing one is open to every branch

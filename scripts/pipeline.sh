@@ -13,7 +13,7 @@
 #           load: reload the newest file even if it's loaded.
 #
 # On the VM, gets a token for Azure Storage (and nothing else) from IMDS as
-# the VM's managed identity. On dev, gets it from your az login (dsv-ops01,
+# the VM's managed identity. On dev, gets it from your az login (dsv-ops-stg01,
 # Blob Data Reader on stg), and can only load. The account comes from
 # deploy/<env>.env. The token reaches the container as a mode-600 file,
 # never as an argument or environment variable, and is deleted on exit.
@@ -63,7 +63,7 @@ if [[ $env_name == dev ]]; then
   [[ -f .env ]] || die ".env is missing. Run scripts/deploy.sh dev first."
   token=$(az account get-access-token --resource https://storage.azure.com/ \
     --query accessToken -o tsv) \
-    || die "can't get a storage token. Run az login as dsv-ops01 first."
+    || die "can't get a storage token. Run az login as dsv-ops-stg01 first."
   build=(--build)
 else
   # deploy.sh's image tags: prod vX.Y.Z is X.Y.Z, stg main is sha-<commit:0:7>.

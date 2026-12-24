@@ -99,7 +99,7 @@ publishes the draft release once they're in GHCR.
 ## 3. Take a snapshot
 
 Take a snapshot before every deploy so you can restore the VM. Run this on
-your workstation as `dsv-ops01`.
+your workstation as `dsv-ops-prod01`.
 
 1. Snapshot the OS disk.
 

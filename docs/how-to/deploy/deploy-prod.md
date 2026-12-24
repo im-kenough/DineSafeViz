@@ -1,24 +1,37 @@
 # Deploy to prod
 
+
+1. Bump the version in src/dsv-app/VERSION.txt
+2. Promote the release version: https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-promote.yml
+   - run workflow
+   - version to release = the versiion you just bumped
+   - click Run workflow
+3. Review and test prod deployment
+   - run PIV script (TBD)  #298
+   - verify prod deployment
+
+4. Sign off and publish release
+   - set the release notes from draft to publish
+     - https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-prod.yml
+     - Click Run Workflow
+     - Version= release version
+     - Click Run workflow
+
+---
+
+
 Prod only runs `v*` tags. Release a `main` commit only after it works on stg.
 
 ## Scripts
 
 - `scripts/deploy.sh`: checks out the tag, confirms its images are in GHCR,
   writes `.env` from Key Vault, starts the stack, migrates and loads data,
-  then smoke-tests it. Run it on the VM as `./scripts/deploy.sh prod vX.Y.Z`.
-- `scripts/pipeline.sh`: moves data from Toronto Open Data to Blob Storage
-  (`ingest`) and from Blob to Postgres (`load`). Run it on the VM as
-  `./scripts/pipeline.sh prod ingest` to fill an empty Blob Storage before
-  the first deploy.
+  then smoke-tests it. `rel-deploy.yml` runs it on the VM.
 
 ## Prerequisites
 
-- `vm01-dsv-prod01` is set up, see [Create the prod VM](../initial-setup/create-prod-vm.md).
-- `~/DineSafeViz/deploy/prod.env` exists on the VM. If not, copy it from
-  `deploy/prod.env-example`.
-- `dsv-tunnel-token` in `kv-dsv-prod01` is the real prod tunnel token, see
-  [Load the Cloudflare tunnel token](../initial-setup/set-tunnel-token.md).
+- The prod01 VM is built and the app is on it, see
+  [Cut over prod](../iac/cut-over-prod01.md).
 
 ## 1. Promote the release
 
@@ -32,69 +45,43 @@ gh run list --workflow ci.yml --branch v0.5.0   # find the CI run on the tag; re
 gh run watch <run-id>        # wait for it to finish
 ```
 
+- `rel-promote` stays running until CI passes, then starts `rel-deploy.yml`.
 - `rel-promote` checks that `release_version` matches `VERSION.txt` on
   `main` and that the tag doesn't exist, tags `main` as `v0.5.0`, and
   starts `ci.yml` on the tag.
 - `ci.yml` builds and scans the images, then pushes `0.5.0` and `0.5` to
-  GHCR. The release stays a draft until step 5.
+  GHCR. The release stays a draft until step 4.
 - On failure nothing is pushed. Fix it on `main` and release a new patch
   version. Never move a tag.
 
-## 2. Snapshot the OS disk
+## 2. Approve the deploy
 
-On your workstation as `dsv-ops01`:
-
-```bash
-SUB_ID=<prod-subscription-id>   # sub-dsv-prod01; find it with: az account list -o table
-VERSION=v0.5.0
-DISK=$(az vm show -g rg-dsv-prod01 -n vm01-dsv-prod01 --subscription "$SUB_ID" \
-  --query storageProfile.osDisk.managedDisk.id -o tsv)
-az snapshot create -g rg-dsv-prod01-snapshots --subscription "$SUB_ID" \
-  -n "snap-dsv-prod01-$VERSION-$(date +%Y%m%d)" --source "$DISK" --incremental true \
-  --tags workload=dsv env=prod owner=dsv-admin01 managed-by=manual -o table
-```
-
-- Keep the newest three. List them oldest first, then delete the rest:
+- **Actions** > **Release deploy** > the waiting run > **Review deployments** >
+  tick `prod01` > **Approve and deploy**
+- First it snapshots the OS disk, as
+  `snap-dsv-prod01-cac-001-v0.5.0-<date>-<time>` in `rg-dsv-prod01-cac-001`.
+  If that fails, nothing is deployed.
+- Then it runs `scripts/deploy.sh prod01 v0.5.0` on the VM through Azure Run
+  Command. No SSH.
+- After a good deploy it deletes all but the newest three of its snapshots.
+- To retry, or to deploy a version again:
 
   ```bash
-  az snapshot list -g rg-dsv-prod01-snapshots --subscription "$SUB_ID" \
-    --query "sort_by([], &timeCreated)[].[timeCreated, name]" -o tsv
-  az snapshot delete -g rg-dsv-prod01-snapshots --subscription "$SUB_ID" -n <old-snapshot>
+  gh workflow run rel-deploy.yml -f release_version=0.5.0
   ```
 
-- `create-prod-vm.sh` restores from the newest snapshot if the disk is
-  missing.
+- By hand instead, from your workstation: `make deploy-dsv-app env=prod01`. It
+  deploys the `dsv_ref` version and takes no snapshot.
 
-## 3. Deploy
-
-```bash
-ssh vm01-dsv-prod01
-cd ~/DineSafeViz && ./scripts/deploy.sh prod v0.5.0
-```
-
-- No need to pull first, the script fetches the tags.
-- It stops before changing anything if the images aren't published or the
-  checkout has local changes.
-- It ends with `deploy: prod is running 0.5.0 (<commit>)`.
-- Run it in `tmux` so a dropped SSH session doesn't hide the result.
-- First deploy on an empty Blob Storage fails with
-  `the data load failed and the site has an empty database`. Fill it, then
-  rerun:
-
-  ```bash
-  ./scripts/pipeline.sh prod ingest
-  ./scripts/deploy.sh prod v0.5.0
-  ```
-
-## 4. Verify
+## 3. Verify
 
 - `https://dinesafeviz.com`: the map loads with inspection data.
 - `https://dinesafeviz.com/analytics/`: Grafana loads.
 - `systemctl list-timers dsv-pipeline.timer` on the VM shows the next run.
 
-## 5. Publish the release
+## 4. Publish the release
 
-Only after step 4 passes:
+Only after step 3 passes:
 
 ```bash
 gh workflow run rel-prod.yml -f release_version=0.5.0
@@ -108,18 +95,11 @@ gh release view v0.5.0       # no longer a draft
 
 ## Roll back
 
-- **Bad release**: deploy the previous tag.
+Deploy the previous version, then approve the run:
 
-  ```bash
-  cd ~/DineSafeViz && ./scripts/deploy.sh prod v0.4.0
-  ```
-
-- **Damaged VM**: restore from the step 2 snapshot, as `dsv-admin01`.
-  1. `bash infra/az/delete-prod-vm.sh`, not `--purge`, which deletes the
-     snapshots too. See [Delete the prod VM](../initial-setup/delete-prod-vm.md).
-  2. `az disk delete -g rg-dsv-prod01 -n osdisk-vm01-dsv-prod01 --subscription "$SUB_ID"`
-  3. `bash infra/az/create-prod-vm.sh`. With no disk, it restores one from
-     the newest snapshot. See [Create the prod VM](../initial-setup/create-prod-vm.md).
+```bash
+gh workflow run rel-deploy.yml -f release_version=0.4.0
+```
 
 ## Troubleshoot
 
@@ -132,10 +112,12 @@ gh release view v0.5.0       # no longer a draft
 | `No draft release v0.5.0 (already published, or missing).` | Check `gh release list`. If it's already out, there's nothing to do. |
 | `Image ... not found in GHCR. Did CI finish on the tag?` | Wait for `ci.yml` on the tag, or fix it and release a new patch version. |
 | `... isn't published` | `ci.yml` is still running on the tag, or failed. Check `gh run list --branch v0.5.0`. |
-| `deploy/prod.env is missing` | `cp deploy/prod.env-example deploy/prod.env` |
+| `v... is too old for this workflow` | Both the VM and the version you picked are v0.8.0 or older. Set `dsv_ref` to it and run `make deploy-dsv-app env=prod01`. |
+| `Snapshot the OS disk` fails with `AuthorizationFailed` | GitHub's login has no snapshot role yet. Run `make dsv-infra env=prod01`. |
+| Release deploy fails and the VM is off | Start it with [VM power](vm-power.md), then rerun. |
 | `the checkout has local changes` | `git status` on the VM, then discard the changes. |
-| `pipeline: recent/ is empty` | `./scripts/pipeline.sh prod ingest`, then rerun. |
-| `pipeline: historical/ has no complete folder` | `./scripts/pipeline.sh prod ingest --historical`, then rerun. |
+| `pipeline: recent/ is empty` | `./scripts/pipeline.sh prod01 ingest` on the VM, then rerun. |
+| `pipeline: historical/ has no complete folder` | `./scripts/pipeline.sh prod01 ingest --historical`, then rerun. |
 | `a container reached IMDS` | `sudo systemctl restart dsv-imds-block`, then rerun. |
-| Fails with `dsv-tunnel` logs | Check `dsv-tunnel-token` in `kv-dsv-prod01`. |
+| Fails with `dsv-tunnel` logs | Check `dsv-tunnel-token` in `kv-dsv-prod01-cac-001`. |
 | SSH times out | Home IP changed, see [this guide](../../../docs/archived/docs/how-to/azure-vm/troubleshoot-home-ip-change.md). |
