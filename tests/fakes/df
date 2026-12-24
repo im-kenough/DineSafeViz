@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Test double for df, used through PATH by tests/test_piv_sh.py. Prints
+# $FAKE_DISK_USED (default 40) as df --output=pcent does.
+echo "df $*" >> "${FAKE_LOG:-/dev/null}"
+printf 'Use%%\n %s%%\n' "${FAKE_DISK_USED:-40}"

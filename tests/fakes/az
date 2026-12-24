@@ -32,7 +32,12 @@
 # $FAKE_AZ_DOWNLOADS, and `upload-batch` logs each file it finds as
 # "uploaded: <path>". `storage account show` prints
 # $FAKE_AZ_STATE_ACTION (default Deny) when asked for defaultAction, and
-# `network-rule list` prints $FAKE_AZ_STATE_IPS.
+# `network-rule list` prints $FAKE_AZ_STATE_IPS. For scripts/piv.sh, `vm
+# get-instance-view` prints $FAKE_AZ_POWER (default VM running) or
+# $FAKE_AZ_VM_STATE, `rest` prints $FAKE_AZ_HEALTH (default Available), and
+# `keyvault show` and `storage account show` print $FAKE_AZ_KV_STATE and
+# $FAKE_AZ_STORAGE_STATE when asked for provisioningState. These states default
+# to Succeeded.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
@@ -117,6 +122,10 @@ case "$1 $2" in
     [[ -z ${FAKE_AZ_KV_NAME:-} ]] || echo "$FAKE_AZ_KV_NAME"
     ;;
   "keyvault show")
+    if [[ " $* " == *provisioningState* ]]; then
+      echo "${FAKE_AZ_KV_STATE:-Succeeded}"
+      exit 0
+    fi
     printf '%s\n' "${FAKE_AZ_KV_IP_RULES:-}"
     ;;
   "keyvault network-rule")
@@ -136,6 +145,16 @@ case "$1 $2" in
   "vm list")
     printf '%s\n' "${FAKE_AZ_VMS:-[]}"
     ;;
+  "vm get-instance-view")
+    if [[ $* == *PowerState* ]]; then
+      echo "${FAKE_AZ_POWER:-VM running}"
+    else
+      echo "${FAKE_AZ_VM_STATE:-Succeeded}"
+    fi
+    ;;
+  "rest --method")
+    echo "${FAKE_AZ_HEALTH:-Available}"
+    ;;
   "vm run-command")
     printf 'Enable succeeded: \n[stdout]\n%s\n\n[stderr]\n\n' \
       "${FAKE_AZ_HOST_KEY-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEHOSTKEY root@vm01}"
@@ -154,6 +173,9 @@ case "$1 $2" in
   "storage account")
     if [[ " $* " == *defaultAction* ]]; then
       echo "${FAKE_AZ_STATE_ACTION:-Deny}"
+      exit 0
+    elif [[ " $* " == *provisioningState* ]]; then
+      echo "${FAKE_AZ_STORAGE_STATE:-Succeeded}"
       exit 0
     elif [[ $3 == network-rule ]]; then
       [[ $4 != list ]] || printf '%s\n' "${FAKE_AZ_STATE_IPS:-}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test double for docker, used through PATH by tests/test_deploy.py and
-# tests/test_pipeline_sh.py and tests/test_e2e_sh.py.
+# tests/test_pipeline_sh.py, tests/test_e2e_sh.py and tests/test_piv_sh.py.
 echo "docker $*${COMPOSE_PROJECT_NAME:+ [project=$COMPOSE_PROJECT_NAME]}" >> "${FAKE_LOG:-/dev/null}"
 case "$1 $2" in
   "buildx imagetools")
@@ -53,6 +53,12 @@ case "$1 $2" in
         echo "${FAKE_DB_HAS_ROWS:-t}"
         exit 0
       fi
+      # piv.sh: the newest load's date
+      if [[ $sql == *"FROM load_log"* ]]; then
+        [[ -n ${FAKE_DB_DOWN:-} ]] && exit 2
+        echo "${FAKE_DB_LOADED_AT-2026-12-21}"
+        exit 0
+      fi
     fi
     # deploy.sh: src/dsv-db/set-passwords.sh, on stdin
     if [[ $* == *"dsv-db bash -s" ]]; then
@@ -62,6 +68,17 @@ case "$1 $2" in
     if [[ $* == *"reset-admin-password"* ]]; then
       [[ -n $(cat) ]] || exit 99
       exit "${FAKE_GRAFANA_RESET_EXIT:-0}"
+    fi
+    if [[ $* == *"wget exit"* ]]; then
+      # piv.sh: the same request in a shell that prints wget's exit code.
+      # FAKE_NGINX_DOWN means there's no container to run it in.
+      if [[ -n ${FAKE_NGINX_DOWN:-} ]]; then
+        echo 'service "dsv-nginx" is not running' >&2
+        exit 1
+      fi
+      printf '%s\n' "${FAKE_IMDS_ANSWER:-wget: download timed out
+wget exit 1}"
+      exit 0
     fi
     if [[ $* == *"169.254.169.254"* ]]; then
       # The real check expects wget to fail; FAKE_IMDS_REACHABLE makes it succeed.
@@ -103,7 +120,16 @@ case "$1 $2" in
     # shellcheck disable=SC2086
     printf '%s\n' ${FAKE_PROJECTS:-}
     ;;
+  "ps --format")
+    # piv.sh: each container's name and ports
+    printf '%s\n' "${FAKE_PORTS-dsv-dsv-nginx-1 80/tcp}"
+    ;;
   "inspect -f")
+    # piv.sh: was a container killed for running out of memory?
+    if [[ $3 == *OOMKilled* ]]; then
+      printf '%s\n' "${FAKE_OOM:-/dsv-dsv-app-1 false}"
+      exit 0
+    fi
     # e2e.sh snapshot: is the dev database container running?
     echo "${FAKE_DEV_DB_RUNNING:-true}"
     ;;

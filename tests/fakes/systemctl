@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Test double for systemctl, used through PATH by tests/test_piv_sh.py.
+# `is-active` says inactive for the unit named in $FAKE_INACTIVE_UNIT.
+# `show` prints $FAKE_SYSTEMCTL_SHOW (default: a last run that worked).
+echo "systemctl $*" >> "${FAKE_LOG:-/dev/null}"
+case "$1" in
+  is-active)
+    if [[ $2 == "${FAKE_INACTIVE_UNIT:-}" ]]; then
+      echo inactive
+      exit 3
+    fi
+    echo active
+    ;;
+  show)
+    printf '%s\n' "${FAKE_SYSTEMCTL_SHOW-LoadState=loaded
+ActiveState=inactive
+Result=success
+ExecMainStartTimestamp=Mon 2026-12-21 07:34:10 EST}"
+    ;;
+  *)
+    echo "fake systemctl: unexpected: $*" >&2
+    exit 99
+    ;;
+esac
