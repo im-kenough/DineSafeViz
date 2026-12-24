@@ -103,7 +103,7 @@ gh workflow run rel-deploy.yml -f release_version=0.4.0
 | `No draft release v0.5.0 (already published, or missing).` | Check `gh release list`. If it's already out, there's nothing to do. |
 | `Image ... not found in GHCR. Did CI finish on the tag?` | Wait for `ci.yml` on the tag, or fix it and release a new patch version. |
 | `... isn't published` | `ci.yml` is still running on the tag, or failed. Check `gh run list --branch v0.5.0`. |
-| `The app on ... is missing or too old for this workflow.` | `make deploy-dsv-app env=prod01` once. It deploys `dsv_ref`. |
+| `v... is too old for this workflow` | Both the VM and the version you picked are v0.8.0 or older. Set `dsv_ref` to it and run `make deploy-dsv-app env=prod01`. |
 | `Snapshot the OS disk` fails with `AuthorizationFailed` | GitHub's login has no snapshot role yet. Run `make dsv-infra env=prod01`. |
 | Release deploy fails and the VM is off | Start it with [VM power](vm-power.md), then rerun. |
 | `the checkout has local changes` | `git status` on the VM, then discard the changes. |

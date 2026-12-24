@@ -118,16 +118,18 @@ def test_deploy_starts_only_after_ci_passes(tmp_path, conclusion, ok):
     # Two calls without a finished run, then the result.
     (tmp_path / "results").write_text(f"\n\n{conclusion}\n")
     script = next(s for s in run_scripts(TEXT) if "workflow_runs" in s)
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RELEASE_VERSION": "1.2.3",
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RELEASE_VERSION": "1.2.3", "SHA": "abc123",
            "FAKE_LOG": str(tmp_path / "log"), "FAKE_RESULTS": str(tmp_path / "results")}
     result = run(["bash", "-c", script], env)
     assert (result.returncode == 0) == ok, result.stdout
     calls = (tmp_path / "log").read_text().splitlines()
     assert len(calls) == 3
-    assert "ci.yml/runs?branch=v1.2.3&event=workflow_dispatch" in calls[0]
+    assert "ci.yml/runs?branch=v1.2.3&event=workflow_dispatch&head_sha=abc123&" in calls[0]
 
 
 def test_deploy_job_waits_for_tag_and_passes_version():
+    assert has_line(TEXT, r"^    outputs:\n      sha: \$\{\{ steps\.check\.outputs\.sha \}\}$")
+    assert has_line(TEXT, r"^          SHA: \$\{\{ needs\.rel-promote\.outputs\.sha \}\}$")
     assert has_line(TEXT, r"^  start-deploy:\n    name: .*\n    needs: rel-promote$")
     assert 'gh workflow run rel-deploy.yml --ref main -f release_version="${RELEASE_VERSION}"' in TEXT
     assert step_index(r"workflow_runs\[0\]") < step_index(r"gh workflow run rel-deploy\.yml")

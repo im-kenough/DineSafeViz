@@ -114,8 +114,8 @@ jobs:
       # DSV_DEPLOY_LOGS=off keeps container logs, which hold visitors'
       # addresses and searches, out of this public job log. The deploy.sh
       # already on the VM is the one that runs, and v0.8.0 and older ignore
-      # that setting, so on those (or with no app yet) nothing runs and the
-      # job fails with the command to run by hand.
+      # that setting. If the VM has one of those, it checks out the new
+      # version first, and stops if that one is too old as well.
       - name: Run deploy.sh on the VM
         env:
           VM: ${{ steps.names.outputs.vm }}
@@ -124,7 +124,15 @@ jobs:
           set -euo pipefail
           nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           marker="DSV_DEPLOY_EXIT_${nonce}"
-          script="if grep -qs DSV_DEPLOY_LOGS /home/dsv-vm-admin/DineSafeViz/scripts/deploy.sh; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} v${RELEASE_VERSION}'; echo \"${marker}=\$?\"; else echo ${marker}=by-hand; fi"
+          # Runs on the VM as dsv-vm-admin. No single quotes in here: runuser -c
+          # gets it inside a pair.
+          on_vm="cd ~/DineSafeViz || exit 1
+          if ! grep -q DSV_DEPLOY_LOGS scripts/deploy.sh; then
+            git fetch --quiet --tags --force origin && git checkout --quiet --detach v${RELEASE_VERSION} || exit 1
+            grep -q DSV_DEPLOY_LOGS scripts/deploy.sh || { echo v${RELEASE_VERSION} is too old for this workflow; exit 1; }
+          fi
+          DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} v${RELEASE_VERSION}"
+          script="runuser -l dsv-vm-admin -c '${on_vm}'; echo \"${marker}=\$?\""
           message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
           message=${message//$'\r'/}
@@ -133,12 +141,6 @@ jobs:
           echo "${message}"
           echo "::${nonce}::"
           deploy_exit=$(sed -n "s/^${marker}=//p" <<<"${message}")
-          if [ "${deploy_exit}" = "by-hand" ]; then
-            hint="The app on ${VM} is missing or too old for this workflow. Run once: make deploy-dsv-app env=${DSV_ENV}"
-            echo "::error::${hint}"
-            echo "${hint}" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
           echo "Deploy of v${RELEASE_VERSION} to ${DSV_ENV}: exit ${deploy_exit:-missing}." >> "$GITHUB_STEP_SUMMARY"
           if [ "${deploy_exit}" != "0" ]; then
             exit 1

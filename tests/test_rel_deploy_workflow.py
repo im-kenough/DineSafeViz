@@ -80,12 +80,54 @@ def test_fails_without_one_real_exit_zero(tmp_path, message):
     assert "exit 0" not in summary
 
 
-# An older deploy.sh would print container logs into the public job log.
-def test_missing_or_old_app_is_not_deployed(tmp_path):
-    result, summary, args = run_deploy_step(tmp_path, "[stdout]\nMARKER=by-hand\n")
-    assert result.returncode == 1
-    assert "if grep -qs DSV_DEPLOY_LOGS /home/dsv-vm-admin/DineSafeViz/scripts/deploy.sh; then" in args
-    assert "make deploy-dsv-app env=prod01" in summary
+# Runs the script it was given as the VM would, minus the switch to dsv-vm-admin.
+FAKE_AZ_VM = """#!/usr/bin/env bash
+while [[ $1 != --scripts ]]; do shift; done
+runuser() { bash -c "$4"; }
+eval "$2" 2>&1
+"""
+
+
+def git(repo, *args):
+    result = run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], dict(os.environ), cwd=repo)
+    assert result.returncode == 0, result.stderr
+
+
+# v0.8.0's deploy.sh ignores DSV_DEPLOY_LOGS and would print container logs into
+# the public job log, so it must never run. on_vm is the version checked out.
+@pytest.mark.parametrize("on_vm, version, ok, says", [
+    ("v0.8.0", "0.9.0", True, "new deploy.sh prod01 v0.9.0 logs=off"),
+    ("v0.9.0", "0.9.0", True, "new deploy.sh prod01 v0.9.0 logs=off"),
+    ("v0.9.0", "0.8.0", True, "new deploy.sh prod01 v0.8.0 logs=off"),  # rollback
+    ("v0.8.0", "0.8.0", False, "v0.8.0 is too old for this workflow"),
+    (None, "0.9.0", False, "DineSafeViz"),  # no app on the VM yet
+])
+def test_never_runs_a_deploy_script_that_prints_logs(tmp_path, on_vm, version, ok, says):
+    origin, home = tmp_path / "origin", tmp_path / "home"
+    (origin / "scripts").mkdir(parents=True)
+    home.mkdir()
+    deploy = origin / "scripts" / "deploy.sh"
+    git(origin, "init", "-q")
+    for tag, line in [("v0.8.0", 'echo "OLD deploy.sh"'), ("v0.9.0", 'echo "new deploy.sh $* logs=$DSV_DEPLOY_LOGS"')]:
+        deploy.write_text(f"#!/usr/bin/env bash\n{line}\n")
+        deploy.chmod(0o755)
+        git(origin, "add", ".")
+        git(origin, "commit", "-q", "-m", tag)
+        git(origin, "tag", tag)
+    if on_vm:
+        git(home, "clone", "-q", str(origin), "DineSafeViz")
+        git(home / "DineSafeViz", "checkout", "-q", on_vm)
+
+    az = tmp_path / "az"
+    az.write_text(FAKE_AZ_VM)
+    az.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(home), "DSV_ENV": "prod01",
+           "RELEASE_VERSION": version, "VM": "vm-test", "RG": "rg-test",
+           "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+    result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
+    assert (result.returncode == 0) == ok, result.stdout + result.stderr
+    assert says in result.stdout
+    assert "OLD deploy.sh" not in result.stdout
 
 
 # --- Snapshots -------------------------------------------------------------------
