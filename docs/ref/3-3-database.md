@@ -43,9 +43,10 @@ erDiagram
 
 ### `inspections`
 
-One row per infraction, about 508,000 rows. Denormalized: establishment
-fields repeat on every row. About 136 MB on disk: 120 MB table, 15 MB indexes
-(October 5, 2026).
+One row per infraction, about 514,000 rows. Denormalized: establishment
+fields repeat on every row. About 198 MB on disk after a fresh load: 122 MB
+table, 76 MB indexes (December 24, 2026). Refreshes add free space inside the
+files: about 272 MB after two.
 
 In the **Read by** column, *dashboard* means the inspections dashboard
 (Grafana).
@@ -100,12 +101,19 @@ One row per successful seed or refresh. The newest row records what's loaded.
 
 ### Indexes and constraints
 
-The schema has four secondary indexes and no data constraints on
+The schema has five secondary indexes and no data constraints on
 `inspections`. Migration `002_search_indexes.sql` adds three of them and
-the `pg_trgm` extension they use.
+the `pg_trgm` extension they use. Migration `006_dashboard_index.sql` adds
+one.
 
 - `inspections_inspection_date_idx` on `inspection_date`. Every app,
   refresh, and inspections dashboard (Grafana) query filters on it.
+- `inspections_date_establishment_status_idx` on `inspection_date`,
+  `establishment_id` and `establishment_status`, 16 MB. It holds every column
+  the dashboard's top four panels read, so over 15 years they read the index
+  and not the table. Without it they hit the 10-second limit.
+  - It depends on vacuuming: until autovacuum runs after a refresh, Postgres
+    checks the table for the new rows.
 - `inspections_establishment_name_trgm_idx` and
   `inspections_establishment_address_trgm_idx`: GIN trigram indexes on
   `establishment_name` and `establishment_address`. They let search's
