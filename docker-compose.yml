@@ -24,17 +24,29 @@ services:
   # reverse proxy for the app and analytics. The app is on /, the analytics dashboard is on /analytics/.
   dsv-nginx:
     # Stable branch (1.30.x), not mainline. See docs/ref/20-dependencies.md.
-    image: nginx:1.30.9-alpine3.24-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
+    # dhi.io (Docker Hardened Images) needs a free login: docker login dhi.io
+    image: dhi.io/nginx:1.30.9-alpine3.24@sha256:44a266509b7ab11647a3bc63d197a6159a00e8da7ed8ad619bea2ec73ea7da64
     # 127.0.0.1: reachable from this machine only, not the rest of the network.
     ports:
       - "127.0.0.1:8080:80"
     volumes:
       - ./src/dsv-nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    # Checks Grafana, not nginx: the Grafana image has no shell or wget to
+    # check itself with. If dsv-nginx is unhealthy, read dsv-analytics' logs.
+    # `up --wait` in deploy.sh and e2e.sh waits for this check.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://dsv-analytics:3000/analytics/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      # Without this the first check waits a full interval, on every deploy.
+      start_interval: 1s
     depends_on:
       dsv-app:
         condition: service_healthy
       dsv-analytics:
-        condition: service_healthy
+        condition: service_started
 
   # The DineSafeViz app; a Python Flask app
   # Served by Gunicorn (one gthread worker), connects to the Postgres database.
@@ -59,39 +71,38 @@ services:
         condition: service_healthy
 
   # The Postgres database for the app and analytics.
-  # On first start, init.sql creates the app and migrator roles and the tables,
-  # then set-passwords.sh sets those roles' passwords.
+  # The image creates an empty database on first start and runs no init scripts.
+  # set_up_db (scripts/lib.sh) then adds the roles, tables and passwords.
   dsv-db:
-    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
+    image: dhi.io/postgres:18.7-alpine3.24@sha256:2bb1e6faef785433bc5f92c7ff1e34aed19439dca859322a017de86ea50a7ee2
     environment:
+      # Don't change this, or Postgres starts with an empty database. The
+      # postgres image used before this one kept the database in 18/docker inside
+      # the volume. With the same folder here, this image opens that database,
+      # and a rollback opens this one.
+      PGDATA: /var/lib/postgresql/18/data/18/docker
       POSTGRES_USER: ${DSV_DB_USER}
       POSTGRES_PASSWORD: ${DSV_DB_PASSWORD}
       POSTGRES_DB: ${DSV_DB_NAME}
-      # Read once by set-passwords.sh on first start. Defaults match the
+      # Read by set-passwords.sh. Defaults match the
       # app-role defaults in x-db-app-env.
       DSV_DB_APP_PASSWORD: ${DSV_DB_APP_PASSWORD:-dinesafe_app}
       DSV_DB_MIGRATOR_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:-dinesafe_migrator}
       DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
       # Persist the database data in a named volume so it survives container restarts and rebuilds.
-      # 18+ images keep PGDATA in a versioned subdirectory
-      # (/var/lib/postgresql/18/docker), so mount the parent directory.
-      - dsv-db-data:/var/lib/postgresql
-
-      # Mount the init.sql and set-passwords.sh scripts into the container so they run once, on an empty volume.
-      # Migrations aren't mounted: deploy.sh and pipeline.sh apply
-      # src/dsv-db/migrations/ before every load.
-      # init.sql creates the app and migrator roles and the tables.
-      - ./src/dsv-db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-
-      # set-passwords.sh sets the app-role and migrator-role passwords
-      # from their environment variables.
-      - ./src/dsv-db/set-passwords.sh:/docker-entrypoint-initdb.d/set-passwords.sh:ro
+      # Mounted on 18/data because the image's user (UID 70) can't create
+      # folders above it.
+      - dsv-db-data:/var/lib/postgresql/18/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DSV_DB_USER}"]
+      # -h: during first start a temporary server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DSV_DB_USER}"]
       interval: 5s
       timeout: 5s
       retries: 5
+      # The first start on a new volume creates the database, which is slow on a
+      # small VM.
+      start_period: 120s
 
   # Data pipeline: Toronto Open Data -> Blob raw zone -> Postgres. One-shot,
   # run only by scripts/pipeline.sh, which mounts the storage token and
@@ -110,10 +121,10 @@ services:
     restart: "no"
 
   # Analytics dashboard for food inspections
-  # Displays data from Postgres in a Grafana dashboard. Bundles the PostgreSQL plugin (14.0.0 in 13.4.0); the -slim variant doesn't.
+  # Displays data from Postgres in a Grafana dashboard. Bundles the PostgreSQL plugin.
   dsv-analytics:
     # See docs/archived/docs/ref/app-notes.md.
-    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    image: dhi.io/grafana:13.4.1-debian13@sha256:eac7c517c4bfa24bd42ea238fab918831a4dfdef0e6e212b3e5b267fed9c623f
     # 127.0.0.1: dev lets anonymous viewers edit dashboards and run SQL, so
     # only this machine may reach it.
     ports:
@@ -136,17 +147,15 @@ services:
       DSV_DB_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:-dinesafe_grafana}
     volumes:
       - ./src/dsv-analytics/provisioning:/etc/grafana/provisioning:ro
-      - dsv-analytics-data:/var/lib/grafana
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/analytics/api/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 60s
+      - dsv-grafana-data:/var/lib/grafana
+    # No healthcheck here: the image has no shell or wget. dsv-nginx checks it.
     depends_on:
       dsv-db:
         condition: service_healthy
 
 volumes:
   dsv-db-data:
-  dsv-analytics-data:
+  # The Grafana image before the hardened one used dsv-analytics-data. Its files
+  # belong to another user, so this one starts empty. The dashboards come from
+  # this repo; only changes made by hand in Grafana are left behind.
+  dsv-grafana-data:

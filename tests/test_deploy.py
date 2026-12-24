@@ -1,4 +1,7 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
+import os
+import shutil
+
 import pytest
 
 from helpers import MIGRATE, ROOT, calls, first, ran, run, write_settings
@@ -358,8 +361,91 @@ def test_grafana_admin_password_is_set_on_every_vm_deploy(vm_repo):
     [reset] = [line for line in lines if "reset-admin-password" in line]
     assert reset.startswith("docker compose exec -T dsv-analytics ")
     assert "--password-from-stdin" in reset
+    assert " sh " not in reset  # the image has no shell
     assert "grafana-secret-4" not in log.read_text()
     assert first(lines, "docker compose up") < lines.index(reset)
+
+
+# Each version's scripts only work with that version's files: a rollback failed
+# because the old fetch-secrets.sh didn't write what the new deploy.sh read.
+def scripts_of_another_version(tmp_path):
+    scripts = tmp_path / "other-version"
+    scripts.mkdir()
+    (scripts / "deploy.sh").write_text('#!/usr/bin/env bash\necho "other deploy.sh: $*"\nexit 3\n')
+    return {"FAKE_GIT_HEAD": SECOND_SHA, "FAKE_GIT_SCRIPTS": str(scripts)}
+
+
+def test_a_version_with_other_scripts_deploys_with_its_own(vm_repo, tmp_path):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | scripts_of_another_version(tmp_path), "prod", "v1.2.3")
+    assert result.returncode == 3  # its exit code, which Ansible reads
+    assert "other deploy.sh: prod v1.2.3" in result.stdout
+    lines = calls(log)
+    assert not ran(lines, "curl")
+    assert not ran(lines, "docker compose")
+
+
+def test_the_handover_happens_once(vm_repo, tmp_path):
+    repo, env, log = vm_repo
+    env |= scripts_of_another_version(tmp_path)
+    # The other version's deploy.sh is this one, so it would hand over again.
+    shutil.copy(repo / "scripts" / "deploy.sh", env["FAKE_GIT_SCRIPTS"])
+    result = deploy(repo, env, "prod", "v1.2.3")
+    assert result.returncode == 0, result.stderr
+    assert len([line for line in calls(log) if line.startswith("git checkout")]) == 2
+    assert "prod is running 1.2.3" in result.stdout
+
+
+def test_a_version_with_the_same_scripts_just_carries_on(vm_repo):
+    repo, env, log = vm_repo
+    assert deploy(repo, env | {"FAKE_GIT_HEAD": SECOND_SHA}, "prod", "v1.2.3").returncode == 0
+    assert len([line for line in calls(log) if line.startswith("git checkout")]) == 1
+
+
+# v0.8.0's deploy.sh would print container logs into the public job log.
+def test_logs_off_refuses_a_version_that_ignores_it(vm_repo):
+    repo, env, log = vm_repo
+    env |= {"FAKE_GIT_NO_LOGS_SETTING": "1"}
+    result = deploy(repo, env | {"DSV_DEPLOY_LOGS": "off"}, "prod", "v0.8.0")
+    assert result.returncode == 1
+    assert "v0.8.0 is too old for this workflow" in result.stderr
+    assert not ran(calls(log), "git checkout")
+    assert deploy(repo, env, "prod", "v0.8.0").returncode == 0  # make deploy-dsv-app
+
+
+# Docker Hardened Images refuse anonymous pulls.
+def test_vm_deploy_logs_in_to_dhi_only_for_the_pull(vm_repo):
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    assert (
+        first(lines, "docker login dhi.io --username dhi-user-6 --password-stdin")
+        < first(lines, "docker compose --profile pipeline pull")
+        < first(lines, "docker logout dhi.io")
+        < first(lines, "docker compose up")
+    )
+    assert "dhi-secret-7" not in log.read_text()
+    # The login stays in Key Vault: .env is on the disk, and in its snapshots.
+    assert "dhi" not in (repo / ".env").read_text().lower()
+
+
+def test_missing_dhi_login_names_the_secret_and_changes_no_containers(vm_repo):
+    repo, env, log = vm_repo
+    os.remove(os.path.join(env["FAKE_SECRETS_DIR"], "dsv-dhi-token"))
+    result = deploy(repo, env, "stg", "main")
+    assert result.returncode == 1
+    assert "can't read dsv-dhi-token from kv-dsv-stg01-cac-001: SecretNotFound" in result.stderr
+    assert not ran(calls(log), "docker login")
+    assert not ran(calls(log), "docker compose up")
+
+
+@pytest.mark.parametrize("fake", ["FAKE_LOGIN_EXIT", "FAKE_PULL_EXIT"])
+def test_failed_login_or_pull_changes_no_containers(vm_repo, fake):
+    repo, env, log = vm_repo
+    assert deploy(repo, env | {fake: "1"}, "stg", "main").returncode == 1
+    lines = calls(log)
+    assert not ran(lines, "docker compose up")
+    assert ran(lines, "docker logout dhi.io") == (fake == "FAKE_PULL_EXIT")
 
 
 def test_failed_grafana_password_reset_fails_the_deploy(vm_repo):

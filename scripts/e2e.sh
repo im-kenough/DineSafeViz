@@ -145,7 +145,7 @@ find_port() {
   info "$PROJECT is on http://localhost:$PORT"
 }
 
-# init.sql has already created the roles, so the grants come back as they were.
+# set_up_db has already created the roles, so the grants come back as they were.
 load_snapshot() {
   info "loading the snapshot (this takes a minute)"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
@@ -154,7 +154,7 @@ load_snapshot() {
     <"$SNAPSHOT" || die "loading the snapshot failed"
 }
 
-# A fresh stack's inspections is empty (init.sql); TRUNCATE makes sure.
+# A fresh stack's inspections is empty (set_up_db); TRUNCATE makes sure.
 load_ci_dataset() {
   info "loading the CI dataset"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
@@ -200,6 +200,7 @@ run_e2e() {
   trap 'exit 130' INT TERM
   start_stack
   find_port
+  set_up_db || die "setting up the empty database failed"
   "load_$data"
   migrate
   run_browser_tests

@@ -68,6 +68,7 @@ allowances.
         - `dsv-analytics-admin-password`: Grafana admin password.
         - `dsv-tunnel-token`: token `cloudflared` uses to connect as the prod
           tunnel.
+        - `dsv-dhi-username`, `dsv-dhi-token`: login that pulls images from `dhi.io`.
     - **Storage**
       - `stdsvprod01`: StorageV2 account with shared keys and public access
         off, reachable only from the VM subnet and your home IP address.
@@ -129,6 +130,7 @@ while you're testing; everything else persists.
         - `dsv-analytics-admin-password`: Grafana admin password.
         - `dsv-tunnel-token`: token `cloudflared` uses to connect as
           `tunnel-dsv-stg01-cac-001` (`stg01.dinesafeviz.com`).
+        - `dsv-dhi-username`, `dsv-dhi-token`: login that pulls images from `dhi.io`.
     - **Storage**
       - `stdsvstg01cac001`: StorageV2 account with shared keys and public
         access off, reachable only from the VM subnet and your home IP address.

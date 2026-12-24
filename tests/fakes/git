@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Test double for git, used through PATH by tests/test_deploy.py.
+# FAKE_GIT_HEAD is the commit the VM runs before the checkout (default: the one
+# being deployed). FAKE_GIT_SCRIPTS is a folder that the checkout copies over
+# scripts/, like a version with other scripts would.
 echo "git $*" >> "${FAKE_LOG:-/dev/null}"
 case "$1" in
   fetch)
@@ -10,13 +13,27 @@ case "$1" in
     ;;
   rev-parse)
     [[ -n ${FAKE_GIT_MISSING_REF:-} ]] && exit 1
-    echo "${FAKE_GIT_SHA:-e2aff1360330a2706f3ddf7562d0b739c073064d}"
+    sha=${FAKE_GIT_SHA:-e2aff1360330a2706f3ddf7562d0b739c073064d}
+    if [[ $2 == HEAD && ! -e $FAKE_LOG.checked-out ]]; then
+      sha=${FAKE_GIT_HEAD:-$sha}
+    fi
+    echo "$sha"
     ;;
   checkout)
     if [[ -n ${FAKE_GIT_CHECKOUT_FAIL:-} ]]; then
       echo "error: Your local changes to the following files would be overwritten by checkout:" >&2
       exit 1
     fi
+    touch "$FAKE_LOG.checked-out"
+    [[ -z ${FAKE_GIT_SCRIPTS:-} ]] || cp "$FAKE_GIT_SCRIPTS"/* scripts/
+    ;;
+  diff)
+    # deploy.sh: did scripts/ change? Exits 1 if so, like the real one.
+    [[ -z ${FAKE_GIT_SCRIPTS:-} ]]
+    ;;
+  grep)
+    # deploy.sh: does that version's deploy.sh know DSV_DEPLOY_LOGS?
+    [[ -z ${FAKE_GIT_NO_LOGS_SETTING:-} ]]
     ;;
   *)
     echo "fake git: unexpected: $*" >&2

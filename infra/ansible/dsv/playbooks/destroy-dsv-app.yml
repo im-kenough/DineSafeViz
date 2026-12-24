@@ -38,7 +38,7 @@
       loop: "{{ dsv_containers.stdout_lines }}"
       changed_when: true
 
-    # --all also removes named volumes (dsv-db-data, dsv-analytics-data).
+    # --all also removes named volumes (dsv-db-data, dsv-grafana-data).
     - name: Remove every Docker volume
       ansible.builtin.command: docker volume prune --all --force
       register: dsv_volume_prune

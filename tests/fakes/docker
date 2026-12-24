@@ -60,6 +60,7 @@ case "$1 $2" in
       exit "${FAKE_DB_PASSWORDS_EXIT:-0}"
     fi
     if [[ $* == *"reset-admin-password"* ]]; then
+      [[ -n $(cat) ]] || exit 99
       exit "${FAKE_GRAFANA_RESET_EXIT:-0}"
     fi
     if [[ $* == *"169.254.169.254"* ]]; then
@@ -74,7 +75,14 @@ case "$1 $2" in
     if [[ $4 == run ]]; then
       exit "${FAKE_PIPELINE_EXIT:-0}"
     fi
+    exit "${FAKE_PULL_EXIT:-0}"
     ;;
+  "login dhi.io")
+    # deploy.sh: the token comes on stdin
+    [[ -n $(cat) ]] || exit 99
+    exit "${FAKE_LOGIN_EXIT:-0}"
+    ;;
+  "logout dhi.io") ;;
   "compose pull")
     ;;
   "image prune")

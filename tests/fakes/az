@@ -7,7 +7,7 @@
 # assignment list` and `create` an all-zero assignment ID at the given scope;
 # `list` prints nothing for a role named in $FAKE_AZ_MISSING_ROLE. `login --service-principal`
 # fails unless the @file given as --password holds $FAKE_AZ_SP_SECRET. The
-# Key Vault secret lives in the file $FAKE_AZ_KV_SECRET. `vm list` prints
+# Key Vault secrets are files in $FAKE_AZ_KV_SECRETS_DIR, named after -n. `vm list` prints
 # $FAKE_AZ_VMS, `vm run-command` answers with $FAKE_AZ_HOST_KEY, and `group
 # exists` prints $FAKE_AZ_GROUP_EXISTS (default true). `keyvault list` prints
 # $FAKE_AZ_KV_NAME, and `keyvault show` the vault's IP rules,
@@ -19,8 +19,7 @@
 # command not listed here fails with exit 99. `role definition
 # create` and `update` copy their @file --role-definition into the log as
 # "role-definition: ..." lines. The command that starts with the words in
-# $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
-# set, keyvault secret show prints the file named after -n in that dir.
+# $FAKE_AZ_FAIL (like "group exists") fails.
 # `ad app list` prints $FAKE_AZ_APP_ID. `ad signed-in-user show` and
 # `ad sp show` print an object ID. `storage account list` and `show` print the
 # account's resource ID. `account show` prints
@@ -125,21 +124,12 @@ case "$1 $2" in
   "keyvault secret")
     case $3 in
       show)
-        if [[ -n ${FAKE_AZ_KV_SECRETS_DIR:-} ]]; then
-          cat "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")"
-          echo
-          exit 0
-        fi
-        if [[ ! -s ${FAKE_AZ_KV_SECRET:-} ]]; then
-          echo "ERROR: (SecretNotFound) A secret with (name/id) dsv-tunnel-token was not found in this key vault." >&2
-          exit 3
-        fi
-        cat "$FAKE_AZ_KV_SECRET"
+        cat "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")" || exit 3
         echo
         ;;
       set)
         value=$(opt --value "$@")
-        cat "${value#@}" > "$FAKE_AZ_KV_SECRET"
+        cat "${value#@}" > "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")"
         ;;
     esac
     ;;

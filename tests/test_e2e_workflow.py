@@ -94,9 +94,11 @@ def test_new_jobs_pin_actions_like_the_rest():
         assert re.search(rf"uses: {re.escape(action)}@{ref} # v", other), action
 
 
-def test_new_jobs_use_no_secrets_and_read_only_token():
+def test_new_jobs_use_only_the_dhi_login_and_read_only_token():
+    assert "secrets." not in CHANGES
+    # The read-only Docker login that pulls the dhi.io images.
+    assert set(re.findall(r"secrets\.(\w+)", E2E)) == {"DHI_USERNAME", "DHI_TOKEN"}
     for body in (CHANGES, E2E):
-        assert "secrets." not in body
         perms = re.search(r"^    permissions:\n((?:      .*\n)+)", body, re.MULTILINE)
         assert perms is None or perms.group(1) == "      contents: read\n"
     assert has_line(CI, r"^permissions:\n  contents: read$")

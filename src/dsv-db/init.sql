@@ -1,4 +1,12 @@
--- Passwords are set by set-passwords.sh, which runs after this file.
+-- Creates the roles and the inspections table in an empty database.
+-- apply_migrations (scripts/lib.sh) runs this before the migrations, every
+-- time, so it stops here if the database is already set up.
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dinesafe_app') AS already_set_up \gset
+\if :already_set_up
+\quit
+\endif
+
+-- Passwords are set by set-passwords.sh, which runs after the migrations.
 CREATE ROLE dinesafe_migrator WITH LOGIN;
 CREATE ROLE dinesafe_app      WITH LOGIN;
 -- Grafana's read-only role. Its grants are in migrations/004.
@@ -33,7 +41,7 @@ CREATE TABLE inspections (
 -- Every app, refresh, and Grafana query filters on inspection_date.
 CREATE INDEX inspections_inspection_date_idx ON inspections (inspection_date);
 
--- The entrypoint runs this file through psql connected to $POSTGRES_DB, so
+-- apply_migrations runs this file through psql connected to $POSTGRES_DB, so
 -- :"DBNAME" is that database, whatever DSV_DB_NAME is.
 GRANT CONNECT ON DATABASE :"DBNAME" TO dinesafe_app;
 GRANT USAGE   ON SCHEMA public       TO dinesafe_app;

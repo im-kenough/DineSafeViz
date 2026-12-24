@@ -196,8 +196,10 @@ builds the scan list from:
 - Every pinned upstream image in `docker-compose.yml` and
   `docker-compose.vm.yml`
 
-`rescan` scans each one and uploads the results to code scanning. It never
-fails the run. Read the findings in **Security > Code scanning**.
+`rescan` scans each one and uploads the results to code scanning. Trivy scans
+the owned images. Grype scans the `dhi.io` ones, because
+[Trivy can't read all of them](20-dependencies.md#docker-hardened-images-login).
+It never fails the run. Read the findings in **Security > Code scanning**.
 
 ## Releases
 
@@ -252,6 +254,11 @@ These limits follow from the current workflows.
 - **No Markdown linting.** The linters cover Python, shell, YAML, workflows,
   and Dockerfiles only.
 - **amd64 only.** Images are built for `linux/amd64`, the VM's architecture.
+- **Pull requests from forks can't pass.** GitHub gives them no secrets, so
+  `Test (repo)`, `Browser tests` and the ZAP scan can't log in to `dhi.io`.
+  - Skipping those checks instead would let untested code merge.
+  - To accept one, read its changes first, because they'll run with this repo's
+    secrets. Then push the branch to this repo and open the pull request from there.
 
 ## Out of scope
 

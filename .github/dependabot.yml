@@ -9,6 +9,15 @@
 
 version: 2
 
+# Docker Hardened Images refuse anonymous pulls. These two are Dependabot secrets
+# (Settings > Secrets and variables > Dependabot), not Actions secrets.
+registries:
+  dhi:
+    type: docker-registry
+    url: https://dhi.io
+    username: ${{secrets.DHI_USERNAME}}
+    password: ${{secrets.DHI_TOKEN}}
+
 updates:
   # Python packages in the webapp, the data pipeline, and the CI lint tools
   - package-ecosystem: "pip"
@@ -49,6 +58,7 @@ updates:
   # odd minors are mainline; the project stays on the stable branch (1.30.x).
   - package-ecosystem: "docker-compose"
     directory: "/"
+    registries: [dhi]
     schedule:
       interval: "weekly"
     cooldown:
@@ -59,7 +69,7 @@ updates:
     ignore:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "grafana/grafana"
+      - dependency-name: "grafana"
         update-types: ["version-update:semver-major"]
       - dependency-name: "nginx"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]

@@ -80,16 +80,18 @@ token_dir=$(mktemp -d)
 trap 'rm -rf "$token_dir"' EXIT
 (umask 077 && printf '%s' "$token" >"$token_dir/token")
 
-# Loads need the current schema and dinesafe_migrator's grants, which a new
-# volume doesn't have until the migrations run. ingest never touches the DB.
+# Loads need the current schema and dinesafe_migrator's grants and password,
+# which a new volume doesn't have yet. ingest never touches the DB.
 if [[ $command != ingest ]]; then
-  apply_migrations \
-    || die "the database migrations failed. Is the stack running? (scripts/deploy.sh $env_name)"
+  set_up_db \
+    || die "the database migrations or passwords failed. Is the stack running? (scripts/deploy.sh $env_name)"
 fi
 
 # Runs as you: the image's nonroot user (UID 65532) can't read the mode-600
 # token file you own. Not exec: the EXIT trap deletes the token.
-docker compose --profile pipeline run --rm "${build[@]}" \
+# --no-deps: without it, Compose recreates dsv-db if the Compose files or .env
+# changed since the last deploy, while the app still runs with the old ones.
+docker compose --profile pipeline run --rm --no-deps "${build[@]}" \
   --user "$(id -u):$(id -g)" \
   -v "$token_dir/token:/run/secrets/storage-token:ro" \
   -e "DSV_STORAGE_ACCOUNT=$account" \

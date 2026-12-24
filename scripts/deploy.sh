@@ -6,9 +6,10 @@
 #        scripts/deploy.sh dev
 #
 # stg and prod: resolves the ref to a commit, confirms that commit's images
-# are in GHCR, checks it out, writes .env from Key Vault, pulls and starts
-# the stack, then runs the database migrations and loads the newest data
-# from the Blob raw zone. Deploys never contact Toronto Open Data.
+# are in GHCR, checks it out (and hands over to its deploy.sh if scripts/
+# changed), writes .env from Key Vault, pulls and starts the stack, then runs
+# the database migrations and loads the newest data from the Blob raw zone.
+# Deploys never contact Toronto Open Data.
 # dev: deploys the working tree as it is. Writes .env from deploy/dev.env,
 # builds and starts the stack on http://localhost:8080, then migrates and
 # loads from stg's raw zone (needs az login). Last, removes the old dsv
@@ -50,12 +51,43 @@ fail() {
   exit 1
 }
 
-# Sets the database roles' passwords to the ones in .env. Postgres reads them
-# only when its volume is empty, so without this a password rotated in Key
-# Vault never replaces the old one. The script goes in on stdin: a running
-# container's mounted copy can be the previous version.
-set_db_passwords() {
-  docker compose exec -T dsv-db bash -s <src/dsv-db/set-passwords.sh || fail dsv-db
+# Checks out commit $1. If that changed scripts/, starts the deploy over with the
+# checked-out deploy.sh, given main's arguments $2 and $3: each version's scripts
+# only work with that version's files, so a rollback needs the old ones. The
+# second run is already at $1, so it doesn't hand over again.
+check_out() {
+  local commit=$1 env_name=$2 ref=$3 before
+  # v0.8.0 and older ignore DSV_DEPLOY_LOGS, and would print container logs into
+  # the public job log.
+  if [[ ${DSV_DEPLOY_LOGS:-on} == off ]] \
+      && ! git grep -q DSV_DEPLOY_LOGS "$commit" -- scripts/deploy.sh; then
+    die "$ref is too old for this workflow"
+  fi
+  before=$(git rev-parse HEAD)
+  git checkout --quiet --detach "$commit" \
+    || die "git checkout failed. Fix the working tree on the VM, then rerun."
+  if [[ $before != "$commit" ]] && ! git diff --quiet "$before" "$commit" -- scripts; then
+    info "handing over to the deploy.sh from $ref"
+    exec scripts/deploy.sh "$env_name" "$ref"
+  fi
+}
+
+# Pulls every image for environment $1, including the pipeline's, which is in a
+# profile. dhi.io (Docker Hardened Images) refuses anonymous pulls, so this logs
+# in first with the login from Key Vault. It never goes in .env, and the logout
+# deletes it from ~/.docker, so it doesn't stay on the VM's disk. The token goes
+# in on stdin, which keeps it out of the process list.
+pull_images() {
+  local vault kv_token user token pulled=0
+  vault=$(require_setting "deploy/$1.env" DSV_KEY_VAULT)
+  kv_token=$(key_vault_token)
+  user=$(key_vault_secret "$vault" dsv-dhi-username "$kv_token")
+  token=$(key_vault_secret "$vault" dsv-dhi-token "$kv_token")
+  printf '%s' "$token" | docker login dhi.io --username "$user" --password-stdin >/dev/null \
+    || die "can't log in to dhi.io. Check dsv-dhi-username and dsv-dhi-token in the env's Key Vault."
+  docker compose --profile pipeline pull --quiet || pulled=1
+  docker logout dhi.io >/dev/null || warn "couldn't log out of dhi.io"
+  ((pulled == 0)) || die "couldn't pull the images. The running containers weren't changed."
 }
 
 # Starts the stack with `up $1` (--build or --no-build), waits for every
@@ -64,14 +96,13 @@ set_db_passwords() {
 # behind it can also query the database. dsv-pipeline, the only
 # one-shot job, is in a profile, so `up --wait` never waits on it.
 start_stack() {
-  docker compose up -d "$1" --remove-orphans --wait --wait-timeout 600 || fail
-  # pipeline.sh applies the migrations too; migrating here first makes a
-  # failed migration fail the deploy, not just the load.
-  apply_migrations || fail dsv-db
-  set_db_passwords
+  docker compose up -d "$1" --remove-orphans --wait --wait-timeout 600 || fail dsv-analytics
+  # pipeline.sh does this too; doing it here first makes a failed migration
+  # fail the deploy, not just the load.
+  set_up_db || fail dsv-db
   # nginx.conf is a single-file bind mount. git checkout replaces the file, and
   # a running nginx keeps reading the old one, so recreate it every time.
-  docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx
+  docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx dsv-analytics
   docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/readyz \
     || fail dsv-nginx dsv-app dsv-db
 }
@@ -114,11 +145,13 @@ SQL
 # only when it first creates its database, so without this a password rotated
 # in Key Vault never replaces the old one. The password goes in on stdin, which
 # keeps it out of the process list. The command prints its whole startup log to
-# stdout, so that's dropped.
+# stdout, so that's dropped. The image has no shell, so the paths its entrypoint
+# sets are repeated here.
 set_grafana_admin_password() {
-  # shellcheck disable=SC2016 # $GF_* expands inside the container
-  docker compose exec -T dsv-analytics sh -c \
-    'printf "%s\n" "$GF_SECURITY_ADMIN_PASSWORD" | grafana cli admin reset-admin-password --password-from-stdin' \
+  env_secret DSV_ANALYTICS_ADMIN_PASSWORD \
+    | docker compose exec -T dsv-analytics grafana cli --homepath /usr/share/grafana \
+      --config /etc/grafana/grafana.ini --configOverrides cfg:default.paths.data=/var/lib/grafana \
+      admin reset-admin-password --password-from-stdin \
     >/dev/null || fail dsv-analytics
 }
 
@@ -196,16 +229,15 @@ $dirty"
   pipeline_digest=$(image_digest dsv-pipeline "$tag")
 
   # 3. Check out the code that matches the images.
-  git checkout --quiet --detach "$commit" \
-    || die "git checkout failed. Fix the working tree on the VM, then rerun."
+  check_out "$commit" "$env_name" "$ref"
 
   # 4. Write .env from Key Vault, pinned to this image tag and digests.
   DSV_VERSION="$tag" DSV_APP_DIGEST="$app_digest" DSV_PIPELINE_DIGEST="$pipeline_digest" \
     scripts/fetch-secrets.sh "$env_name"
 
-  # 5. Pull (including the pipeline image, which is in a profile), start and
-  # wait for health, migrate and set the database passwords, then load.
-  docker compose --profile pipeline pull --quiet
+  # 5. Pull, start and wait for health, migrate and set the database
+  # passwords, then load.
+  pull_images "$env_name"
   start_stack --no-build
   load_data "$env_name"
   set_grafana_admin_password

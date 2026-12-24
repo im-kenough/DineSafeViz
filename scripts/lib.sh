@@ -37,6 +37,14 @@ setting() {
   sed -n "s/^$2=//p" "$1" | tail -n 1
 }
 
+# Prints secret $1 from .env, without the single quotes fetch-secrets.sh adds.
+env_secret() {
+  local value
+  value=$(require_setting "$REPO_DIR/.env" "$1") || exit 1
+  value=${value#"'"}
+  printf '%s\n' "${value%"'"}"
+}
+
 # Prints the value of $2 in env file $1, or dies if it's missing or empty.
 require_setting() {
   local value
@@ -60,9 +68,9 @@ db_psql() {
     'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
 }
 
-# Applies every migration in src/dsv-db/migrations/, in name order, as the
-# database superuser inside the running dsv-db. Each one is idempotent, so
-# rerunning them is a no-op. Returns 1 on the first failure.
+# Applies init.sql, then every migration in src/dsv-db/migrations/, in name
+# order, as the database superuser inside the running dsv-db. Each one is
+# idempotent, so rerunning them is a no-op. Returns 1 on the first failure.
 #
 # Each file runs as one transaction (-1), so a load alongside never sees a
 # REVOKE without its GRANT, and a failure rolls the whole file back. The
@@ -71,10 +79,25 @@ db_psql() {
 # fail with "tuple concurrently updated".
 apply_migrations() {
   local migration
-  for migration in "$REPO_DIR"/src/dsv-db/migrations/*.sql; do
+  for migration in "$REPO_DIR"/src/dsv-db/init.sql "$REPO_DIR"/src/dsv-db/migrations/*.sql; do
     db_psql -1 -c "SELECT pg_advisory_xact_lock(293455937613)" -f - <"$migration" \
       || return 1
   done
+}
+
+# Sets the database roles' passwords to the ones in dsv-db's environment, which
+# Compose filled in from .env at the last deploy. Migrations create the roles
+# without one, and Postgres never rereads them, so without this a password
+# rotated in Key Vault never replaces the old one. Run it after
+# apply_migrations. The script goes in on stdin: the image doesn't have it.
+set_db_passwords() {
+  docker compose exec -T dsv-db bash -s <"$REPO_DIR/src/dsv-db/set-passwords.sh"
+}
+
+# Brings dsv-db to the current schema and passwords, whether it's empty or
+# already set up. Returns 1 on the first failure.
+set_up_db() {
+  apply_migrations && set_db_passwords
 }
 
 # Prints a token for resource $1 (URL-encoded) from IMDS, as the VM's managed
@@ -84,6 +107,27 @@ imds_token() {
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=$1" \
     | jq -r .access_token \
     || die "can't get a token from IMDS. Run this on the Azure VM, with its managed identity attached."
+}
+
+# Prints secret $2 from Key Vault $1, using $3, a token from key_vault_token. The
+# token goes in on stdin (-H @-), not as an argument, so it never shows in ps or
+# /proc/<pid>/cmdline.
+key_vault_secret() {
+  local vault=$1 name=$2 token=$3 body reason
+  if body=$(curl -sS --fail-with-body --max-time 10 -H @- \
+      "https://$vault.vault.azure.net/secrets/$name?api-version=7.4" \
+      <<<"Authorization: Bearer $token"); then
+    jq -r .value <<<"$body"
+  else
+    reason=$(jq -r '.error.innererror.code // .error.code' <<<"$body" 2>/dev/null) \
+      || reason="no response from the vault"
+    die "can't read $name from $vault: $reason"
+  fi
+}
+
+# Prints a token for Key Vault, as the VM's managed identity.
+key_vault_token() {
+  imds_token https%3A%2F%2Fvault.azure.net
 }
 
 # Prints the type of environment $1: dev, stg, or prod. Names are dev, stg,
