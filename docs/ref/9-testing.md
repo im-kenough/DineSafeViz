@@ -58,6 +58,7 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | **Non-functional tests** | Accessibility | ⚠️ | unit checks in `test_a11y.py`, factory `ux-reviewer` | `ci.yml` Test (dsv-app) |
 | | Load test | ❌ | (free: k6 or Locust, against local or stg only) | n/a |
 | **Operations** | Smoke test after deploy | ✅ | `deploy.sh` checks `/readyz` through nginx | every deploy, stg and prod |
+| | Post-implementation verification (PIV) | ✅ | `scripts/piv.sh`: Azure, containers, data, isolation, site, browser tests | your machine, run by you after a deploy ([Verify an environment](../how-to/test/verify-an-environment.md)) |
 | | Uptime monitoring and alerts | ❌ | (free: UptimeRobot free tier or Grafana alerts) | n/a |
 | | Backup restore test | ❌ | pre-deploy snapshots only ([UC-SYS-04](1-use-cases.md)) | n/a |
 
@@ -76,9 +77,11 @@ In order, from your keyboard to production.
 | | | | | AI code and security reviews (report only) | `claude-*-review.yml` |
 | 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again (browser tests if the app changed), publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
 | | | | | code scanning and ZAP again | `code-scanning.yml`, `dast.yml` |
+| | | you run `scripts/piv.sh <env>` after the stg deploy | your machine | PIV: read-only checks of the VM and the site | `scripts/piv.sh` |
 | 5 | Weekly | Monday 06:17, 06:29, 06:41 UTC | GitHub | image rescan, code scanning, ZAP | `rescan-images.yml`, `code-scanning.yml`, `dast.yml` ([Schedules](7-schedules.md)) |
-| 6 | Release | you run `rel-promote.yml`, approve `rel-deploy.yml`, then run `rel-prod.yml` | GitHub, then prod VM | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz` | `rel-*.yml`, `scripts/deploy.sh` |
+| 6 | Release | you run `rel-promote.yml`, approve `rel-deploy.yml`, run `scripts/piv.sh prod01`, then `rel-prod.yml` once it passes | GitHub, then prod VM, then your machine (PIV) | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz`; PIV checks prod before you publish | `rel-*.yml`, `scripts/deploy.sh`, `scripts/piv.sh` |
 | 7 | On demand | `make dsv-check` | your machine | Terraform fmt, validate, test; tflint; ansible-lint | `infra/make/dsv.mk` |
+| | | `scripts/piv.sh dev\|stg01\|stg02\|prod01` | your machine | PIV: read-only checks of one environment | `scripts/piv.sh` |
 | | | `make dsv-iac-e2e` | your machine + Azure (paid) | build stg02, deploy, browser tests, destroy | `infra/scripts/iac-e2e.sh` |
 
 - Steps 1 and 2 need a one-time install per clone: `pre-commit install` and `pre-commit install --hook-type pre-push`.

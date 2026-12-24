@@ -37,9 +37,8 @@ Do these steps while the old prod still serves the site.
 8. Build the VM, then deploy the release in `dsv_ref` (`group_vars/all.yml`):
    - `make dsv-vms env=prod01`
    - `make deploy-dsv-app env=prod01`
-9. Check the site is back:
-   - `https://dinesafeviz.com/` and `https://dinesafeviz.com/analytics/` load
-   - `curl -sI https://www.dinesafeviz.com/` shows `301` and `location: https://dinesafeviz.com/`
+9. Check the site is back: `scripts/piv.sh prod01`
+   - It ends with `result: PASS`. If a check fails, see [Verify an environment](../test/verify-an-environment.md#fix-common-fails)
 
 ## After the cutover
 

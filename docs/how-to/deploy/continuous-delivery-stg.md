@@ -27,6 +27,17 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
   - Start the VM ([VM power](vm-power.md)) and run `scripts/deploy.sh <env> main` on it
   - Or re-run the CI run
 
+## Check stg after a deploy
+
+- Wait until `deploy-stg` finishes, with the VM on
+- From your workstation, run it for the env in `CD_TARGET_ENV`:
+
+  ```bash
+  scripts/piv.sh <env>
+  ```
+
+- What you need first, and how to read the result: [Verify an environment](../test/verify-an-environment.md)
+
 ## Reading a failure
 
 - The job log shows the last 4 KB of deploy output
