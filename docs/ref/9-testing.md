@@ -59,7 +59,7 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | | Load test | ❌ | (free: k6 or Locust, against local or stg only) | n/a |
 | **Operations** | Smoke test after deploy | ✅ | `deploy.sh` checks `/readyz` through nginx | every deploy, stg and prod |
 | | Uptime monitoring and alerts | ❌ | (free: UptimeRobot free tier or Grafana alerts) | n/a |
-| | Backup restore test | ❌ | manual pre-deploy snapshots only ([UC-SYS-04](1-use-cases.md)) | n/a |
+| | Backup restore test | ❌ | pre-deploy snapshots only ([UC-SYS-04](1-use-cases.md)) | n/a |
 
 ## When each check runs
 
@@ -77,7 +77,7 @@ In order, from your keyboard to production.
 | 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again (browser tests if the app changed), publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
 | | | | | code scanning and ZAP again | `code-scanning.yml`, `dast.yml` |
 | 5 | Weekly | Monday 06:17, 06:29, 06:41 UTC | GitHub | image rescan, code scanning, ZAP | `rescan-images.yml`, `code-scanning.yml`, `dast.yml` ([Schedules](7-schedules.md)) |
-| 6 | Release | you run `rel-promote.yml`, then `rel-prod.yml` | GitHub, then prod VM | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz` | `rel-*.yml`, `scripts/deploy.sh` |
+| 6 | Release | you run `rel-promote.yml`, approve `rel-deploy.yml`, then run `rel-prod.yml` | GitHub, then prod VM | `ci.yml` on the `v*` tag gates the publish; `deploy.sh` on prod checks `/readyz` | `rel-*.yml`, `scripts/deploy.sh` |
 | 7 | On demand | `make dsv-check` | your machine | Terraform fmt, validate, test; tflint; ansible-lint | `infra/make/dsv.mk` |
 | | | `make dsv-iac-e2e` | your machine + Azure (paid) | build stg02, deploy, browser tests, destroy | `infra/scripts/iac-e2e.sh` |
 
@@ -171,5 +171,5 @@ Use cases: [docs/ref/1-use-cases.md](1-use-cases.md).
 ## Known gaps
 
 - No load test, uptime monitoring or alerting.
-- Backups are manual snapshots; no test proves a restore works.
+- Backups are pre-deploy snapshots; no test proves a restore works.
 - `terraform fmt` and tflint run only locally.

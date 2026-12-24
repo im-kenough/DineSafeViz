@@ -6,7 +6,7 @@ dsv_env: prod01
 dsv_name: dsv-prod01-cac-001
 dsv_hostname: dinesafeviz.com
 # What scripts/deploy.sh deploys: main for stg envs, vX.Y.Z for prod envs.
-dsv_ref: v0.8.0
+dsv_ref: v0.9.0
 
 ansible_user: dsv-vm-admin
 ansible_ssh_private_key_file: "{{ lookup('ansible.builtin.env', 'DSV_SSH_KEY') }}"

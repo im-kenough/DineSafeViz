@@ -1,0 +1,165 @@
+# Deploys a released version (v<X.Y.Z>) to the prod01 VM. rel-promote.yml starts
+# it once CI has published the images; run it by hand from the Actions tab to
+# retry a deploy or roll back to an older version.
+# The deploy waits for the prod01 environment's required reviewer. Then it
+# snapshots the VM's OS disk and runs scripts/deploy.sh on the VM through Azure
+# Run Command (no SSH), like the deploy-stg job in ci.yml. If the snapshot
+# fails, nothing is deployed. The release notes stay a draft until rel-prod.yml.
+name: Release deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Version to deploy, like 0.9.0 (its tag and images must exist)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One prod deploy at a time; a second one waits instead of cancelling.
+concurrency: rel-deploy
+
+jobs:
+  # Runs before the approval, so nobody is asked to approve a bad version.
+  check:
+    name: Check v${{ inputs.release_version }} exists
+    runs-on: ubuntu-latest
+    # Inputs arrive as env vars, never inlined into the scripts.
+    env:
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate the version format
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release_version must look like X.Y.Z (got '${RELEASE_VERSION}')"
+            exit 1
+          fi
+
+      - name: Check the tag exists
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/{owner}/{repo}/git/ref/tags/v${RELEASE_VERSION}" > /dev/null; then
+            echo "::error::Tag v${RELEASE_VERSION} doesn't exist. Run rel-promote.yml first."
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy v${{ inputs.release_version }} to prod01
+    needs: check
+    runs-on: ubuntu-latest
+    # Waits here until the environment's required reviewer approves.
+    environment: prod01
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      DSV_ENV: prod01
+      RELEASE_VERSION: ${{ inputs.release_version }}
+    steps:
+      # The VM's names come from the env's committed naming.conf, built by
+      # infra/scripts/lib.sh; fetch only those folders.
+      - name: Check out the env's naming file and the name helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            infra/terraform/dsv/envs
+            infra/scripts
+            scripts
+
+      - name: Log in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Work out the VM's names
+        id: names
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          source infra/scripts/lib.sh
+          load_naming "${DSV_ENV}"
+          # The app VM is the first entry (001) in 20-vms' vms map.
+          echo "rg=rg-$(dsv_name)" >> "$GITHUB_OUTPUT"
+          echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" >> "$GITHUB_OUTPUT"
+
+      # The way back if a release damages the database. Incremental, so Azure
+      # bills only for what changed since the last one.
+      - name: Snapshot the OS disk
+        env:
+          VM: ${{ steps.names.outputs.vm }}
+          RG: ${{ steps.names.outputs.rg }}
+        run: |
+          set -euo pipefail
+          disk=$(az vm show --name "${VM}" --resource-group "${RG}" \
+            --query storageProfile.osDisk.managedDisk.id --output tsv)
+          snapshot="snap-${RG#rg-}-v${RELEASE_VERSION}-$(date -u +%Y%m%d-%H%M%S)"
+          az snapshot create --name "${snapshot}" --resource-group "${RG}" \
+            --source "${disk}" --incremental true \
+            --tags app=dsv env="${DSV_ENV}" managed_by=rel-deploy.yml --output none
+          echo "Snapshot before the deploy: ${snapshot}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Run Command reports success even when the script fails, and returns
+      # only the last 4 KB of output, so deploy.sh's exit code is echoed as a
+      # marker and checked here. The marker's name is random, so no other text
+      # in the output can pass for it. Anything but exactly one marker line
+      # counts as a failure, and so does a VM that's off.
+      # DSV_DEPLOY_LOGS=off keeps container logs, which hold visitors'
+      # addresses and searches, out of this public job log. The deploy.sh
+      # already on the VM is the one that runs, and v0.8.0 and older ignore
+      # that setting. If the VM has one of those, it checks out the new
+      # version first, and stops if that one is too old as well.
+      - name: Run deploy.sh on the VM
+        env:
+          VM: ${{ steps.names.outputs.vm }}
+          RG: ${{ steps.names.outputs.rg }}
+        run: |
+          set -euo pipefail
+          nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          marker="DSV_DEPLOY_EXIT_${nonce}"
+          # Runs on the VM as dsv-vm-admin. No single quotes in here: runuser -c
+          # gets it inside a pair.
+          on_vm="cd ~/DineSafeViz || exit 1
+          if ! grep -q DSV_DEPLOY_LOGS scripts/deploy.sh; then
+            git fetch --quiet --tags --force origin && git checkout --quiet --detach v${RELEASE_VERSION} || exit 1
+            grep -q DSV_DEPLOY_LOGS scripts/deploy.sh || { echo v${RELEASE_VERSION} is too old for this workflow; exit 1; }
+          fi
+          DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} v${RELEASE_VERSION}"
+          script="runuser -l dsv-vm-admin -c '${on_vm}'; echo \"${marker}=\$?\""
+          message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
+            --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
+          message=${message//$'\r'/}
+          # The runner must not run workflow commands (::name::) from the VM.
+          echo "::stop-commands::${nonce}"
+          echo "${message}"
+          echo "::${nonce}::"
+          deploy_exit=$(sed -n "s/^${marker}=//p" <<<"${message}")
+          echo "Deploy of v${RELEASE_VERSION} to ${DSV_ENV}: exit ${deploy_exit:-missing}." >> "$GITHUB_STEP_SUMMARY"
+          if [ "${deploy_exit}" != "0" ]; then
+            exit 1
+          fi
+          echo "Check https://dinesafeviz.com, then run rel-prod.yml to publish the release notes." >> "$GITHUB_STEP_SUMMARY"
+
+      # Only after a good deploy, so failed retries never push out the last good
+      # snapshot. The site is already updated, so a failure here only warns.
+      - name: Keep the newest three snapshots
+        env:
+          RG: ${{ steps.names.outputs.rg }}
+        run: |
+          set -euo pipefail
+          if ! old=$(az snapshot list --resource-group "${RG}" \
+              --query "sort_by([?tags.managed_by=='rel-deploy.yml'], &timeCreated)[:-3].name" --output tsv); then
+            echo "::warning::Can't list the old snapshots, so none were deleted."
+            exit 0
+          fi
+          for name in ${old}; do
+            az snapshot delete --name "${name}" --resource-group "${RG}" \
+              || echo "::warning::Can't delete snapshot ${name}."
+          done

@@ -103,14 +103,15 @@ workflow. Attestations would close this, together with the build gap above.
 
 - **stg:** `ci.yml` deploys every push to `main`, by running
   `scripts/deploy.sh` on the VM through Azure Run Command.
-- **prod:** an operator runs `scripts/deploy.sh` on the VM. CI never deploys
-  to prod.
+- **prod:** `rel-deploy.yml` snapshots the OS disk, then does the same for a
+  release tag. It starts only after the `prod01` environment's reviewer
+  approves the run.
 
 | Practice              | Tool                                                     |
 | --------------------- | -------------------------------------------------------- |
 | Secrets at runtime    | Azure Key Vault, read by `fetch-secrets.sh` into `.env`  |
 | Artifact check        | `deploy.sh` stops if either image is missing from GHCR, then runs both by digest |
-| Azure login from CI   | OIDC, no stored keys; on prod the login can only start and stop the VM |
+| Azure login from CI   | OIDC, no stored keys; the login reaches one env's VMs only, and prod needs approval |
 | Rotated passwords     | Every deploy sets the database and Grafana admin passwords from Key Vault |
 | No inbound ports      | Cloudflare Tunnel; the Compose stack publishes no ports  |
 | Host hardening        | `infra/az/harden-vm.sh` (SSH keys only, ufw, sysctls)    |

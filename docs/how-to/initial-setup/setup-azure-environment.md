@@ -64,7 +64,7 @@ Create these as `dsv-admin01` unless noted. See
       and Storage service endpoints, public IP, NIC.
 - [ ] **Key Vault:** `kv-dsv-<env>01` with purge protection, firewall, and
       roles for the identity and operators.
-- [ ] **Secrets (as `dsv-ops01`):** the four generated passwords plus
+- [ ] **Secrets (as `dsv-ops-<env>01`):** the four generated passwords plus
       `dsv-tunnel-token`.
 - [ ] **Storage:** `stdsv<env>01` and the `dinesafe` container, with
       versioning, soft delete, and the identity's data role.
@@ -77,7 +77,7 @@ Create these as `dsv-admin01` unless noted. See
 <!-- prettier-ignore -->
 > [!TIP]
 > `infra/az/setup-az-vms.sh infra` (as `dsv-admin01`) and
-> `infra/az/setup-az-vms.sh secrets` (as `dsv-ops01`) script most of the
+> `infra/az/setup-az-vms.sh secrets` (as `dsv-ops-<env>01`) script most of the
 > resource group, network, identity, and vault steps.
 
 ## 5. Source and images

@@ -175,11 +175,11 @@ run "github_actions_power_the_vms_in_this_rg_only" {
   }
   assert {
     condition     = azurerm_role_assignment.github_vm_power.role_definition_name == "Virtual Machine Contributor"
-    error_message = "GitHub Actions gets Virtual Machine Contributor on stg, to deploy with Run Command"
+    error_message = "GitHub Actions gets Virtual Machine Contributor to deploy with Run Command"
   }
 }
 
-run "github_actions_only_starts_and_stops_prod" {
+run "github_actions_snapshot_prod_only" {
   command = plan
 
   variables {
@@ -187,8 +187,17 @@ run "github_actions_only_starts_and_stops_prod" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.github_vm_power.role_definition_name == "Desktop Virtualization Power On Off Contributor"
-    error_message = "On prod, GitHub Actions gets no role that can run commands on the VM"
+    condition     = azurerm_role_assignment.github_snapshots[0].role_definition_name == "Disk Snapshot Contributor"
+    error_message = "On prod, GitHub Actions can snapshot the OS disk before a deploy"
+  }
+}
+
+run "github_actions_no_snapshots_on_stg" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_role_assignment.github_snapshots) == 0
+    error_message = "stg has no backups, so GitHub Actions gets no snapshot role"
   }
 }
 
