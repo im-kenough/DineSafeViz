@@ -7,8 +7,8 @@
    - version to release = the versiion you just bumped
    - click Run workflow
 3. Review and test prod deployment
-   - run PIV script (TBD)  #298
-   - verify prod deployment
+   - run `scripts/piv.sh prod01`
+   - continue only after `result: PASS`
 
 4. Sign off and publish release
    - set the release notes from draft to publish
@@ -78,13 +78,18 @@ gh run watch <run-id>        # wait for it to finish
 
 ## 3. Verify
 
-- `https://dinesafeviz.com`: the map loads with inspection data.
-- `https://dinesafeviz.com/analytics/`: Grafana loads.
-- `systemctl list-timers dsv-pipeline.timer` on the VM shows the next run.
+From your workstation, on an up-to-date `main`:
+
+```bash
+scripts/piv.sh prod01
+```
+
+- Publish only after it ends with `result: PASS`.
+- If a check fails, see [Verify an environment](../test/verify-an-environment.md#fix-common-fails).
 
 ## 4. Publish the release
 
-Only after step 3 passes:
+Only after step 3 ends with `result: PASS`:
 
 ```bash
 gh workflow run rel-prod.yml -f release_version=0.5.0
