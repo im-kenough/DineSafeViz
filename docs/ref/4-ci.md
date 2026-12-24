@@ -27,7 +27,7 @@ workflow's uploads.
 | File                                    | Name            | Triggers                           | Does                                                  |
 | --------------------------------------- | --------------- | ---------------------------------- | ----------------------------------------------------- |
 | `.github/workflows/ci.yml`              | CI              | PR, push to `main`, `v*` tag, manual | Lints, tests, reviews new dependencies, and builds and scans the owned images; on a push or manual run, publishes them |
-| `.github/workflows/code-scanning.yml`   | Code scanning   | PR, push to `main`, weekly, manual | Runs CodeQL and reports every Trivy IaC finding       |
+| `.github/workflows/code-scanning.yml`   | Code scanning   | PR, push to `main`, weekly, manual | Runs CodeQL; on push and weekly, reports every Trivy IaC finding |
 | `.github/workflows/rescan-images.yml`   | Rescan images   | Weekly, manual                     | Rescans the published and pinned upstream images      |
 | `.github/workflows/dast.yml`            | DAST            | App PRs, push to `main`, weekly, manual | Starts the stack on the runner and runs the OWASP ZAP baseline scan ([Testing](9-testing.md)) |
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
@@ -58,7 +58,7 @@ ruleset requires the check by its job name alone, so renaming a job in
 | `Build and scan (<image>)`    | `ci.yml`            | Docker Buildx, Trivy    | A Dockerfile that doesn't build, or fixable `CRITICAL` vulnerabilities in an image |
 | `Browser tests`               | `ci.yml` (app changes only, not required yet) | pytest-playwright, Chromium | A broken user flow on the CI dataset ([Testing](9-testing.md)) |
 | `CodeQL (<language>)`         | `code-scanning.yml` | CodeQL                  | Python and Actions alerts, set in the ruleset      |
-| `Trivy IaC`                   | `code-scanning.yml` | Trivy config            | Never fails; reports every severity                |
+| `Trivy IaC`                   | `code-scanning.yml` (push, weekly) | Trivy config | Never fails; reports every severity      |
 
 - **Lint:** `ruff.toml` lists the rules explicitly, so a Ruff upgrade can't
   change them. Tests are exempt from the Bandit (`S`) rules, because they run
@@ -139,7 +139,7 @@ refers to:
 | ------------------------------------- | ------------------------------------------ | ------------------------------------------------------------ |
 | `lint` (Lint)                         | PR, push                                   | Runs the linters and zizmor                                  |
 | `secret-scan` (Secret scan)           | PR, push                                   | Scans the full git history with gitleaks                     |
-| `iac-scan` (IaC scan)                 | PR, push                                   | Trivy config `CRITICAL` gate and hadolint                    |
+| `iac-scan` (IaC scan)                 | PR, push                                   | Trivy config full table and `CRITICAL` gate, and hadolint    |
 | `test` (Test (<suite>))               | PR, push                                   | Runs one pytest suite per matrix leg: `repo`, `dsv-app`, `dsv-pipeline` |
 | `changes` (Detect app changes)        | PR, push                                   | Sets `app=true` when `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed |
 | `e2e` (Browser tests)                 | PR, push, when `changes` says `app=true`   | Runs `scripts/e2e.sh run --ci-dataset`; uploads `tests/e2e/.artifacts/` on failure |
