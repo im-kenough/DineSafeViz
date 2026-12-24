@@ -27,7 +27,9 @@ usage() {
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Prints the stack's state, then the logs of every failed service plus any
-# services named as arguments, and exits 1.
+# services named as arguments, and exits 1. With DSV_DEPLOY_LOGS=off (set by
+# ci.yml, whose job log is public) it names the services but keeps their logs,
+# which hold visitors' addresses and searches, on the VM.
 fail() {
   error "FAILED. Current state:"
   docker compose ps -a >&2 || true
@@ -38,6 +40,10 @@ fail() {
                       or (.State == "exited" and .ExitCode != 0))
              | .Service' 2>/dev/null) || true
   for svc in $failed "$@"; do
+    if [[ ${DSV_DEPLOY_LOGS:-on} == off ]]; then
+      error "see the logs on the VM: docker compose logs --tail 50 $svc"
+      continue
+    fi
     echo "----- logs: $svc -----" >&2
     docker compose logs --no-color --tail 50 "$svc" >&2 || true
   done
@@ -93,6 +99,18 @@ SQL
   then
     warn "couldn't warm the search cache; the first searches may be slow"
   fi
+}
+
+# Sets Grafana's admin password to the one in .env. Grafana reads that setting
+# only when it first creates its database, so without this a password rotated
+# in Key Vault never replaces the old one. The password goes in on stdin, which
+# keeps it out of the process list. The command prints its whole startup log to
+# stdout, so that's dropped.
+set_grafana_admin_password() {
+  # shellcheck disable=SC2016 # $GF_* expands inside the container
+  docker compose exec -T dsv-analytics sh -c \
+    'printf "%s\n" "$GF_SECURITY_ADMIN_PASSWORD" | grafana cli admin reset-admin-password --password-from-stdin' \
+    >/dev/null || fail dsv-analytics
 }
 
 # Removes the untagged dsv images that each rebuild leaves behind. Both
@@ -181,6 +199,7 @@ $dirty"
   docker compose --profile pipeline pull --quiet
   start_stack --no-build
   load_data "$env_name"
+  set_grafana_admin_password
   warm_search_cache
 
   # 6. Smoke test: start_stack checked nginx reaches the app, and its

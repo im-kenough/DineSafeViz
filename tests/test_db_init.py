@@ -5,9 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from db_helpers import (
-    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, docker, migrate, migrated_db, psql, run_migration, start_db,
+    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, run_migration, start_db,
     wait_ready,
 )
+from helpers import host_env, run
 
 SET_PASSWORDS = DB_DIR / "set-passwords.sh"
 
@@ -182,6 +183,12 @@ def test_grafana_role_can_read(ready_db, table):
     "UPDATE inspections SET severity = 'x'",
     "DELETE FROM load_log",
     "CREATE TABLE sneaky (id int)",
+    # Postgres lets every role do these unless migrations/005 takes them away.
+    "CREATE TEMP TABLE inspections (id int)",
+    "SELECT pg_advisory_lock(1)",
+    "SELECT pg_try_advisory_xact_lock_shared(1)",
+    "SELECT lo_create(0)",
+    "SELECT lo_from_bytea(0, 'x')",
 ])
 def test_grafana_role_can_do_nothing_else(ready_db, sql):
     result = login(ready_db, "dinesafe_grafana", GRAFANA_PW, sql)
@@ -195,6 +202,40 @@ def test_grafana_role_limits(ready_db):
         "SELECT rolconfig, rolconnlimit FROM pg_roles WHERE rolname = 'dinesafe_grafana'",
     )
     assert result.stdout.strip() == "{statement_timeout=10s}|5"
+
+
+# A role can change its own stored settings, for every database or just this one.
+def test_migrations_clear_settings_the_grafana_role_stored(own_db):
+    for sql in (
+        "ALTER ROLE dinesafe_grafana SET search_path = 'nowhere'",
+        "ALTER ROLE dinesafe_grafana SET statement_timeout = 0",
+        "ALTER ROLE dinesafe_grafana IN DATABASE dinesafe SET statement_timeout = 0",
+    ):
+        result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
+        assert result.returncode == 0, result.stderr
+    assert migrate(own_db).returncode == 0
+    result = psql(own_db, "SELECT setconfig FROM pg_db_role_setting WHERE setrole = 'dinesafe_grafana'::regrole")
+    assert result.stdout.strip() == "{statement_timeout=10s}"
+
+
+# A role can also change its own password. pg_hba.conf lets Grafana's address
+# in without one, so that can't break the dashboard.
+def test_vm_pg_hba_needs_no_password_from_grafana_only(db):
+    name = db(ROLE_PASSWORDS)
+    assert wait_ready(name), docker("logs", name).stderr
+    # psql() connects from the container's own address: use it as Grafana's.
+    hba = (DB_DIR / "pg_hba.conf").read_text()
+    assert "172.30.10.30/32" in hba
+    hba = hba.replace("172.30.10.30/32", f"{container_ip(name)}/32")
+    write = run(["docker", "exec", "-i", name, "sh", "-c", 'cat >"$PGDATA/pg_hba.conf"'], host_env(), input=hba)
+    assert write.returncode == 0, write.stderr
+    docker("restart", name)
+    container_ip.cache_clear()  # a restart can change the address
+    assert wait_ready(name), docker("logs", name).stderr
+    assert login(name, "dinesafe_grafana", "not-the-password").returncode == 0
+    for role in ("dinesafe_app", "dinesafe_migrator", "test_superuser"):
+        assert login(name, role, "not-the-password").returncode != 0
+    assert login(name, "dinesafe_app", APP_PW).returncode == 0
 
 
 # Visitors' search terms are in the app's query text.

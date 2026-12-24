@@ -187,6 +187,13 @@ def test_dashboard_queries_take_values_from_variables():
             assert not re.search(r"'\$\{?\w+", sql), f"panel {panel['title']!r}"
 
 
+def test_dashboard_queries_name_the_schema():
+    # So a session's search_path or a temporary table can't change what they read.
+    for panel in _all_panels(_dashboard()):
+        for target in panel.get("targets", []):
+            assert re.findall(r"FROM\s+(\w\S*)", target["rawSql"])[0] == "public.inspections", panel["title"]
+
+
 def test_dashboard_queries_per_load():
     # Each panel with targets runs once per option of every variable it, or
     # the row it sits in, repeats on. Panels inside collapsed rows count too.

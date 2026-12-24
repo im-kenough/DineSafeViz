@@ -1,8 +1,12 @@
 """Static checks of the systemd units in deploy/systemd."""
 import configparser
+import os
 import re
+import shlex
 
-from helpers import ROOT
+import pytest
+
+from helpers import ROOT, run
 
 UNITS = ROOT / "deploy" / "systemd"
 
@@ -41,6 +45,28 @@ def test_imds_block_drops_metadata_and_wireserver_from_containers():
     assert "DOCKER-USER" in start
     assert svc["Unit"]["PartOf"] == "docker.service"
     assert svc["Install"]["WantedBy"] == "docker.service"
+
+
+def test_imds_block_covers_docker_starting_and_stopping():
+    svc = unit("dsv-imds-block.service")
+    # Up before Docker starts any container, and never taken down.
+    assert svc["Unit"]["Before"] == "docker.service"
+    assert "After" not in svc["Unit"] and "Requires" not in svc["Unit"]
+    assert "ExecStop" not in svc["Service"]
+
+
+@pytest.mark.parametrize("failing, ok", [("nothing", True), ("169.254.169.254", False), ("168.63.129.16", False)])
+def test_imds_block_fails_when_a_rule_is_not_added(tmp_path, failing, ok):
+    # A fake iptables with no rules yet, that can't add the rule for $FAILING.
+    fake = tmp_path / "iptables"
+    fake.write_text('#!/bin/sh\necho "$*" >>"$FAKE_LOG"\ncase "$*" in *" -C "*) exit 1;; *" -I "*"$FAILING"*) exit 1;; esac\n')
+    fake.chmod(0o755)
+    log = tmp_path / "log"
+    cmd = shlex.split(unit("dsv-imds-block.service")["Service"]["ExecStart"].replace("$$", "$"))
+    result = run(cmd, {"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_LOG": str(log), "FAILING": failing})
+    assert (result.returncode == 0) == ok
+    # Docker may not have made its chain yet.
+    assert "-N DOCKER-USER" in log.read_text().splitlines()[0]
 
 
 def test_shell_variables_are_escaped_from_systemd():

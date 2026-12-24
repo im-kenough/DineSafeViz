@@ -350,6 +350,37 @@ def test_failed_warm_up_only_warns(vm_repo):
     assert "warm" in result.stderr
 
 
+# Grafana reads its admin password setting only when it creates its database.
+def test_grafana_admin_password_is_set_on_every_vm_deploy(vm_repo):
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    [reset] = [line for line in lines if "reset-admin-password" in line]
+    assert reset.startswith("docker compose exec -T dsv-analytics ")
+    assert "--password-from-stdin" in reset
+    assert "grafana-secret-4" not in log.read_text()
+    assert first(lines, "docker compose up") < lines.index(reset)
+
+
+def test_failed_grafana_password_reset_fails_the_deploy(vm_repo):
+    repo, env, _ = vm_repo
+    result = deploy(repo, env | {"FAKE_GRAFANA_RESET_EXIT": "1"}, "stg", "main")
+    assert result.returncode == 1
+    assert "fake logs for dsv-analytics" in result.stderr
+
+
+# The CD job's log is public, and container logs hold visitors' addresses and searches.
+def test_deploy_logs_off_keeps_container_logs_on_the_vm(vm_repo):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"FAKE_UP_EXIT": "1", "DSV_DEPLOY_LOGS": "off",
+        "FAKE_PS_JSON": '{"Service":"dsv-app","State":"running","ExitCode":0,"Health":"unhealthy"}',
+    }, "stg", "main")
+    assert result.returncode == 1
+    assert "fake logs" not in result.stderr
+    assert not ran(calls(log), "docker compose logs")
+    assert "docker compose logs --tail 50 dsv-app" in result.stderr
+
+
 # Review focus 5: compose run --rm leaves no container using the pipeline
 # image, so prune -a deletes it.
 def test_pipeline_image_is_pulled_again_after_prune(vm_repo):

@@ -18,6 +18,15 @@ BEGIN
 END
 $$;
 
+-- A role can change its own stored settings, so clear them all first: those
+-- for every database, and those for this one, which take priority.
+ALTER ROLE dinesafe_grafana RESET ALL;
+DO $$
+BEGIN
+    EXECUTE format('ALTER ROLE dinesafe_grafana IN DATABASE %I RESET ALL', current_database());
+END
+$$;
+
 -- Caps every dashboard query and the connections Grafana can hold.
 ALTER ROLE dinesafe_grafana CONNECTION LIMIT 5;
 ALTER ROLE dinesafe_grafana SET statement_timeout = '10s';

@@ -96,6 +96,7 @@ These rules decide what ingest downloads, accepts, and uploads.
 | Download historical | No `historical/` folder has `_SUCCESS`, or `--historical`.                                                                                                                            |
 | Unzip               | Every `.csv` in the ZIP, flattened to its base name. Other files are skipped.                                                                                                         |
 | Validate            | Every file, before any upload: mapped headers present, UTF-8 or cp1252, at least 50,000 recent rows and 1,000 rows per historical file. Values aren't checked.                        |
+| Check the date      | CKAN's recent `last_modified` must be readable and at most a day ahead, or fail. A wrong date already stored on the newest blob counts as no date, so new data still comes in.          |
 | Skip duplicates     | Doesn't upload a recent file whose MD5 matches the newest blob. Moves that blob's `source_last_modified` forward instead, so the next run doesn't download it again.                  |
 | Upload order        | Historical CSVs, `_SUCCESS`, recent CSV, then prune. No recent upload, no prune.                                                                                                      |
 | Integrity           | `Content-MD5` on every upload, so Blob rejects a corrupted body. `If-None-Match: *`, so an upload never replaces a blob.                                                              |

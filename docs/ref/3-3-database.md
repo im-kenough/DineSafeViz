@@ -130,6 +130,14 @@ Four roles. The pipeline and readers never use the superuser.
 | `dinesafe_app`                         | `SELECT`                     | `statement_timeout = 10s`. Default privileges grant it `SELECT` on future tables. |
 | `dinesafe_grafana`                     | `SELECT`                     | Grafana's role. `statement_timeout = 10s`, 5 connections. Can't see the app's query text. |
 
+- `migrations/005` takes away rights Postgres gives every role by default:
+  temporary tables, large objects, and advisory locks. Only
+  `dinesafe_migrator` gets back the locks that loads use.
+- On the VMs, `src/dsv-db/pg_hba.conf` lets `dinesafe_grafana` in without a
+  password, from Grafana's fixed address only. A role can change its own
+  password, and this way that can't break the dashboard.
+- A role can also change its own stored settings. `migrations/004` resets
+  `dinesafe_grafana`'s on every deploy and load.
 - `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
   password, since `set-passwords.sh` doesn't rerun. Set it once, from
   `DSV_DB_GRAFANA_PASSWORD`:

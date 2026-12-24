@@ -76,6 +76,17 @@ def test_failed_stats_query_is_not_rerun_by_each_waiting_page(empty_stats_cache)
     assert mock_connect.call_count == 1
 
 
+def test_date_python_cannot_read_does_not_break_every_page(client, empty_stats_cache):
+    """psycopg2 raises ValueError for a date past year 9999. The page falls
+    back, and the next one doesn't run the query again."""
+    conn = stats_conn(0, None, None)
+    conn.cursor.return_value.fetchone.side_effect = ValueError("year must be in 1..9999, not 20245")
+    with patch("app.psycopg2.connect", return_value=conn):
+        assert client.get("/").status_code == 200
+        assert client.get("/no-such-page").status_code == 404
+    assert conn.cursor.return_value.execute.call_count == 1
+
+
 def test_stats_query_is_retried_after_a_failure_pause(empty_stats_cache):
     app_module._stats_cache["failed_at"] = (
         datetime.now() - app_module._STATS_RETRY_AFTER - timedelta(seconds=1))

@@ -172,6 +172,44 @@ def test_refresh_with_a_far_too_early_date_keeps_the_history(conn, store, tmp_pa
     assert count(conn, "SELECT count(*) FROM load_log") == 1
 
 
+# A wrong date can also be close enough to pass the check above. The history
+# it cuts off isn't in the recent CSV, so nothing would put it back.
+def history_and_a_wrong_date(store, tmp_path):
+    """Adds 5 historical rows from 2021, and returns recent rows of which one is wrongly dated before them."""
+    store.put(HIST + "dinesafe_hist_2021.csv",
+              csv_bytes(historical_csv, [historical_row(est_id, "2021-06-01") for est_id in
+                                          ("10500438", "10657713", "10752656", "10771847", "10699176")],
+                        tmp_path, "h21.csv"))
+    return [recent_row(HASHTAG, "2021-05-01"), *(recent_row(RODEO, f"2026-04-{day}") for day in range(10, 18))]
+
+
+def test_refresh_with_a_slightly_early_date_keeps_the_history(conn, store, tmp_path):
+    rows = history_and_a_wrong_date(store, tmp_path)
+    pipeline.load(store, conn)
+    add_new(store, tmp_path, rows)
+    with pytest.raises(DataError, match="7 historical rows.*2021-05-01"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections") == 8
+
+
+def test_seed_with_a_wrong_early_date_is_refused(conn, store, tmp_path):
+    add_new(store, tmp_path, history_and_a_wrong_date(store, tmp_path))
+    with pytest.raises(DataError, match="historical rows.*2021-05-01"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections") == 0
+
+
+def test_date_python_cannot_read_keeps_the_old_data(conn, store, tmp_path):
+    pipeline.load(store, conn)
+    add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10"), recent_row(HASHTAG, "20245-04-21")])
+    with pytest.raises(DataError, match="20245-04-21"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT max(inspection_date) FROM inspections") == datetime.date(2023, 11, 10)
+
+
 def test_force_reloads_the_current_file(conn, store):
     pipeline.load(store, conn)
     assert pipeline.load(store, conn, force=True) == "refresh"
