@@ -4,8 +4,9 @@
 # release is published later by hand with rel-prod.yml. A manual run (or one
 # started by rel-promote.yml) on a v* tag publishes images the same way.
 # Tags: main gets `main` and `sha-<7>`; v* tags get `X.Y.Z` and `X.Y`.
-# CodeQL and the full Trivy IaC report are in code-scanning.yml, and the weekly
-# rescan of published images is in rescan-images.yml.
+# CodeQL and the Trivy IaC upload to Security > Code scanning are in
+# code-scanning.yml, and the weekly rescan of published images is in
+# rescan-images.yml.
 # Details: docs/archived/docs/explanation/azure-vm/ci-cd.md
 name: CI
 
@@ -95,15 +96,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Terraform and Dockerfile misconfigurations. Only CRITICAL blocks the
-      # merge (and so the image push); code-scanning.yml reports everything.
-      - name: Fail on CRITICAL IaC misconfigurations (Trivy)
+      # Terraform and Dockerfile misconfigurations, scanned once to JSON. The
+      # next two steps read that file: a table of every finding, then the gate
+      # where only CRITICAL blocks the merge (and so the image push). The
+      # action puts trivy on the PATH for them.
+      - name: Scan IaC misconfigurations (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
-          severity: CRITICAL
-          exit-code: "1"
+          format: json
+          output: trivy-config.json
+          exit-code: "0"
+      - name: List all IaC misconfigurations
+        run: trivy convert --format table --exit-code 0 trivy-config.json
+      - name: Fail on CRITICAL IaC misconfigurations
+        run: trivy convert --format table --severity CRITICAL --exit-code 1 trivy-config.json
       # Official prebuilt image, pinned by digest. It has no entrypoint, so the
       # binary is named in args. Dependabot only updates action refs, not
       # docker:// images, so bump this one by hand. Info-level notes print in
