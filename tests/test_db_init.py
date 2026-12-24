@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from db_helpers import (
-    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, run_migration, set_passwords,
+    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, replace_inspections, run_migration, set_passwords,
     start_db, wait_ready,
 )
 from helpers import host_env, run
@@ -157,6 +157,26 @@ def test_app_role_lookups_use_search_indexes(ready_db, where, index):
     result = login(ready_db, "dinesafe_app", APP_PW, sql)
     assert result.returncode == 0, result.stderr
     assert index in result.stdout
+
+
+# Every column the dashboard's top four panels read is in the index, so
+# Postgres never opens the table. Only VACUUM lets it skip the table.
+@pytest.mark.parametrize("query", [
+    "SELECT DISTINCT establishment_id, inspection_date FROM inspections WHERE {dates}",
+    "SELECT bool_or(establishment_status = 'Pass') FROM inspections WHERE {dates}"
+    " GROUP BY establishment_id, inspection_date",
+])
+def test_dashboard_queries_read_only_the_index(own_db, query):
+    replace_inspections(
+        own_db, ["establishment_id", "inspection_date", "establishment_status"],
+        [(f"id-{n}", f"20{n:02}-06-01", "Pass") for n in range(10, 26)],
+    )
+    assert psql(own_db, "VACUUM (ANALYZE) inspections").returncode == 0
+    query = query.format(dates="inspection_date BETWEEN '2011-01-01' AND '2025-12-31'")
+    sql = f"SET enable_seqscan = off; SET enable_bitmapscan = off; EXPLAIN {query}"
+    result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
+    assert result.returncode == 0, result.stderr
+    assert "Index Only Scan using inspections_date_establishment_status_idx" in result.stdout
 
 
 # Grafana's anonymous viewers query as dinesafe_grafana, not dinesafe_app.

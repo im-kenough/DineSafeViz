@@ -143,6 +143,7 @@ loaded with a frozen copy of the dev database's real data.
 | `tests/e2e/test_inspections.py` | UC-USR-01 | expand every month on the inspections page; step back a quarter and forward again |
 | | | pick a quarter from the top bar's Inspections menu |
 | `tests/e2e/test_dashboard.py` | UC-USR-02 | open the dashboard and see the Grafana panels load |
+| | | pick a 15-year range and see data in the top four panels |
 | `tests/e2e/test_search.py` | UC-USR-03 | search from the home page and see result cards, status badges and map pins |
 | | | search from the top bar on another page |
 | | | a one-letter search shows a hint, not an error |
