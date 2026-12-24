@@ -5,6 +5,10 @@ FROM python:3.14.11-alpine3.24@sha256:648478d95d4e8bc6962522ad90027fbef3ffce2cfe
 # Prints logs right away with no buffering so docker logs sees them
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
+# Security remediation: update the Alpine system packages, since the pinned
+# base image carried HIGH CVEs (busybox, ssl_client, sqlite-libs) in image scans.
+RUN apk upgrade --no-cache
+
 # Create a nonroot user and group with a fixed UID/GID, so the app doesn't run as root
 RUN addgroup -S -g 65532 nonroot \
  && adduser -S -D -H -u 65532 -G nonroot nonroot
