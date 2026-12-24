@@ -1,6 +1,9 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
 import os
 import shutil
+import signal
+import subprocess
+import time
 
 import pytest
 
@@ -359,6 +362,14 @@ def test_nginx_is_recreated_so_it_reads_the_new_config(vm_repo):
     assert recreate < first(lines, "docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/readyz")
 
 
+def test_postgres_rereads_pg_hba_on_every_deploy(vm_repo):
+    """Compose doesn't recreate dsv-db when only pg_hba.conf changed."""
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    assert first(lines, "docker compose up -d") < first(lines, "psql stdin: SELECT pg_reload_conf()")
+
+
 def test_search_cache_is_warmed_after_the_load(vm_repo):
     """A fresh load leaves search cold on a small VM: the first searches
     timed out with HTTP 500 on stg02."""
@@ -477,7 +488,36 @@ def test_failed_login_or_pull_changes_no_containers(vm_repo, fake):
     assert deploy(repo, env | {fake: "1"}, "stg", "main").returncode == 1
     lines = calls(log)
     assert not ran(lines, "docker compose up")
-    assert ran(lines, "docker logout dhi.io") == (fake == "FAKE_PULL_EXIT")
+    assert ran(lines, "docker logout dhi.io")
+
+
+# Ctrl-C, a stopped Run Command, and a dropped SSH session.
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_deploy_stopped_mid_pull_still_logs_out(vm_repo, tmp_path, sig):
+    repo, env, log = vm_repo
+    started = tmp_path / "pull-started"
+    proc = subprocess.Popen([str(repo / "scripts" / "deploy.sh"), "stg", "main"],
+                            env=env | {"FAKE_PULL_HANG": str(started)},
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        # Wait for the fake docker to say it is pulling, then interrupt it.
+        deadline = time.monotonic() + 30
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert started.exists(), "the fake docker never reached the pull"
+        os.killpg(proc.pid, sig)
+        proc.communicate(timeout=30)
+    finally:
+        # Never leave the script or the fake docker running if the test fails.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()  # reap it and close its pipes
+    assert proc.returncode != 0
+    lines = calls(log)
+    assert ran(lines, "docker logout dhi.io")
+    assert not ran(lines, "docker compose up")
 
 
 def test_failed_grafana_password_reset_fails_the_deploy(vm_repo):

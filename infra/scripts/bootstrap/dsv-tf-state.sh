@@ -62,12 +62,21 @@ enable_recovery() {
 
 # Lets only home IP $3 through storage account $2's firewall, in RG $1. The
 # IP is allowed before the rest are denied, so a rerun never locks you out.
+# IPs from earlier runs are removed.
 # After your IP changes, dsv-state-allow-home-ip.sh updates it.
 restrict_network() {
+  local allowed old
   az storage account network-rule add --subscription "$SUB" -g "$1" \
     --account-name "$2" --ip-address "$3" -o none
   az storage account update --subscription "$SUB" -g "$1" -n "$2" \
     --default-action Deny --bypass AzureServices -o none
+  allowed=$(az storage account network-rule list --subscription "$SUB" -g "$1" \
+    --account-name "$2" --query 'ipRules[].ipAddressOrRange' -o tsv)
+  for old in $allowed; do
+    [[ $old != "$3" ]] || continue
+    az storage account network-rule remove --subscription "$SUB" -g "$1" \
+      --account-name "$2" --ip-address "$old" -o none
+  done
   info "firewall allows only $3"
 }
 

@@ -2,3 +2,10 @@
 - name: Reload systemd
   ansible.builtin.systemd_service:
     daemon_reload: true
+
+# `enabled: true` skips a unit that's already enabled, so on a VM set up earlier
+# a changed [Install] section needs this to take effect. The systemd module
+# can't reenable.
+- name: Reenable the IMDS block
+  ansible.builtin.command: systemctl reenable dsv-imds-block.service # noqa: command-instead-of-module
+  changed_when: true

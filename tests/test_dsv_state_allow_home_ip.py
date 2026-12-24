@@ -33,6 +33,16 @@ def test_ip_already_allowed_changes_nothing(state_env):
     assert result.returncode == 0, result.stderr
     assert "already allows" in result.stdout
     assert not ran(calls(log), "az storage account network-rule add")
+    assert not ran(calls(log), "az storage account network-rule remove")
+
+
+def test_old_ip_is_removed_even_if_the_new_one_is_already_allowed(state_env):
+    """An earlier run can stop after adding the new IP, before removing the old one."""
+    script, env, log = state_env
+    result = run([script], env | {"FAKE_AZ_STATE_IPS": "203.0.113.7\n198.51.100.23"})
+    assert result.returncode == 0, result.stderr
+    removed = [line for line in calls(log) if line.startswith("az storage account network-rule remove")]
+    assert removed == [f"az storage account network-rule remove {RULE} 203.0.113.7 -o none"]
 
 
 def test_account_without_a_firewall_warns_and_goes_on(state_env):

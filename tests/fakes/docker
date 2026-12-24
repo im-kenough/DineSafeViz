@@ -92,6 +92,12 @@ wget exit 1}"
     if [[ $4 == run ]]; then
       exit "${FAKE_PIPELINE_EXIT:-0}"
     fi
+    # FAKE_PULL_HANG=<file> creates that file, then blocks until it is killed
+    # (60 s at most), so a test can wait for the file and interrupt the pull.
+    if [[ -n ${FAKE_PULL_HANG:-} ]]; then
+      touch "$FAKE_PULL_HANG"
+      command -p sleep 60 # the real sleep, not tests/fakes/sleep
+    fi
     exit "${FAKE_PULL_EXIT:-0}"
     ;;
   "login dhi.io")

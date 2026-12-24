@@ -1,11 +1,19 @@
 # Deploy to prod
 
 
-1. Bump the version in src/dsv-app/VERSION.txt
-2. Promote the release version: https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-promote.yml
-   - run workflow
-   - version to release = the versiion you just bumped
-   - click Run workflow
+1. Bump and promote the release version
+   - merge a PR that bumps both:
+     - src/dsv-app/VERSION.txt
+     - `dsv_ref` in infra/ansible/dsv/inventories/prod01/group_vars/all.yml
+   - https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-promote.yml
+     - run workflow
+     - version to release = the version you just bumped
+     - click Run workflow
+2. Approve the deploy. Until you do, prod keeps running the old version
+   - https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-deploy.yml
+     - open the waiting run
+     - Review deployments, tick `prod01`, click Approve and deploy
+     - wait for it to finish
 3. Review and test prod deployment
    - run `scripts/piv.sh prod01`
    - continue only after `result: PASS`
@@ -130,7 +138,7 @@ gh workflow run rel-deploy.yml -f release_version=0.4.0
 | `the checkout has local changes` | `git status` on the VM, then discard the changes. |
 | `pipeline: recent/ is empty` | `./scripts/pipeline.sh prod01 ingest` on the VM, then rerun. |
 | `pipeline: historical/ has no complete folder` | `./scripts/pipeline.sh prod01 ingest --historical`, then rerun. |
-| `a container reached IMDS` | `sudo systemctl restart dsv-imds-block`, then rerun. |
+| `a container reached IMDS` | `sudo systemctl restart dsv-imds-block`, then rerun. It restarts Docker too, so the site goes down briefly. |
 | `can't read dsv-dhi-...` or `can't log in to dhi.io` | Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/prod01.env`, run `infra/scripts/dsv-env.sh prod01 infra/scripts/dsv-put-dhi-login.sh`, then rerun. |
 | `failed to fetch anonymous token` for `dhi.io` | The first deploy that switches to these images still runs the old `deploy.sh`, which doesn't log in. The site hasn't changed. Rerun it once. |
 | Fails with `dsv-tunnel` logs | Check `dsv-tunnel-token` in `kv-dsv-prod01-cac-001`. |

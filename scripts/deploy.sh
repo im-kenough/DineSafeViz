@@ -75,18 +75,21 @@ check_out() {
 # Pulls every image for environment $1, including the pipeline's, which is in a
 # profile. dhi.io (Docker Hardened Images) refuses anonymous pulls, so this logs
 # in first with the login from Key Vault. It never goes in .env, and the logout
-# deletes it from ~/.docker, so it doesn't stay on the VM's disk. The token goes
-# in on stdin, which keeps it out of the process list.
+# deletes it from ~/.docker, so it doesn't stay on the VM's disk. The trap logs
+# out if the deploy is stopped before that (Ctrl-C, a dropped SSH session). The
+# token goes in on stdin, which keeps it out of the process list.
 pull_images() {
   local vault kv_token user token pulled=0
   vault=$(require_setting "deploy/$1.env" DSV_KEY_VAULT)
   kv_token=$(key_vault_token)
   user=$(key_vault_secret "$vault" dsv-dhi-username "$kv_token")
   token=$(key_vault_secret "$vault" dsv-dhi-token "$kv_token")
+  trap 'docker logout dhi.io >/dev/null || true' EXIT
   printf '%s' "$token" | docker login dhi.io --username "$user" --password-stdin >/dev/null \
     || die "can't log in to dhi.io. Check dsv-dhi-username and dsv-dhi-token in the env's Key Vault."
   docker compose --profile pipeline pull --quiet || pulled=1
   docker logout dhi.io >/dev/null || warn "couldn't log out of dhi.io"
+  trap - EXIT
   ((pulled == 0)) || die "couldn't pull the images. The running containers weren't changed."
 }
 
@@ -100,6 +103,9 @@ start_stack() {
   # pipeline.sh does this too; doing it here first makes a failed migration
   # fail the deploy, not just the load.
   set_up_db || fail dsv-db
+  # Compose doesn't recreate dsv-db when only pg_hba.conf changed, so make
+  # Postgres read it again. Open connections stay open.
+  db_psql -tA >/dev/null <<<"SELECT pg_reload_conf()" || fail dsv-db
   # nginx.conf is a single-file bind mount. git checkout replaces the file, and
   # a running nginx keeps reading the old one, so recreate it every time.
   docker compose up -d --wait --force-recreate --no-deps dsv-nginx || fail dsv-nginx dsv-analytics
