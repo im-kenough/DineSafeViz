@@ -75,6 +75,8 @@ jobs:
         with:
           scan-type: config
           scan-ref: .
+          # Old code that's no longer deployed.
+          skip-dirs: infra/z_archived
           format: sarif
           output: trivy-config.sarif
           exit-code: "0"
