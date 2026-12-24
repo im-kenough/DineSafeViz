@@ -67,7 +67,7 @@ add_swap_file(){
     echo ""
     echo "Adding swap file"
     # Skip creation if the swap file is already active so reruns don't fail.
-    if swapon --show=NAME --noheadings | grep -qx /swapfile; then
+    if grep -qx /swapfile < <(swapon --show=NAME --noheadings); then
         echo "/swapfile already active, skipping creation"
     else
         sudo fallocate -l 2G /swapfile
