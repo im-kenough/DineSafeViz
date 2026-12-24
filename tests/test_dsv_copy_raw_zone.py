@@ -52,6 +52,9 @@ def test_copies_each_recent_files_source_date(admin_env):
     lines = calls(log)
     assert ran(lines, "az storage blob list --auth-mode login --account-name stdsvprod01 -c dinesafe "
                       "--prefix recent/ --include m")
+    # The pipeline's own uploads have the capitalized name (see data.py).
+    query = next(line for line in lines if "--include m" in line)
+    assert "metadata.source_last_modified" in query and "metadata.Source_Last_Modified" in query
     updates = [line for line in lines if line.startswith("az storage blob metadata update")]
     dest = "az storage blob metadata update --auth-mode login --account-name stdsvprod01cac001 -c dinesafe"
     assert updates == [
