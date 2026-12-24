@@ -295,6 +295,36 @@ class TestBlobStore:
         assert req.get_method() == "PUT"
         assert req.get_header("X-ms-meta-source_last_modified") == "2026-10-12T09:14:00"
 
+    def test_metadata_survives_the_trip_through_real_http(self):
+        # urllib capitalizes header names as it sends them, and Azure keeps
+        # that spelling: source_last_modified is stored and listed as
+        # Source_Last_Modified. A real local server sees the names as sent.
+        stored = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_PUT(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                stored.update({key[len("x-ms-meta-"):]: value for key, value in self.headers.items()
+                               if key.lower().startswith("x-ms-meta-")})
+                self.send_response(201)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            sender = BlobStore("a", "dinesafe", "tok")
+            sender.container_url = f"http://127.0.0.1:{server.server_port}/dinesafe"
+            sender.upload(RECENT_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4,
+                          metadata={"source_last_modified": "2026-10-12T09:14:00"})
+            server.shutdown()
+        assert stored == {"Source_Last_Modified": "2026-10-12T09:14:00"}
+
+        reader, _ = self.store({("GET", LIST): listing({RECENT_BLOB: ("abc=", stored)})})
+        check_fresh(reader, now=NOW)  # fails if it can't find the date
+
     def test_upload_of_a_stream_without_length_is_refused(self):
         store, opener = self.store({})
         with pytest.raises(ValueError, match="length"):
