@@ -1,6 +1,9 @@
 # key-vault module: a Key Vault, RBAC roles for its officers and users, and
 # its secrets.
 
+# Accepted Trivy finding AZU-0016 (purge protection): prod turns it on. It's off
+# in stg, so a destroyed vault can be purged and rebuilt under the same name.
+#trivy:ignore:AZU-0016
 resource "azurerm_key_vault" "this" {
   name                          = var.name
   location                      = var.location
@@ -56,10 +59,14 @@ ephemeral "random_password" "secrets" {
   special  = false
 }
 
+# Accepted Trivy finding AZU-0017 (expiry date): nothing rotates these on a
+# schedule. Raise a secret's number in secret_versions to rotate it.
+#trivy:ignore:AZU-0017
 resource "azurerm_key_vault_secret" "this" {
   for_each     = toset(var.secret_names)
   name         = each.key
   key_vault_id = azurerm_key_vault.this.id
+  content_type = "text/plain"
   value_wo     = ephemeral.random_password.secrets[each.key].result
   # Terraform sends value_wo only when this number changes.
   value_wo_version = lookup(var.secret_versions, each.key, 1)

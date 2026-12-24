@@ -28,6 +28,9 @@ COPY --chown=nonroot:nonroot dinesafe_csv.py loader.py data.py pipeline.py ./
 
 USER nonroot:nonroot
 
+# Runs once and exits, so there's nothing to health check.
+HEALTHCHECK NONE
+
 # Entrypoint is the script that runs the pipeline, and it takes a subcommand as an argument.
 # scripts/pipeline.sh passes the subcommand: ingest, load, or run.
 ENTRYPOINT ["python3", "pipeline.py"]

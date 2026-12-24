@@ -30,6 +30,9 @@ COPY --chown=nonroot:nonroot . .
 # Run the app as nonroot user
 USER nonroot:nonroot
 
+# docker-compose.yml sets the health check, which replaces this line.
+HEALTHCHECK NONE
+
 # default command to run the app
 # start gunicorn with the config file and load the app module
 CMD ["gunicorn", "-c", "gunicorn.conf.py", "app:app"]

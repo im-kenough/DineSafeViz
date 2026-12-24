@@ -1,6 +1,13 @@
 # storage module: the raw-zone storage account and container, its lifecycle
 # rules, and the data roles on the container.
 
+# Accepted Trivy findings, so they don't show up in code scanning:
+# - AZU-0057 (logging): Log Analytics costs money, and only the pipeline uses this.
+# - AZU-0058 (geo-redundant copies): costs about twice as much as LRS.
+# - AZU-0060 (customer-managed key): Microsoft-managed keys already encrypt it.
+# - AZU-0061 (second encryption layer): can only be set at creation, so turning
+#   it on would delete and rebuild the account.
+#trivy:ignore:AZU-0057 trivy:ignore:AZU-0058 trivy:ignore:AZU-0060 trivy:ignore:AZU-0061
 resource "azurerm_storage_account" "this" {
   name                             = var.name
   resource_group_name              = var.resource_group_name

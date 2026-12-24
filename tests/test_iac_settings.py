@@ -73,6 +73,13 @@ def test_infra_scripts_use_terraforms_names(env_name):
     assert result.stdout.strip() == caf_name(env_name)
 
 
+def test_prod_key_vault_keeps_purge_protection_on():
+    # modules/key-vault ignores Trivy's warning about this for every env, so
+    # this test is what catches prod turning it off.
+    text = (TF_ENVS / "prod01" / "10-infra.tfvars").read_text()
+    assert re.search(r"^kv_purge_protection\s*=\s*true\b", text, re.M)
+
+
 def test_terraform_makes_the_secrets_fetch_secrets_reads():
     main = (ROOT / "infra/terraform/dsv/10-infra/main.tf").read_text()
     made = set(re.findall(r'^\s*"(dsv-[a-z-]+)",$', main, re.M))
