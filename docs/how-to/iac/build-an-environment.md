@@ -146,7 +146,7 @@ To check your settings without printing any secret, run
 
 ## Build the environment
 
-Run the three targets in order. Each Terraform step shows its plan and asks
+Run the steps in order. Each Terraform step shows its plan and asks
 you to type `yes` before it changes anything. A step with nothing to change
 asks nothing.
 
@@ -177,8 +177,16 @@ asks nothing.
    ```
 
    On a new environment's first deploy, the raw data zone is empty, so the
-   playbook runs the data pipeline once and then deploys again. After it
-   finishes, `https://stg01.dinesafeviz.com/` loads.
+   playbook runs the data pipeline once and then deploys again.
+
+4. Check that everything works:
+
+   ```bash
+   scripts/piv.sh stg01
+   ```
+
+   It ends with `result: PASS`. If a check fails, see
+   [Verify an environment](../test/verify-an-environment.md#fix-common-fails).
 
 ## Change something
 
