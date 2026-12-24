@@ -56,8 +56,8 @@ Deploys run `scripts/deploy.sh` on the VM. The stack restarts, so the site is
 unavailable for a short time during each deploy.
 
 - C1 (stg): the sysadmin deploys the latest `main` to stg for testing.
-- C2 (prod): the sysadmin takes an OS disk snapshot, and then deploys a
-  release tag (`vX.Y.Z`) that was verified on stg to prod.
+- C2 (prod): the sysadmin approves the deploy of a release tag (`vX.Y.Z`) that
+  was verified on stg. The workflow takes an OS disk snapshot first.
 
 ### UC-SYS-03: Refresh the database data
 
@@ -72,7 +72,7 @@ unavailable for a short time during each deploy.
 Backups are incremental snapshots of the prod VM's OS disk. Stg has no
 backups. Its data can be reloaded from the Blob raw zone.
 
-- C1 (backup): the sysadmin takes a snapshot before every prod deploy and
+- C1 (backup): `rel-deploy.yml` takes a snapshot before every prod deploy and
   keeps the newest three.
 - C2 (restore): the sysadmin creates a disk from a snapshot and swaps it in as
   the prod VM's OS disk to recover from data corruption or loss.

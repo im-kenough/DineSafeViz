@@ -25,7 +25,7 @@ ALLOWED_ROLES=(
   "Storage Blob Data Contributor"
   "Storage Blob Data Reader"
   "Virtual Machine Contributor"
-  "Desktop Virtualization Power On Off Contributor"
+  "Disk Snapshot Contributor"
 )
 
 # Who the SP may assign those roles to: 10-infra assigns them only to the

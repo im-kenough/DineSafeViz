@@ -1,11 +1,15 @@
 """Structural checks of the manual release-tag workflow (rel-promote.yml) and
 the ci.yml changes it relies on (manual runs on a v* tag publish images).
+The start-deploy job's wait for CI runs for real, with a fake gh.
 
 Reads the files as plain text (no YAML library in CI), matching lines by regex.
 """
+import os
 import re
 
-from helpers import ROOT, has_line, run_scripts
+import pytest
+
+from helpers import ROOT, has_line, run, run_scripts
 
 TEXT = (ROOT / ".github/workflows/rel-promote.yml").read_text()
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -34,7 +38,8 @@ def test_starts_with_comment_and_only_manual_trigger():
 def test_permissions_and_concurrency():
     assert has_line(TEXT, r"^permissions:\n  contents: read\n\n")
     assert has_line(TEXT, r"^    permissions:\n      contents: write\n      actions: write\n    \S")
-    assert len(re.findall(r"^    permissions:", TEXT, re.MULTILINE)) == 1
+    # Only the tagging job may write to the repo.
+    assert len(re.findall(r"^      contents: write$", TEXT, re.MULTILINE)) == 1
     assert has_line(TEXT, r"^concurrency: rel-promote$")
 
 
@@ -94,6 +99,38 @@ def test_starts_ci_on_tag_and_writes_summary():
     assert "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions" in script
     assert "${SHA}" in script
     assert step_index(r"gh api \"repos/\{owner\}/\{repo\}/git/refs\"") < step_index(r"gh workflow run")
+
+
+# --- start-deploy job -----------------------------------------------------------
+
+# Stands in for gh api: one line of $FAKE_RESULTS per call.
+FAKE_GH = """#!/usr/bin/env bash
+echo "$*" >>"$FAKE_LOG"
+sed -n "$(wc -l <"$FAKE_LOG")p" "$FAKE_RESULTS"
+"""
+
+
+@pytest.mark.parametrize("conclusion, ok", [("success", True), ("failure", False), ("cancelled", False)])
+def test_deploy_starts_only_after_ci_passes(tmp_path, conclusion, ok):
+    for name, text in {"gh": FAKE_GH, "sleep": "#!/usr/bin/env bash\n"}.items():
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+    # Two calls without a finished run, then the result.
+    (tmp_path / "results").write_text(f"\n\n{conclusion}\n")
+    script = next(s for s in run_scripts(TEXT) if "workflow_runs" in s)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RELEASE_VERSION": "1.2.3",
+           "FAKE_LOG": str(tmp_path / "log"), "FAKE_RESULTS": str(tmp_path / "results")}
+    result = run(["bash", "-c", script], env)
+    assert (result.returncode == 0) == ok, result.stdout
+    calls = (tmp_path / "log").read_text().splitlines()
+    assert len(calls) == 3
+    assert "ci.yml/runs?branch=v1.2.3&event=workflow_dispatch" in calls[0]
+
+
+def test_deploy_job_waits_for_tag_and_passes_version():
+    assert has_line(TEXT, r"^  start-deploy:\n    name: .*\n    needs: rel-promote$")
+    assert 'gh workflow run rel-deploy.yml --ref main -f release_version="${RELEASE_VERSION}"' in TEXT
+    assert step_index(r"workflow_runs\[0\]") < step_index(r"gh workflow run rel-deploy\.yml")
 
 
 # --- ci.yml --------------------------------------------------------------------

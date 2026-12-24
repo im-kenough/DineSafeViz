@@ -13,12 +13,13 @@ The key CI tasks of DineSafeViz are to:
 4. Rescan published and upstream images for newly disclosed vulnerabilities
 5. Keep dependencies current and draft release notes
 
-CI stops at GHCR. It never deploys. `scripts/deploy.sh` pulls a published tag
-onto a VM, and an operator runs it.
+`scripts/deploy.sh` on each VM pulls the published images. `ci.yml` runs it on
+stg after every push to `main`. `rel-deploy.yml` runs it on prod for a release,
+after you approve it.
 
 ## Workflows
 
-All automation lives in `.github/`. There are seven workflows and one
+All automation lives in `.github/`. There are several workflows and one
 Dependabot configuration. Each file name matches its workflow name in the
 Actions tab. CodeQL runs from `code-scanning.yml`, so GitHub's
 CodeQL default setup must stay off. While it's on, GitHub rejects the
@@ -32,7 +33,8 @@ workflow's uploads.
 | `.github/workflows/dast.yml`            | DAST            | App PRs, push to `main`, weekly, manual | Starts the stack on the runner and runs the OWASP ZAP baseline scan ([Testing](9-testing.md)) |
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
 | `.github/workflows/rel-notes-summary.yml` | Release notes summary | Manual, called by the release flow | Has Claude write a short grouped summary of the changes since the last `v*` tag |
-| `.github/workflows/rel-promote.yml`     | Release promote | Manual (`release_version`)         | Checks the version against `VERSION.txt` on `main`, tags `main` as `vX.Y.Z`, and starts `ci.yml` on the tag |
+| `.github/workflows/rel-promote.yml`     | Release promote | Manual (`release_version`)         | Checks the version against `VERSION.txt` on `main`, tags `main` as `vX.Y.Z`, starts `ci.yml` on the tag, and starts `rel-deploy.yml` once CI passes |
+| `.github/workflows/rel-deploy.yml`      | Release deploy  | Started by `rel-promote.yml`, manual (`release_version`) | Waits for your approval, snapshots the prod01 VM's OS disk, then deploys that version to it |
 | `.github/workflows/rel-prod.yml`        | Release prod    | Manual (`release_version`)         | Checks the tag, draft and images exist, adds the summary, and publishes the draft release |
 | `.github/dependabot.yml`                | n/a             | Weekly                             | Opens PRs for outdated dependencies                   |
 
@@ -217,7 +219,8 @@ To release (steps in [Deploy to prod](../how-to/deploy/deploy-prod.md)):
      pushes the `X.Y.Z` and `X.Y` images.
    - It never moves a tag. If CI fails, fix it on `main` and release a new
      patch version.
-3. Deploy that version to prod and verify it.
+   - When CI passes, it starts `rel-deploy.yml`.
+3. Approve the `rel-deploy.yml` run, then check the site.
 4. Run `rel-prod.yml` with the same `release_version`: it checks the tag,
    the draft and both images exist, puts the `rel-notes-summary.yml` summary
    on top of the notes, and publishes the draft.
@@ -252,7 +255,9 @@ These limits follow from the current workflows.
 
 ## Out of scope
 
-Continuous deployment isn't covered. Deploys are manual: an operator runs
-`scripts/deploy.sh` on the VM. For the deploy flow, see
+This page doesn't cover the deploy steps. See
+[Deploy to prod](../how-to/deploy/deploy-prod.md) and
+[Continuous delivery to stg](../how-to/deploy/continuous-delivery-stg.md). For
+the older design, see
 [CI and CD for the Azure VM deployment](../../docs/archived/docs/explanation/azure-vm/ci-cd.md).
 For the security controls at each stage, see [DevSecOps](5-devsecops.md).

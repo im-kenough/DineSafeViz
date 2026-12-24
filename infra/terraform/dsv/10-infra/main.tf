@@ -1,6 +1,6 @@
 # 10-infra stack: one env's base Azure resources. Resource group and lock,
 # network, VM identity, Key Vault, raw-zone storage, the VM maintenance
-# window, and the identity GitHub uses to start and stop the VMs.
+# window, and the identity GitHub uses to power the VMs and deploy to them.
 
 data "azurerm_client_config" "current" {}
 
@@ -174,8 +174,8 @@ resource "azurerm_role_assignment" "operators_vm_contributor" {
 }
 
 # ---------------------------------------------------------------------------
-# GitHub Actions VM power: an Entra app that GitHub Actions logs in as with
-# OIDC (no stored secret). It may only start and stop VMs in this env's RG.
+# GitHub Actions VM access: an Entra app that GitHub Actions logs in as with
+# OIDC (no stored secret). It may only manage VMs in this env's RG.
 #
 # Each env's stack makes its own app, trusted only from the GitHub Environment
 # named after the env. A token stolen from env X's GitHub Environment can then
@@ -202,13 +202,23 @@ resource "azuread_application_federated_identity_credential" "github_vm_power" {
   subject        = "repo:${var.github_repository}:environment:${var.env}"
 }
 
-# On this env's RG only, never the subscription. stg needs Virtual Machine
-# Contributor, because ci.yml deploys to it with Run Command. prod is only
-# started and stopped, so it gets Azure's built-in role for that, which can't
-# run commands on the VM.
+# On this env's RG only, never the subscription. It needs Virtual Machine
+# Contributor because ci.yml (stg) and rel-deploy.yml (prod) deploy with Run
+# Command, which runs as root on the VM. On prod, the GitHub Environment's
+# required reviewer approves every run before it can log in.
 resource "azurerm_role_assignment" "github_vm_power" {
   scope                = azurerm_resource_group.this.id
-  role_definition_name = startswith(var.env, "prod") ? "Desktop Virtualization Power On Off Contributor" : "Virtual Machine Contributor"
+  role_definition_name = "Virtual Machine Contributor"
+  principal_id         = azuread_service_principal.github_vm_power.object_id
+  principal_type       = "ServicePrincipal"
+}
+
+# rel-deploy.yml snapshots the prod VM's OS disk before each deploy. Virtual
+# Machine Contributor can't make snapshots. stg has no backups.
+resource "azurerm_role_assignment" "github_snapshots" {
+  count                = startswith(var.env, "prod") ? 1 : 0
+  scope                = azurerm_resource_group.this.id
+  role_definition_name = "Disk Snapshot Contributor"
   principal_id         = azuread_service_principal.github_vm_power.object_id
   principal_type       = "ServicePrincipal"
 }

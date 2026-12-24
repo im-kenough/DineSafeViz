@@ -167,7 +167,7 @@ the raw zone is the source for every rebuild.
 | Database volume destroyed        | The next deploy is a first deploy, so it seeds.                      |
 | Transform bug in historical rows | Empty `inspections`, then `load` to reseed. No script does this yet. |
 
-- Prod also takes a manual OS disk snapshot before each deploy.
+- `rel-deploy.yml` also takes an OS disk snapshot of prod before each deploy.
 - A new `historical/` folder triggers a reseed on the next load. Refreshes
   never read `historical/`.
 

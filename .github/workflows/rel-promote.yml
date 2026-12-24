@@ -1,5 +1,6 @@
 # Manually tags main with a release version (v<X.Y.Z>) from the Actions tab,
-# then starts CI on that tag so it publishes the X.Y.Z and X.Y images.
+# then starts CI on that tag so it publishes the X.Y.Z and X.Y images. Once CI
+# passes, it starts rel-deploy.yml, which snapshots prod and deploys to it.
 # Every check runs before the tag is made: the version format, that main's
 # src/dsv-app/VERSION.txt matches it, and that the tag doesn't exist yet.
 # It never deletes or moves a tag.
@@ -89,4 +90,43 @@ jobs:
             echo "### Tagged v${RELEASE_VERSION}"
             echo "- Commit: ${SHA}"
             echo "- CI run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A separate job, so if CI fails you can rerun CI, then rerun only this job.
+  start-deploy:
+    name: Wait for CI, then start the prod deploy
+    needs: rel-promote
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # actions: write reads the CI run and starts the deploy.
+    permissions:
+      actions: write
+    env:
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # The newest manual CI run on the tag is the one the job above started.
+      # It can take a few seconds to show up; until then the result is empty.
+      - name: Wait for CI on the tag to pass
+        run: |
+          set -euo pipefail
+          runs="repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=v${RELEASE_VERSION}&event=workflow_dispatch&per_page=1"
+          result=""
+          while [[ -z "${result}" ]]; do
+            sleep 20
+            result="$(gh api "${runs}" --jq '.workflow_runs[0] | select(.status == "completed") | .conclusion')" || result=""
+          done
+          if [[ "${result}" != "success" ]]; then
+            echo "::error::CI on v${RELEASE_VERSION} ended with '${result}', so nothing was deployed."
+            exit 1
+          fi
+
+      - name: Start the prod deploy
+        run: |
+          set -euo pipefail
+          gh workflow run rel-deploy.yml --ref main -f release_version="${RELEASE_VERSION}"
+          {
+            echo "### Started the prod deploy of v${RELEASE_VERSION}"
+            echo "Approve it here: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/rel-deploy.yml"
           } >> "$GITHUB_STEP_SUMMARY"
