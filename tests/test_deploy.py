@@ -124,6 +124,28 @@ def test_bad_digest_stops_before_changing_anything(vm_repo, bad_digest):
     assert not (repo / ".env").exists()
 
 
+# The deploy workflows verify the images' signatures, then pass their digests here.
+@pytest.mark.parametrize("name", ["DSV_VERIFIED_APP_DIGEST", "DSV_VERIFIED_PIPELINE_DIGEST"])
+def test_an_image_other_than_the_verified_one_stops_before_changing_anything(vm_repo, name):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {name: "sha256:" + "c" * 64}, "stg", "main")
+    assert result.returncode == 1
+    assert "verified" in result.stderr
+    lines = calls(log)
+    assert not ran(lines, "git checkout")
+    assert not ran(lines, "curl")
+    assert not ran(lines, "docker compose")
+    assert not (repo / ".env").exists()
+
+
+@pytest.mark.parametrize("app, pipeline", [(APP_DIGEST, PIPELINE_DIGEST), ("", "")])
+def test_verified_or_empty_digests_deploy(vm_repo, app, pipeline):
+    repo, env, _ = vm_repo
+    env |= {"DSV_VERIFIED_APP_DIGEST": app, "DSV_VERIFIED_PIPELINE_DIGEST": pipeline}
+    result = deploy(repo, env, "stg", "main")
+    assert result.returncode == 0, result.stderr
+
+
 def test_vm_compose_runs_images_by_digest():
     text = (ROOT / "docker-compose.vm.yml").read_text()
     assert "image: ghcr.io/im-kenough/dsv-app:${DSV_VERSION:?}@${DSV_APP_DIGEST:?}\n" in text
@@ -383,6 +405,16 @@ def test_a_version_with_other_scripts_deploys_with_its_own(vm_repo, tmp_path):
     lines = calls(log)
     assert not ran(lines, "curl")
     assert not ran(lines, "docker compose")
+
+
+def test_the_handover_keeps_the_verified_digests(vm_repo, tmp_path):
+    repo, env, _ = vm_repo
+    env |= scripts_of_another_version(tmp_path)
+    env |= {"DSV_VERIFIED_APP_DIGEST": APP_DIGEST, "DSV_VERIFIED_PIPELINE_DIGEST": PIPELINE_DIGEST}
+    (tmp_path / "other-version" / "deploy.sh").write_text(
+        '#!/usr/bin/env bash\necho "got $DSV_VERIFIED_APP_DIGEST $DSV_VERIFIED_PIPELINE_DIGEST"\n')
+    result = deploy(repo, env, "prod", "v1.2.3")
+    assert f"got {APP_DIGEST} {PIPELINE_DIGEST}" in result.stdout
 
 
 def test_the_handover_happens_once(vm_repo, tmp_path):

@@ -16,6 +16,7 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 
 - OIDC login to Azure
 - Checks the VM power state
+- Verifies that `ci.yml` signed both images (`scripts/verify-images.sh`), and stops if it didn't
 - Azure Run Command runs `scripts/deploy.sh <env> main` as `dsv-vm-admin` on the VM
   - No SSH, no open ports
 
@@ -36,6 +37,8 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 - `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
   - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
 
+- `can't verify that ci.yml signed ...`: GitHub or Sigstore may be down. Re-run later
+- `... in GHCR, but the verified image is ...`: `main` moved during the deploy. The newer commit's own run deploys it
 - `can't read dsv-dhi-...` or `can't log in to dhi.io`: the login is missing from the env's Key Vault, or wrong
   - Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/<env>.env`
   - Run `infra/scripts/dsv-env.sh <env> infra/scripts/dsv-put-dhi-login.sh`, then re-run
