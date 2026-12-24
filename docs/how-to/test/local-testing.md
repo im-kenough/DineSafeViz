@@ -41,7 +41,7 @@ workstation. Most failures show up here in minutes, not later in a PR.
 | `Dependency review` | No | Yes |
 | `Build and scan` | No (`make dsv-e2e` builds the images, doesn't scan them) | Yes |
 | `CodeQL` | No | Yes |
-| Browser tests (`tests/e2e/`) | `make dsv-e2e` (snapshot) or `make dsv-e2e-ci-dataset` (CI dataset) | Yes, app changes only, on the CI dataset (not required yet) |
+| Browser tests (`tests/e2e/`) | `make dsv-e2e` (snapshot) or `make dsv-e2e-ci-dataset` (CI dataset) | Yes, required; runs on app changes only, on the CI dataset |
 | `dsv-iac-e2e` | Local only, paid (CAD) | No |
 
 ## What `make dsv-e2e` does
