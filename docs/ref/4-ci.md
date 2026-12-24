@@ -56,7 +56,7 @@ ruleset requires the check by its job name alone, so renaming a job in
 | `Test (<suite>)`              | `ci.yml`            | pytest                  | Any failing test in that suite (`repo`, `dsv-app`, `dsv-pipeline`) |
 | `Dependency review`           | `ci.yml` (PRs only) | Dependency review       | A new dependency with a `high` or `critical` advisory |
 | `Build and scan (<image>)`    | `ci.yml`            | Docker Buildx, Trivy    | A Dockerfile that doesn't build, or fixable `CRITICAL` vulnerabilities in an image |
-| `Browser tests`               | `ci.yml` (app changes only, not required yet) | pytest-playwright, Chromium | A broken user flow on the CI dataset ([Testing](9-testing.md)) |
+| `Browser tests`               | `ci.yml` (required; runs on app changes only) | pytest-playwright, Chromium | A broken user flow on the CI dataset ([Testing](9-testing.md)) |
 | `CodeQL (<language>)`         | `code-scanning.yml` | CodeQL                  | Python and Actions alerts, set in the ruleset      |
 | `Trivy IaC`                   | `code-scanning.yml` (push, weekly) | Trivy config | Never fails; reports every severity      |
 
