@@ -68,10 +68,12 @@ def test_run_step_uses_env_vars_and_never_stops():
     assert "az vm stop" not in TEXT
     assert "start|deallocate) ;;" in script
     # The names come from the env's committed naming file, not the workflow.
-    assert has_line(TEXT, r"^          sparse-checkout: infra/terraform/dsv/envs$")
-    assert 'source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"' in script
-    assert 'prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"' in script
-    assert 'vm=(--name "vm-${prefix}-001" --resource-group "rg-${prefix}-${DSV_INSTANCE}")' in script
+    assert has_line(TEXT, r"^          sparse-checkout: \|\n            infra/terraform/dsv/envs\n            infra/scripts\n            scripts\n")
+    assert "source infra/scripts/lib.sh" in script
+    assert 'load_naming "${DSV_ENV}"' in script
+    assert 'vm=(--name "vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" --resource-group "rg-$(dsv_name)")' in script
+    assert "naming.conf" not in script
+    assert "prefix=" not in script
     assert "cac-001" not in TEXT
 
 
