@@ -6,7 +6,16 @@
    - run workflow
    - version to release = the versiion you just bumped
    - click Run workflow
+3. Review and test prod deployment
+   - run PIV script (TBD)  #298
+   - verify prod deployment
 
+4. Sign off and publish release
+   - set the release notes from draft to publish
+     - https://github.com/im-kenough/DineSafeViz/actions/workflows/rel-prod.yml
+     - Click Run Workflow
+     - Version= release version
+     - Click Run workflow
 
 ---
 
