@@ -258,8 +258,10 @@ class BlobStore:
                 root = ET.fromstring(body)  # noqa: S314
             for blob in root.iter("Blob"):
                 meta = blob.find("Metadata")
+                # Lowercase the names: urllib capitalizes headers as it sends
+                # them, so Azure stores Source_Last_Modified.
                 blobs[blob.findtext("Name")] = BlobInfo(
-                    {m.tag: m.text or "" for m in meta} if meta is not None else {},
+                    {m.tag.lower(): m.text or "" for m in meta} if meta is not None else {},
                     blob.findtext("Properties/Content-MD5") or "",
                 )
             marker = root.findtext("NextMarker") or ""
