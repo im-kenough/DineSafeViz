@@ -166,8 +166,9 @@ Every Claude workflow uses `anthropics/claude-code-action` with the same base:
 - Excess agency:
   - Read-only tools: `Read`, `Glob`, `Grep`, `git log/diff/show`. No `gh`,
     no web, no edits.
-  - The job has `contents: read`. Only the separate `publish` job in
-    `rel-prod.yml` has `contents: write`, and it has no AI in it.
+  - The job has `contents: read`. Only the separate `check` and `publish`
+    jobs in `rel-prod.yml` have `contents: write`, and they have no AI in
+    them.
 - Hallucination / bad output:
   - Structured output (`--json-schema` with a `summary` field).
   - An empty summary fails the job.

@@ -28,6 +28,10 @@ jobs:
   check:
     name: Check v${{ inputs.release_version }} is ready
     runs-on: ubuntu-latest
+    # GitHub only shows draft releases to tokens with write access. This job
+    # only reads.
+    permissions:
+      contents: write
     # Inputs arrive as env vars, never inlined into the scripts.
     env:
       RELEASE_VERSION: ${{ inputs.release_version }}
@@ -50,8 +54,6 @@ jobs:
             exit 1
           fi
 
-      # GitHub only shows drafts to tokens with push access; if this can't see
-      # the draft, give this job write access to contents.
       - name: Check the draft release exists
         run: |
           set -euo pipefail
@@ -93,7 +95,7 @@ jobs:
     needs: [check, summary]
     if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
-    # The only job that can change the release.
+    # The only job that changes the release.
     permissions:
       contents: write
     env:
