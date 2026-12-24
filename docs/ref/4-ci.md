@@ -146,8 +146,8 @@ refers to:
 | `changes` (Detect app changes)        | PR, push                                   | Sets `app=true` when `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed |
 | `e2e` (Browser tests)                 | PR, push, when `changes` says `app=true`   | Runs `scripts/e2e.sh run --ci-dataset`; uploads `tests/e2e/.artifacts/` on failure |
 | `dependency-review` (Dependency review) | PR                                       | Reviews new dependencies                                     |
-| `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy; on a push, saves it as a 1-day artifact |
-| `publish-images` (Publish images)     | Push, after `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` pass | Pushes the image `build-scan` scanned to GHCR |
+| `build-scan` (Build and scan)         | PR, push                                   | Builds each image for `linux/amd64`, scans it with Trivy; on a push, makes its SBOM and saves both as a 1-day artifact |
+| `publish-images` (Publish images)     | Push, after `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` pass | Pushes the image `build-scan` scanned to GHCR, and signs its provenance and SBOM |
 
 On a PR, the publish job shows as skipped.
 
@@ -162,7 +162,11 @@ anything is pushed.
   to **Security > Code scanning**. On PRs, only the gate's table appears, in
   the job log.
 - **Cache:** layers go to the GitHub Actions cache, scoped per image.
-- **Handover:** on a push, the scanned image and its tags are saved as a
+- **SBOM:** on a push, Syft (`anchore/sbom-action`) lists every package in the
+  scanned image, as SPDX JSON.
+  - The package maintainers' names and emails (`supplier` and `originator`)
+    are removed, because the signed SBOM is public for good.
+- **Handover:** on a push, the scanned image, its tags and its SBOM are saved as a
   workflow artifact. `publish-images` pushes that image and never builds one.
 
 ### Publish: push deployable tags
@@ -171,8 +175,8 @@ The `publish-images` job runs only on pushes, and only after `lint`, `test`,
 and `build-scan` pass for both images. A `v*` tag doesn't go through a PR, so this is what
 keeps an unlinted or untested commit out of GHCR. There's no `latest`.
 
-An `X.Y.Z` tag is pushed once. If it's already in GHCR, a rerun pushes nothing
-and still passes.
+An `X.Y.Z` tag is pushed once. If it's already in GHCR, a rerun pushes and signs
+nothing, and still passes.
 
 | Trigger        | Tags pushed           | Deployed with           |
 | -------------- | --------------------- | ----------------------- |
@@ -184,6 +188,42 @@ and still passes.
 `sha-` tag, never the moving `main` tag. Before it changes anything, it
 checks that both images exist in GHCR. If `ci.yml` hasn't finished, the
 deploy stops.
+
+### Sign: prove where an image came from
+
+After the push, `publish-images` signs the image's digest twice with
+`actions/attest`:
+
+- **Build provenance:** the repository, workflow, commit and run that built it
+- **SBOM:** the package list from `build-scan`
+
+How it works:
+
+- The signatures go to GitHub, to GHCR next to the image, and to Sigstore's
+  public log. They can't be deleted from the log.
+- Only the workflow signs. Never sign by hand: it can put a personal email in
+  the public log.
+- `X.Y.Z` is pushed after both signatures, so a published release is always
+  signed.
+
+### Verify: deploy only signed images
+
+`deploy-stg` and `rel-deploy.yml` run `scripts/verify-images.sh` on the GitHub
+runner before they touch the VM. It stops the deploy unless `ci.yml` signed the
+provenance of both images.
+
+- The verified digests go to `deploy.sh` on the VM. It stops if GHCR now
+  returns different ones.
+- Versions up to 0.9.0 are from before signing. `rel-deploy.yml` deploys them
+  with a warning, so a rollback still works.
+- Running `deploy.sh` by hand on a VM skips verification.
+
+To check an image yourself:
+
+```
+gh attestation verify oci://ghcr.io/im-kenough/dsv-app:main -R im-kenough/DineSafeViz \
+  --signer-workflow im-kenough/DineSafeViz/.github/workflows/ci.yml
+```
 
 ### Rescan: catch new vulnerabilities
 
@@ -254,6 +294,10 @@ These limits follow from the current workflows.
 - **No Markdown linting.** The linters cover Python, shell, YAML, workflows,
   and Dockerfiles only.
 - **amd64 only.** Images are built for `linux/amd64`, the VM's architecture.
+- **Signing needs GitHub and Sigstore.** If either is down, publishing and
+  deploying stop. Rerun later.
+- **Keep untagged versions in GHCR.** Some are signatures of images still in
+  use, so don't bulk-delete them.
 - **Pull requests from forks can't pass.** GitHub gives them no secrets, so
   `Test (repo)`, `Browser tests` and the ZAP scan can't log in to `dhi.io`.
   - Skipping those checks instead would let untested code merge.

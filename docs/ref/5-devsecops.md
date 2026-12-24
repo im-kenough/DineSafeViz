@@ -77,12 +77,10 @@ never rebuilds between the scan and the push.
 | Pinned dependencies   | SHA-pinned actions, digest-pinned images  | n/a                             |
 | Least privilege       | Per-job `permissions`, no persisted token | n/a                             |
 | Smaller attack surface | `pip` removed from `dsv-pipeline`        | n/a                             |
+| SBOM                  | Syft, SPDX JSON, without maintainers' names and emails | n/a                |
 
-**Gaps:**
-
-- No SBOM, build provenance, or image signing.
-- The hadolint and gitleaks images are pinned by digest outside Dependabot's
-  reach, so they're bumped by hand.
+**Gap:** the hadolint and gitleaks images are pinned by digest outside
+Dependabot's reach, so they're bumped by hand.
 
 ## Release
 
@@ -94,10 +92,8 @@ went through a PR.
 | ------------------ | ------------------------------------- |
 | Gated publish      | `ci.yml` `publish-images` needs `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` |
 | Release tags       | `X.Y.Z` is pushed once, never replaced; no `latest` |
+| Signed images      | `actions/attest` signs each image's build provenance and SBOM, before `X.Y.Z` is pushed |
 | Release notes      | Release Drafter                       |
-
-**Gap:** nothing proves an image in GHCR came from this repository's
-workflow. Attestations would close this, together with the build gap above.
 
 ## Deploy
 
@@ -111,13 +107,19 @@ workflow. Attestations would close this, together with the build gap above.
 | --------------------- | -------------------------------------------------------- |
 | Secrets at runtime    | Azure Key Vault, read by `fetch-secrets.sh` into `.env`  |
 | Artifact check        | `deploy.sh` stops if either image is missing from GHCR, then runs both by digest |
+| Signature check       | `verify-images.sh` stops both workflows unless `ci.yml` signed both images; `deploy.sh` then runs only the verified digests |
 | Azure login from CI   | OIDC, no stored keys; the login reaches one env's VMs only, and prod needs approval |
 | Rotated passwords     | Every deploy sets the database and Grafana admin passwords from Key Vault |
 | No inbound ports      | Cloudflare Tunnel; the Compose stack publishes no ports  |
 | Host hardening        | `infra/az/harden-vm.sh` (SSH keys only, ufw, sysctls)    |
 
-**Gap:** `deploy.sh` reads each image's digest from its tag at deploy time. It
-doesn't verify a signature.
+**Gaps:**
+
+- Running `deploy.sh` by hand on a VM skips verification. So does an Ansible
+  deploy.
+- Only the provenance is verified at deploy time, not the SBOM.
+- Versions up to 0.9.0 aren't signed. `rel-deploy.yml` deploys them with a
+  warning.
 
 ## Operate
 

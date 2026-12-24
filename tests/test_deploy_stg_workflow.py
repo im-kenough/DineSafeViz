@@ -27,7 +27,7 @@ def test_job_runs_after_publish_on_main_push():
 
 def test_environment_permissions_and_concurrency():
     assert has_line(JOB, r"^    environment: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
-    assert has_line(JOB, r"^    permissions:\n      id-token: write\n      contents: read\n    \S")
+    assert has_line(JOB, r"^    permissions:\n      id-token: write\n      contents: read\n      attestations: read\n    \S")
     assert has_line(JOB, r"^    concurrency:\n      group: deploy-stg\n      cancel-in-progress: false$")
 
 
@@ -114,6 +114,30 @@ def test_stg_check_step_accepts_only_stg(env_name, ok, tmp_path):
         assert "not a stg environment" in result.stderr
 
 
+# --- Verify the images' signatures ---------------------------------------------
+
+def test_images_are_verified_between_the_power_check_and_the_deploy():
+    verify = re.search(r"^      - name: Verify the images' signatures\n(?:(?!      - ).*\n)*", JOB, re.MULTILINE)[0]
+    assert JOB.index("az vm get-instance-view") < JOB.index(verify) < JOB.index("az vm run-command invoke")
+    assert has_line(verify, r"^        if: steps\.power\.outputs\.running == 'true'$")
+    assert has_line(verify, r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
+    assert "continue-on-error" not in JOB
+    for name in ("APP", "PIPELINE"):
+        assert has_line(JOB, rf"^          {name}_DIGEST: \$\{{\{{ steps\.verify\.outputs\.{name.lower()}_digest \}}\}}$")
+
+
+@pytest.mark.parametrize("unsigned", ["", "dsv-pipeline"])
+def test_verify_step_checks_the_commit_tag(fake_env, tmp_path, unsigned):
+    env, log = fake_env
+    output = tmp_path / "github_output"
+    env |= {"COMMIT_SHA": "e2aff1360330a2706f3ddf7562d0b739c073064d", "GITHUB_OUTPUT": str(output),
+            "FAKE_GH_UNSIGNED": unsigned}
+    result = run(["bash", "-c", step_script("verify-images.sh")], env, cwd=ROOT)
+    assert "dsv-app:sha-e2aff13\n" in log.read_text()
+    assert (result.returncode == 0) == (not unsigned)
+    assert ("app_digest=" in output.read_text()) == (not unsigned)
+
+
 # --- Deploy -------------------------------------------------------------------
 
 # Stands in for az: runs no deploy, but answers with $FAKE_MESSAGE, where MARKER
@@ -132,7 +156,8 @@ def run_deploy_step(tmp_path, message):
     az.chmod(0o755)
     summary.write_text("")
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "DSV_ENV": "stg01", "VM": "vm-test", "RG": "rg-test",
-           "COMMIT_SHA": "e2aff13", "GITHUB_STEP_SUMMARY": str(summary), "FAKE_LOG": str(log), "FAKE_MESSAGE": message}
+           "COMMIT_SHA": "e2aff13", "APP_DIGEST": "sha256:aaa", "PIPELINE_DIGEST": "sha256:bbb",
+           "GITHUB_STEP_SUMMARY": str(summary), "FAKE_LOG": str(log), "FAKE_MESSAGE": message}
     result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
     return result, summary.read_text(), log.read_text()
 
@@ -142,7 +167,8 @@ def test_deploy_step_passes_only_on_exit_zero(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "exit 0" in summary
     assert "vm run-command invoke --name vm-test --resource-group rg-test --command-id RunShellScript" in args
-    assert "runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_DEPLOY_LOGS=off scripts/deploy.sh stg01 main'" in args
+    assert ("runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_VERIFIED_APP_DIGEST=sha256:aaa"
+            " DSV_VERIFIED_PIPELINE_DIGEST=sha256:bbb DSV_DEPLOY_LOGS=off scripts/deploy.sh stg01 main'") in args
 
 
 # Text from the VM must not decide the result, whichever stream comes first.
