@@ -31,6 +31,16 @@ die() {
   exit 1
 }
 
+# Prints the GHCR digest of image $1 at tag $2, or dies if it isn't published.
+image_digest() {
+  local image=ghcr.io/im-kenough/$1:$2 digest
+  digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) \
+    || die "$image isn't published. Wait for the CI workflow (ci.yml) to finish, then rerun."
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || die "$image returned no valid digest: '$digest'"
+  printf '%s\n' "$digest"
+}
+
 # Prints the value of $2 in env file $1. Last assignment wins, as it does when
 # compose reads .env.
 setting() {

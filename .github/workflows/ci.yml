@@ -335,6 +335,16 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      # Lists every package in the image. publish-images signs it.
+      - name: Make the SBOM (Syft)
+        if: github.event_name != 'pull_request'
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: scan/${{ matrix.image }}:${{ github.sha }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
       # Hands the scanned image and its tags to publish-images.
       - name: Save the scanned image
         if: github.event_name != 'pull_request'
@@ -346,6 +356,13 @@ jobs:
           mkdir scanned
           docker save "${SCANNED}" | gzip > scanned/image.tar.gz
           printf '%s\n' "${TAGS}" > scanned/tags.txt
+      # Signed SBOMs are public and can't be deleted. Syft copies package
+      # maintainers' names and emails into these two fields.
+      - name: Remove maintainers' names from the SBOM
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          jq 'del(.packages[] | .supplier, .originator)' sbom.spdx.json > scanned/sbom.spdx.json
       - name: Upload the scanned image
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -367,6 +384,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # For actions/attest: get a signing certificate, store the signature.
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -383,9 +403,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Pushes the image build-scan scanned, not a new build. A release tag
-      # (X.Y.Z) is pushed once: if it's already in GHCR, a rerun pushes
-      # nothing. It goes last, so once it exists, its X.Y tag does too.
+      # (X.Y.Z) is pushed once: if it's already in GHCR, a rerun pushes and
+      # signs nothing. It goes last, in its own step below, so once it exists,
+      # it's signed and its X.Y tag exists too.
       - name: Push the scanned image
+        id: push
         env:
           SCANNED: scan/${{ matrix.image }}:${{ github.sha }}
         run: |
@@ -408,12 +430,51 @@ jobs:
               echo "::error::Can't tell if ${release} is already published: ${found}"
               exit 1
             fi
-            tags+=("${release}")
           fi
+          # Every tag is the same image, so they all have the same digest.
+          digest=""
           for tag in "${tags[@]}"; do
             docker tag "${SCANNED}" "${tag}"
-            docker push "${tag}"
+            pushed="$(docker push "${tag}")"
+            echo "${pushed}"
+            digest="$(sed -n 's/^.*: digest: \(.*\) size: .*$/\1/p' <<< "${pushed}")"
           done
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The push returned no valid digest: '${digest}'"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          if [[ -n "${release}" ]]; then
+            echo "release=${release}" >> "$GITHUB_OUTPUT"
+          fi
+      # Both signatures go to a public log for good. Storage records are for
+      # organizations and need one more permission, so they're off.
+      - name: Sign the build provenance
+        if: steps.push.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ matrix.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Sign the SBOM
+        if: steps.push.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ matrix.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Push the release tag
+        if: steps.push.outputs.release != ''
+        env:
+          SCANNED: scan/${{ matrix.image }}:${{ github.sha }}
+          RELEASE: ${{ steps.push.outputs.release }}
+        run: |
+          set -euo pipefail
+          docker tag "${SCANNED}" "${RELEASE}"
+          docker push "${RELEASE}"
 
   deploy-stg:
     name: Deploy main to stg
@@ -427,6 +488,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      attestations: read
     # One deploy at a time; a queued one waits instead of cancelling.
     concurrency:
       group: deploy-stg
@@ -513,6 +575,18 @@ jobs:
             echo "VM off, deploy skipped (${VM}: ${state:-unknown})." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Stops here if this workflow didn't sign the images. Runs on the runner,
+      # so the VM needs no gh and no GitHub token.
+      - name: Verify the images' signatures
+        id: verify
+        if: steps.power.outputs.running == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          scripts/verify-images.sh "sha-${COMMIT_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
       # Run Command reports success even when the script fails, and returns
       # only the last 4 KB of output, so deploy.sh's exit code is echoed as a
       # marker and checked here. The marker's name is random, so no other text
@@ -521,6 +595,7 @@ jobs:
       # hold visitors' addresses and searches, out of this public job log.
       # A new VM has no repo until its first `make deploy-dsv-app`, so that
       # case fails with the command to run instead of a bare cd error.
+      # deploy.sh stops if GHCR's digests aren't the DSV_VERIFIED_* ones.
       - name: Run deploy.sh on the VM
         if: steps.power.outputs.running == 'true'
         env:
@@ -528,11 +603,13 @@ jobs:
           VM: ${{ steps.names.outputs.vm }}
           RG: ${{ steps.names.outputs.rg }}
           COMMIT_SHA: ${{ github.sha }}
+          APP_DIGEST: ${{ steps.verify.outputs.app_digest }}
+          PIPELINE_DIGEST: ${{ steps.verify.outputs.pipeline_digest }}
         run: |
           set -euo pipefail
           nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           marker="DSV_DEPLOY_EXIT_${nonce}"
-          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} main'; echo \"${marker}=\$?\"; else echo ${marker}=not-installed; fi"
+          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_VERIFIED_APP_DIGEST=${APP_DIGEST} DSV_VERIFIED_PIPELINE_DIGEST=${PIPELINE_DIGEST} DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} main'; echo \"${marker}=\$?\"; else echo ${marker}=not-installed; fi"
           message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
           message=${message//$'\r'/}

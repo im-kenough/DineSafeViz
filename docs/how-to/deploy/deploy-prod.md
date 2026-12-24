@@ -24,8 +24,8 @@ Prod only runs `v*` tags. Release a `main` commit only after it works on stg.
 
 ## Scripts
 
-- `scripts/deploy.sh`: checks out the tag, confirms its images are in GHCR,
-  writes `.env` from Key Vault, starts the stack, migrates and loads data,
+- `scripts/deploy.sh`: checks out the tag, confirms its images are in GHCR
+  and are the ones `rel-deploy.yml` verified, writes `.env` from Key Vault, starts the stack, migrates and loads data,
   then smoke-tests it. `rel-deploy.yml` runs it on the VM.
 
 ## Prerequisites
@@ -49,19 +49,22 @@ gh run watch <run-id>        # wait for it to finish
 - `rel-promote` checks that `release_version` matches `VERSION.txt` on
   `main` and that the tag doesn't exist, tags `main` as `v0.5.0`, and
   starts `ci.yml` on the tag.
-- `ci.yml` builds and scans the images, then pushes `0.5.0` and `0.5` to
-  GHCR. The release stays a draft until step 4.
-- On failure nothing is pushed. Fix it on `main` and release a new patch
+- `ci.yml` builds and scans the images, pushes `0.5` to GHCR, signs them, then
+  pushes `0.5.0`. The release stays a draft until step 4.
+- If a check fails, nothing is pushed. Fix it on `main` and release a new patch
   version. Never move a tag.
+- If only the signing fails, `0.5.0` isn't pushed. Rerun the failed jobs.
 
 ## 2. Approve the deploy
 
 - **Actions** > **Release deploy** > the waiting run > **Review deployments** >
   tick `prod01` > **Approve and deploy**
-- First it snapshots the OS disk, as
+- First it verifies that `ci.yml` signed both images. If that fails, nothing is
+  deployed. Versions up to 0.9.0 aren't signed, so they only get a warning.
+- Then it snapshots the OS disk, as
   `snap-dsv-prod01-cac-001-v0.5.0-<date>-<time>` in `rg-dsv-prod01-cac-001`.
   If that fails, nothing is deployed.
-- Then it runs `scripts/deploy.sh prod01 v0.5.0` on the VM through Azure Run
+- Last, it runs `scripts/deploy.sh prod01 v0.5.0` on the VM through Azure Run
   Command. No SSH.
 - After a good deploy it deletes all but the newest three of its snapshots.
 - To retry, or to deploy a version again:
@@ -71,7 +74,7 @@ gh run watch <run-id>        # wait for it to finish
   ```
 
 - By hand instead, from your workstation: `make deploy-dsv-app env=prod01`. It
-  deploys the `dsv_ref` version and takes no snapshot.
+  deploys the `dsv_ref` version, takes no snapshot and doesn't verify signatures.
 
 ## 3. Verify
 
@@ -114,6 +117,8 @@ gh workflow run rel-deploy.yml -f release_version=0.4.0
 | `No draft release v0.5.0 (already published, or missing).` | Check `gh release list`. If it's already out, there's nothing to do. |
 | `Image ... not found in GHCR. Did CI finish on the tag?` | Wait for `ci.yml` on the tag, or fix it and release a new patch version. |
 | `... isn't published` | `ci.yml` is still running on the tag, or failed. Check `gh run list --branch v0.5.0`. |
+| `can't verify that ci.yml signed ...` | GitHub or Sigstore may be down: rerun later. If the image really isn't signed, release a new patch version. |
+| `... in GHCR, but the verified image is ...` | The tag changed during the deploy. Rerun it. |
 | `v... is too old for this workflow` | The version you picked is v0.8.0 or older. Set `dsv_ref` to it and run `make deploy-dsv-app env=prod01`. |
 | `Snapshot the OS disk` fails with `AuthorizationFailed` | GitHub's login has no snapshot role yet. Run `make dsv-infra env=prod01`. |
 | Release deploy fails and the VM is off | Start it with [VM power](vm-power.md), then rerun. |

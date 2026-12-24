@@ -165,14 +165,12 @@ prune_dev_images() {
   fi
 }
 
-# Prints the GHCR digest of image $1 at tag $2, or dies if it isn't published.
-image_digest() {
-  local image=ghcr.io/im-kenough/$1:$2 digest
-  digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image" 2>/dev/null) \
-    || die "$image isn't published. Wait for the CI workflow (ci.yml) to finish, then rerun."
-  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] \
-    || die "$image returned no valid digest: '$digest'"
-  printf '%s\n' "$digest"
+# Dies if image $1's digest $2 isn't $3, the one the deploy workflow verified the
+# signature of. An empty $3 means nothing was verified: a deploy by hand, or a
+# release from before CI signed images.
+check_verified() {
+  [[ -z $3 || $2 == "$3" ]] \
+    || die "$1 is $2 in GHCR, but the verified image is $3. Rerun the deploy workflow."
 }
 
 # Writes .env, builds and starts the stack, loads stg's raw zone, then
@@ -227,6 +225,8 @@ $dirty"
   local app_digest pipeline_digest
   app_digest=$(image_digest dsv-app "$tag")
   pipeline_digest=$(image_digest dsv-pipeline "$tag")
+  check_verified dsv-app "$app_digest" "${DSV_VERIFIED_APP_DIGEST:-}"
+  check_verified dsv-pipeline "$pipeline_digest" "${DSV_VERIFIED_PIPELINE_DIGEST:-}"
 
   # 3. Check out the code that matches the images.
   check_out "$commit" "$env_name" "$ref"

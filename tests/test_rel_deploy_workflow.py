@@ -35,6 +35,7 @@ def run_deploy_step(tmp_path, message):
     summary.write_text("")
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "DSV_ENV": "prod01", "RELEASE_VERSION": "1.2.3",
            "VM": "vm-test", "RG": "rg-test", "GITHUB_STEP_SUMMARY": str(summary),
+           "APP_DIGEST": "sha256:aaa", "PIPELINE_DIGEST": "sha256:bbb",
            "FAKE_LOG": str(log), "FAKE_MESSAGE": message}
     result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
     return result, summary.read_text(), log.read_text()
@@ -64,13 +65,45 @@ def test_version_format(version, ok):
     assert (result.returncode == 0) == ok
 
 
+# --- Verify the images' signatures -------------------------------------------------
+
+def test_images_are_verified_before_the_snapshot():
+    assert TEXT.index("scripts/verify-images.sh") < TEXT.index("az snapshot create")
+    assert has_line(TEXT, r"^      attestations: read$")
+    verify = re.search(r"^      - name: Verify the images' signatures\n(?:(?!      - ).*\n)*", TEXT, re.MULTILINE)[0]
+    assert has_line(verify, r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
+    for name in ("APP", "PIPELINE"):
+        assert has_line(TEXT, rf"^          {name}_DIGEST: \$\{{\{{ steps\.verify\.outputs\.{name.lower()}_digest \}}\}}$")
+
+
+# Images up to 0.9.0 were published before CI signed them.
+@pytest.mark.parametrize("version, unsigned, ok, verified", [
+    ("0.9.0", "dsv-app", True, False),
+    ("0.8.0", "dsv-app", True, False),
+    ("0.9.1", "", True, True),
+    ("0.10.0", "", True, True),
+    ("0.9.1", "dsv-app", False, False),
+    ("0.10.0", "dsv-app", False, False),
+])
+def test_only_versions_older_than_signing_skip_verification(fake_env, tmp_path, version, unsigned, ok, verified):
+    env, _ = fake_env
+    output = tmp_path / "github_output"
+    output.touch()
+    env |= {"RELEASE_VERSION": version, "GITHUB_OUTPUT": str(output), "FAKE_GH_UNSIGNED": unsigned}
+    result = run(["bash", "-c", step_script("verify-images.sh")], env, cwd=ROOT)
+    assert (result.returncode == 0) == ok, result.stderr
+    assert ("app_digest=" in output.read_text()) == verified
+    assert ("::warning::" in result.stdout) == (ok and not verified)
+
+
 # --- Deploy ----------------------------------------------------------------------
 
 def test_deploys_the_version_and_passes_on_exit_zero(tmp_path):
     result, summary, args = run_deploy_step(tmp_path, "[stdout]\nMARKER=0\n\n[stderr]\n")
     assert result.returncode == 0, result.stderr
     assert "exit 0" in summary
-    assert "DSV_DEPLOY_LOGS=off scripts/deploy.sh prod01 v1.2.3'" in args
+    assert ("DSV_VERIFIED_APP_DIGEST=sha256:aaa DSV_VERIFIED_PIPELINE_DIGEST=sha256:bbb"
+            " DSV_DEPLOY_LOGS=off scripts/deploy.sh prod01 v1.2.3'") in args
 
 
 @pytest.mark.parametrize("message", ["[stdout]\nMARKER=1\n", "[stdout]\nMARKER=1\nMARKER=0\n", "DSV_DEPLOY_EXIT=0\n", ""])
@@ -123,6 +156,7 @@ def test_never_runs_a_deploy_script_that_prints_logs(tmp_path, on_vm, version, o
     az.chmod(0o755)
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(home), "DSV_ENV": "prod01",
            "RELEASE_VERSION": version, "VM": "vm-test", "RG": "rg-test",
+           "APP_DIGEST": "", "PIPELINE_DIGEST": "",  # empty when verification was skipped
            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
     result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
     assert (result.returncode == 0) == ok, result.stdout + result.stderr
