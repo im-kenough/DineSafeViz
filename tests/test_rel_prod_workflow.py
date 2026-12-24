@@ -37,8 +37,11 @@ def test_starts_with_comment_and_only_manual_trigger():
 
 def test_permissions_are_least_privilege():
     assert has_line(TEXT, r"^permissions:\n  contents: read\n\n")
-    assert len(re.findall(r"contents: write", TEXT)) == 1
-    assert "contents: write" in job("publish")
+    # GitHub hides drafts from read-only tokens, so check needs write too.
+    writers = [name for name in ["check", "summary", "publish"]
+               if re.search(r"^      contents: write$", job(name), re.MULTILINE)]
+    assert writers == ["check", "publish"]
+    assert len(re.findall(r"^\s*contents: write$", TEXT, re.MULTILINE)) == 2
     assert re.search(r"^      id-token: write", job("summary"), re.MULTILINE)
 
 
