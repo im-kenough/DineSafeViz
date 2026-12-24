@@ -59,17 +59,34 @@ def test_secret_scan_job_runs_gitleaks_on_full_history():
     assert has_line(SECRET_SCAN, r"^          args: git --redact --no-banner --verbose \.$")
 
 
-# --- IaC scan: Trivy config gate and hadolint -----------------------------------
+# --- IaC scan: one Trivy config scan, full table, CRITICAL gate, hadolint -------
+
+TRIVY_TABLE = "trivy convert --format table --exit-code 0 trivy-config.json"
+TRIVY_GATE = "trivy convert --format table --severity CRITICAL --exit-code 1 trivy-config.json"
+
 
 def test_iac_scan_job_runs_trivy_and_hadolint_without_python():
     assert has_line(IAC_SCAN, r"^    name: IaC scan$")
-    assert step_uses_and_runs(IAC_SCAN) == [CHECKOUT, TRIVY, HADOLINT]
-    assert has_line(IAC_SCAN, r"^          scan-type: config$")
-    assert has_line(IAC_SCAN, r"^          severity: CRITICAL$")
-    assert has_line(IAC_SCAN, r'^          exit-code: "1"$')
+    assert step_uses_and_runs(IAC_SCAN) == [CHECKOUT, TRIVY, TRIVY_TABLE, TRIVY_GATE, HADOLINT]
     assert "/bin/hadolint --failure-threshold warning" in IAC_SCAN
     assert "pip install" not in IAC_SCAN
     assert "setup-python" not in IAC_SCAN
+
+
+def test_iac_scan_job_scans_once_to_json():
+    assert IAC_SCAN.count("uses: aquasecurity/trivy-action@") == 1
+    assert has_line(IAC_SCAN, r"^          scan-type: config$")
+    assert has_line(IAC_SCAN, r"^          scan-ref: \.$")
+    assert has_line(IAC_SCAN, r"^          format: json$")
+    assert has_line(IAC_SCAN, r"^          output: trivy-config\.json$")
+    assert has_line(IAC_SCAN, r'^          exit-code: "0"$')
+    assert "severity:" not in IAC_SCAN
+
+
+def test_build_scan_job_keeps_its_two_image_scans():
+    build_scan = job("build-scan")
+    assert build_scan.count("uses: aquasecurity/trivy-action@") == 2
+    assert "category: image-${{ matrix.image }}" in build_scan
 
 
 # --- Test: one matrix leg per suite ---------------------------------------------

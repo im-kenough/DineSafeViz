@@ -3,7 +3,8 @@
 # default setup, which must stay disabled in the repository settings or
 # GitHub rejects these uploads.
 # trivy-config: every Terraform and Dockerfile misconfiguration, at all
-# severities. The blocking CRITICAL gate is in ci.yml.
+# severities, on pushes and the weekly run. PRs get the table and the blocking
+# CRITICAL gate from ci.yml's IaC scan.
 # trivy-deps: known vulnerabilities in every dependency manifest in the repo
 # (all requirements files, Terraform lock files), including CI and dev tools
 # that never reach an image. ci.yml's dependency-review gates new ones on PRs.
@@ -56,9 +57,10 @@ jobs:
 
   trivy-config:
     name: Trivy IaC
-    # Reports only: PRs print a table in the job log, and pushes and the weekly
-    # run upload SARIF. Job ID and category stay trivy-config so existing
+    # Reports only: pushes and the weekly run upload SARIF. PRs skip it (ci.yml
+    # prints their table). Job ID and category stay trivy-config so existing
     # alerts keep tracking.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -68,16 +70,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: List all IaC misconfigurations (Trivy)
-        if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: config
-          scan-ref: .
-          format: table
-          exit-code: "0"
       - name: Report all IaC misconfigurations (Trivy)
-        if: github.event_name != 'pull_request'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
@@ -86,7 +79,6 @@ jobs:
           output: trivy-config.sarif
           exit-code: "0"
       - name: Upload report to Security > Code scanning
-        if: github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-config.sarif

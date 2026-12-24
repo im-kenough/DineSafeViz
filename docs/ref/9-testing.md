@@ -48,7 +48,7 @@ Every test and check must be all three of these. A test that isn't doesn't merge
 | | SAST (reads the code for security bugs) | ✅ | CodeQL, Ruff Bandit rules | `code-scanning.yml`, `ci.yml` |
 | | Dependency scan | ✅ | Dependency review, Trivy, Dependabot | `ci.yml`, `code-scanning.yml` |
 | | Image scan | ✅ | Trivy | `ci.yml` Build and scan, `rescan-images.yml` weekly |
-| | IaC misconfiguration scan | ✅ | Trivy config | `ci.yml` IaC scan (CRITICAL gate), `code-scanning.yml` |
+| | IaC misconfiguration scan | ✅ | Trivy config | `ci.yml` IaC scan (full table, CRITICAL gate), `code-scanning.yml` (push, weekly) |
 | | DAST (checks the running site from outside) | ✅ report + header gate | OWASP ZAP baseline scan | `dast.yml`, app PRs, `main`, weekly |
 | | AI security review | ✅ | Claude | `claude-security-review.yml` |
 | **Functional tests** | Unit tests | ✅ | pytest | `ci.yml` Test (<suite>), every PR |
@@ -69,9 +69,9 @@ In order, from your keyboard to production.
 |---|---|---|---|---|---|
 | 1 | Commit | `git commit` | your machine | gitleaks, private-key check, Terraform secret-file block | `.pre-commit-config.yaml` |
 | 2 | Push | `git push` or `make dsv-local-ci` | your machine | CI's lint and tests (skipped if only `docs/`, `README.md`, `.zap/` or `.gitleaksignore` changed); the **browser tests** if `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/` changed | `scripts/local-ci.sh`, `scripts/e2e.sh` |
-| 3 | Pull request | open or update a PR | GitHub | Lint, Secret scan, IaC scan, Test (<suite>), Dependency review, Build and scan (all **required**) | `ci.yml` |
+| 3 | Pull request | open or update a PR | GitHub | Lint, Secret scan, IaC scan (full Trivy IaC table, CRITICAL gate), Test (<suite>), Dependency review, Build and scan (all **required**) | `ci.yml` |
 | | | | | Browser tests on the CI dataset (app changes only, not required yet) | `ci.yml`, `scripts/e2e.sh` |
-| | | | | CodeQL, Trivy IaC, Trivy dependencies | `code-scanning.yml` |
+| | | | | CodeQL, Trivy dependencies | `code-scanning.yml` |
 | | | | | ZAP baseline (app changes only, not required) | `dast.yml` |
 | | | | | AI code and security reviews (report only) | `claude-*-review.yml` |
 | 4 | Merge | push to `main` | GitHub, then stg VM | `ci.yml` again (browser tests if the app changed), publish images, deploy to stg; `deploy.sh` checks `/readyz` | `ci.yml`, `scripts/deploy.sh` |
