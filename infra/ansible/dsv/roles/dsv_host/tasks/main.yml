@@ -9,7 +9,9 @@
     group: root
     mode: "0644"
   register: dsv_host_imds_unit
-  notify: Reload systemd
+  notify:
+    - Reload systemd
+    - Reenable the IMDS block
 
 - name: Install the data pipeline service and timer
   ansible.builtin.copy:
@@ -36,7 +38,8 @@
     name: dsv-imds-block.service
     enabled: true
     # A oneshot unit with RemainAfterExit never reruns on its own, so a changed
-    # unit restarts to add any new rules. Old ones stay until a reboot.
+    # unit restarts to add any new rules. Old ones stay until a reboot. Docker
+    # requires this unit, so it and its containers restart too.
     state: "{{ 'restarted' if dsv_host_imds_unit is changed else 'started' }}"
 
 # Runs pipeline.sh <env> run on business-day mornings. Until the first

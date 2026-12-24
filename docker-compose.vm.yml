@@ -89,7 +89,10 @@ services:
     # written only once, when the volume is empty.
     command: ["-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     volumes:
-      - ./src/dsv-db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      # The directory, not just pg_hba.conf: git checkout replaces the file, and
+      # a single-file mount keeps showing the old one. deploy.sh makes Postgres
+      # read it again.
+      - ./src/dsv-db:/etc/postgresql:ro
     environment:
       POSTGRES_PASSWORD: ${DSV_DB_PASSWORD:?}
       DSV_DB_APP_PASSWORD: ${DSV_DB_APP_PASSWORD:?}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lets your current home IP (TF_VAR_home_ip) through the firewall of the env's
-# Terraform state storage account, and removes the old one.
+# Terraform state storage account, and removes every other one.
 #
 # Usage, through dsv-env.sh (the make targets run it before Terraform):
 #   infra/scripts/dsv-env.sh stg02 infra/scripts/dsv-state-allow-home-ip.sh
@@ -58,16 +58,18 @@ main() {
     || die "can't read the firewall rules of $account"
   if grep -qxF "$ip" <<<"$allowed"; then
     info "$account already allows $ip"
-    return
+  else
+    az storage account network-rule add -g "$rg" --account-name "$account" --ip-address "$ip" -o none \
+      || die "can't add $ip to the $account firewall"
+    wait_for_access "$account" "$container"
+    info "$account now allows $ip"
   fi
-
-  az storage account network-rule add -g "$rg" --account-name "$account" --ip-address "$ip" -o none \
-    || die "can't add $ip to the $account firewall"
-  wait_for_access "$account" "$container"
+  # Even if $ip was already allowed: an earlier run may have stopped before this.
   for old in $allowed; do
+    [[ $old != "$ip" ]] || continue
     az storage account network-rule remove -g "$rg" --account-name "$account" --ip-address "$old" -o none
+    info "removed $old from the $account firewall"
   done
-  info "$account now allows only $ip"
 }
 
 main "$@"

@@ -3,8 +3,10 @@
 # WireServer (168.63.129.16). DOCKER-USER runs before Docker's own FORWARD
 # rules and Docker never edits it. The host's own traffic (OUTPUT chain,
 # used by fetch-secrets.sh and pipeline.sh) isn't affected.
-# Starts before Docker and leaves the rules in place when it stops, so no
-# container runs without them. Docker keeps what it finds in DOCKER-USER.
+# Starts before Docker and leaves the rules in place when it stops. Docker
+# requires it, so if a rule can't be added, Docker doesn't start and no container
+# runs without the rules. This also means restarting this unit restarts Docker.
+# Docker keeps what it finds in DOCKER-USER.
 # Installed by docs/archived/docs/how-to/azure-vm/vm-first-time-setup.md.
 [Unit]
 Description=Block container access to Azure IMDS and WireServer
@@ -22,4 +24,4 @@ RemainAfterExit=yes
 ExecStart=/bin/sh -c 'iptables -w -N DOCKER-USER 2>/dev/null; for r in "-d 169.254.169.254/32 -j DROP" "-d 168.63.129.16/32 -p tcp -m multiport --dports 80,32526 -j DROP"; do iptables -w -C DOCKER-USER $$r 2>/dev/null || iptables -w -I DOCKER-USER $$r || exit 1; done'
 
 [Install]
-WantedBy=docker.service
+RequiredBy=docker.service

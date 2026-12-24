@@ -1,10 +1,11 @@
 """init.sql, the migrations, and set-passwords.sh in the real Postgres image."""
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from db_helpers import (
-    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, replace_inspections, run_migration, set_passwords,
+    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, SET_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, replace_inspections, run_migration, set_passwords,
     start_db, wait_ready,
 )
 from helpers import host_env, run
@@ -68,6 +69,22 @@ def test_set_passwords_fails_when_one_is_empty(own_db, missing):
     result = set_passwords(own_db, {missing: ""})
     assert result.returncode != 0
     assert missing in result.stderr
+
+
+# Every user on the VM can read a process's arguments (ps, /proc/<pid>/cmdline).
+def test_set_passwords_keeps_them_off_the_command_line(tmp_path):
+    fake = tmp_path / "psql"
+    fake.write_text('#!/bin/sh\necho "$*" >"$FAKE_LOG"\n')
+    fake.chmod(0o755)
+    log = tmp_path / "log"
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_LOG": str(log),
+           "POSTGRES_USER": "test_superuser", "POSTGRES_DB": "dinesafe", "POSTGRES_PASSWORD": "superpw"}
+    result = run(["bash", "-s"], env | ROLE_PASSWORDS, input=SET_PASSWORDS.read_text())
+    assert result.returncode == 0, result.stderr
+    args = log.read_text()
+    assert "--dbname dinesafe" in args
+    for password in ("superpw", *ROLE_PASSWORDS.values()):
+        assert password not in args
 
 
 # The image creates an empty database and runs no init scripts. init.sql and the
