@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Test double for curl, used through PATH by tests/test_fetch_secrets.py,
-# tests/test_deploy.py, tests/test_pipeline_sh.py, and
-# tests/test_dsv_put_tunnel_token.py. Logs its arguments to
-# $FAKE_LOG.
+# tests/test_deploy.py, tests/test_pipeline_sh.py,
+# tests/test_dsv_put_tunnel_token.py, and tests/test_piv_sh.py. Logs its
+# arguments to $FAKE_LOG.
 #
 # IMDS token requests return a fixed token. Key Vault secret requests must
 # send that token on stdin (-H @-), never on the command line; they return
 # the contents of $FAKE_SECRETS_DIR/<name>, or a Key Vault error body and
 # exit 22 (what curl --fail-with-body does on an HTTP error).
+#
+# The site's own URLs (scripts/piv.sh) print "<status> <redirect target>", as
+# piv.sh's -w asks. The defaults are a healthy site; $FAKE_HEALTHZ,
+# $FAKE_READYZ, $FAKE_LOGIN and $FAKE_WWW replace one answer, and "down" means
+# no answer. HTTPS ones also print the certificate's expiry date as -v does:
+# $FAKE_CERT_EXPIRES, or none if that's empty. $FAKE_CERT_INVALID refuses it.
 echo "curl $*" >> "${FAKE_LOG:-/dev/null}"
 url=${*: -1}
 
@@ -56,6 +62,31 @@ case "$url" in
       */token) jq -n --arg t "${FAKE_CF_TUNNEL_TOKEN:-}" '{success: true, result: $t}' ;;
       *) printf '%s\n' "${FAKE_CF_TUNNELS:-$none}" ;;
     esac
+    ;;
+  http://localhost:8080/* | https://dinesafeviz.com/* | https://*.dinesafeviz.com/*)
+    if [[ $url == https:* ]]; then
+      if [[ -n ${FAKE_CERT_INVALID:-} ]]; then
+        echo "curl: (60) SSL certificate problem: certificate has expired" >&2
+        printf '000 '
+        exit 60
+      fi
+      expires=${FAKE_CERT_EXPIRES-$(date -u -d '+90 days' '+%b %e %T %Y GMT')}
+      [[ -z $expires ]] || echo "*  expire date: $expires" >&2
+    fi
+    case "$url" in
+      https://www.*) answer=${FAKE_WWW:-301 https://dinesafeviz.com/} ;;
+      */healthz) answer=${FAKE_HEALTHZ:-200} ;;
+      */readyz) answer=${FAKE_READYZ:-200} ;;
+      */analytics/login) answer=${FAKE_LOGIN:-404} ;;
+      *) answer=200 ;;
+    esac
+    if [[ $answer == down ]]; then
+      echo "curl: (7) Failed to connect" >&2
+      printf '000 '
+      exit 7
+    fi
+    [[ $answer == *" "* ]] || answer+=" "
+    printf '%s' "$answer"
     ;;
   *)
     echo "fake curl: unexpected URL $url" >&2
