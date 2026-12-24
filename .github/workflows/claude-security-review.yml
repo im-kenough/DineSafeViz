@@ -39,6 +39,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # Anyone can comment on a public repo's PR, so Claude gets only the
+      # owner's and its own comments, never a stranger's text.
+      - name: Save the trusted comments for Claude
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          for kind in issues pulls; do
+            gh api --paginate "repos/${REPO}/${kind}/${PR}/comments" --jq '.[]
+              | select(.user.login == env.OWNER or .user.login == "claude[bot]")
+              | "--- \(.user.login) \(.path // "") \(.line // "")\n\(.body)\n"'
+          done > review-comments.txt
+
       - name: Run Claude security review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -64,8 +80,9 @@ jobs:
             `run:` steps.
 
             Steps:
-            1. Read the PR with `gh pr view` and `gh pr diff`. Read existing
-               comments (`gh pr view --comments`) and do not repeat a finding
+            1. Read the PR with `gh pr view ${{ github.event.pull_request.number }} --json title,body,files`
+               (exactly that command) and `gh pr diff`. Read the existing
+               comments in `review-comments.txt` and do not repeat a finding
                already posted.
             2. Check each finding against the code before posting. Drop any
                you are not sure of.
@@ -84,5 +101,5 @@ jobs:
           claude_args: >-
             --model claude-sonnet-5-5
             --effort low
-            --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment ${{ github.event.pull_request.number }}:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+            --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view ${{ github.event.pull_request.number }} --json title,body,files),Bash(gh pr diff:*),Bash(gh pr comment ${{ github.event.pull_request.number }}:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"

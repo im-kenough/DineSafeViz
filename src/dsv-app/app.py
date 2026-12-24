@@ -572,7 +572,7 @@ def _get_home_stats() -> Dict:
                     " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections) v"
                 )
                 total, min_date, max_date = cur.fetchone()
-        except psycopg2.Error:
+        except (psycopg2.Error, ValueError):  # ValueError: a date Python can't hold
             _stats_cache["failed_at"] = datetime.now()
             raise
 
@@ -597,10 +597,10 @@ def _get_home_stats() -> Dict:
 
 
 def _get_home_stats_or_none() -> Optional[Dict]:
-    """Return the home stats, or None when the DB is unreachable."""
+    """Return the home stats, or None when the DB is unreachable or a date is unreadable."""
     try:
         return _get_home_stats()
-    except (psycopg2.Error, _StatsUnavailable):
+    except (psycopg2.Error, _StatsUnavailable, ValueError):
         return None
 
 

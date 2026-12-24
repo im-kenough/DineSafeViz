@@ -15,6 +15,7 @@ Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
 
 - The job runs in the chosen GitHub environment
 - `prod01` has a required reviewer, so the run waits until they approve it
+  - `make dsv-infra env=prod01` stops if that reviewer is missing
   - Approve: open the run > **Review deployments** > tick `prod01` > **Approve and deploy**
 
 ## Why deallocate, not stop

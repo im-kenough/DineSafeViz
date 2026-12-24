@@ -457,7 +457,10 @@ jobs:
 
       # Run Command reports success even when the script fails, and returns
       # only the last 4 KB of output, so deploy.sh's exit code is echoed as a
-      # marker and checked here. A missing marker counts as a failure.
+      # marker and checked here. The marker's name is random, so no other text
+      # in the output can pass for it. Anything but exactly one marker line
+      # counts as a failure. DSV_DEPLOY_LOGS=off keeps container logs, which
+      # hold visitors' addresses and searches, out of this public job log.
       # A new VM has no repo until its first `make deploy-dsv-app`, so that
       # case fails with the command to run instead of a bare cd error.
       - name: Run deploy.sh on the VM
@@ -469,17 +472,23 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && scripts/deploy.sh ${DSV_ENV} main'; echo \"DSV_DEPLOY_EXIT=\$?\"; else echo DSV_APP_NOT_INSTALLED; fi"
+          nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          marker="DSV_DEPLOY_EXIT_${nonce}"
+          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} main'; echo \"${marker}=\$?\"; else echo ${marker}=not-installed; fi"
           message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
+          message=${message//$'\r'/}
+          # The runner must not run workflow commands (::name::) from the VM.
+          echo "::stop-commands::${nonce}"
           echo "${message}"
-          if [[ "${message}" == *DSV_APP_NOT_INSTALLED* ]]; then
+          echo "::${nonce}::"
+          deploy_exit=$(sed -n "s/^${marker}=//p" <<<"${message}")
+          if [ "${deploy_exit}" = "not-installed" ]; then
             hint="App not installed on ${VM}. Run once: make deploy-dsv-app env=${DSV_ENV}"
             echo "::error::${hint}"
             echo "${hint}" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          deploy_exit=$(echo "${message}" | sed -n 's/^.*DSV_DEPLOY_EXIT=\([0-9]*\).*$/\1/p' | tail -n 1)
           echo "Deploy of ${COMMIT_SHA} to ${DSV_ENV}: exit ${deploy_exit:-missing}." >> "$GITHUB_STEP_SUMMARY"
           if [ "${deploy_exit}" != "0" ]; then
             exit 1

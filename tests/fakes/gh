@@ -2,4 +2,14 @@
 # Test double for gh, used through PATH by tests/test_dsv_gh_vm_power_vars.py.
 # Logs its command line and exits $FAKE_GH_EXIT (default 0).
 echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
+# A read of a GitHub Environment: prints how many required-reviewer rules it
+# has ($FAKE_GH_REVIEWER_RULES, default 1), or 404 when $FAKE_GH_NO_ENV is set
+# and nothing has created it yet.
+if [[ $1 == api && $* != *"-X PUT"* && $* == *"/environments/"* && -z ${FAKE_GH_EXIT:-} ]]; then
+  if [[ -n ${FAKE_GH_NO_ENV:-} ]] && ! grep -q "gh api -X PUT" "$FAKE_LOG"; then
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+  fi
+  echo "${FAKE_GH_REVIEWER_RULES:-1}"
+fi
 exit "${FAKE_GH_EXIT:-0}"

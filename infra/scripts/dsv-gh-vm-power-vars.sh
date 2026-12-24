@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Points the env's GitHub Environment at its Azure login for the VM power
 # workflow (.github/workflows/vm-power.yml): creates the GitHub Environment
-# named after the env, then sets AZURE_CLIENT_ID, AZURE_TENANT_ID and
+# named after the env if there's none, then sets AZURE_CLIENT_ID, AZURE_TENANT_ID and
 # AZURE_SUBSCRIPTION_ID on it as secrets.
 #
 # Usage, through dsv-env.sh (make dsv-infra runs it after 10-infra):
@@ -23,6 +23,24 @@ vm_power_client_id() {
   printf '%s\n' "$client_id"
 }
 
+# Creates the env's GitHub Environment if there's none. Never sends a PUT for
+# one that exists: a PUT without settings could clear its reviewers. For prod,
+# dies unless the Environment has required reviewers, the only approval step
+# before vm-power.yml logs in to prod.
+ensure_github_environment() {
+  local path="repos/{owner}/{repo}/environments/$DSV_ENV" reviewer_rules
+  local count_rules='[.protection_rules[]? | select(.type == "required_reviewers")] | length'
+  if ! reviewer_rules=$(gh api "$path" --jq "$count_rules" 2>&1); then
+    [[ $reviewer_rules == *"HTTP 404"* ]] \
+      || die "can't read GitHub Environment $DSV_ENV (is gh logged in?): $reviewer_rules"
+    gh api -X PUT "$path" >/dev/null || die "can't create GitHub Environment $DSV_ENV"
+    reviewer_rules=0
+  fi
+  if [[ $(env_type_of "$DSV_ENV") == prod && $reviewer_rules == 0 ]]; then
+    die "GitHub Environment $DSV_ENV has no required reviewers. Turn on Required reviewers in the repo's Settings > Environments > $DSV_ENV, then rerun."
+  fi
+}
+
 main() {
   require_dsv_env DSV_ENV ARM_TENANT_ID ARM_SUBSCRIPTION_ID
   local client_id
@@ -30,9 +48,7 @@ main() {
   az_login
   client_id=$(vm_power_client_id)
 
-  # PUT creates the GitHub Environment, or leaves an existing one as it is.
-  gh api -X PUT "repos/{owner}/{repo}/environments/$DSV_ENV" >/dev/null \
-    || die "can't create GitHub Environment $DSV_ENV (is gh logged in?)"
+  ensure_github_environment
   gh secret set AZURE_CLIENT_ID --env "$DSV_ENV" --body "$client_id"
   gh secret set AZURE_TENANT_ID --env "$DSV_ENV" --body "$ARM_TENANT_ID"
   gh secret set AZURE_SUBSCRIPTION_ID --env "$DSV_ENV" --body "$ARM_SUBSCRIPTION_ID"

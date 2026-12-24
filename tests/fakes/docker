@@ -54,6 +54,9 @@ case "$1 $2" in
         exit 0
       fi
     fi
+    if [[ $* == *"reset-admin-password"* ]]; then
+      exit "${FAKE_GRAFANA_RESET_EXIT:-0}"
+    fi
     if [[ $* == *"169.254.169.254"* ]]; then
       # The real check expects wget to fail; FAKE_IMDS_REACHABLE makes it succeed.
       [[ -n ${FAKE_IMDS_REACHABLE:-} ]] && exit 0

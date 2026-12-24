@@ -36,7 +36,7 @@
     name: dsv-imds-block.service
     enabled: true
     # A oneshot unit with RemainAfterExit never reruns on its own, so a changed
-    # unit restarts: ExecStop removes the old rules, ExecStart adds the new.
+    # unit restarts to add any new rules. Old ones stay until a reboot.
     state: "{{ 'restarted' if dsv_host_imds_unit is changed else 'started' }}"
 
 # Runs pipeline.sh <env> run on business-day mornings. Until the first

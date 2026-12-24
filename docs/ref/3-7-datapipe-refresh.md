@@ -138,7 +138,8 @@ In detail, a refresh does the following inside one transaction:
 2. Run `DELETE FROM inspections WHERE inspection_date >= cutoff`. If that
    deletes more than twice the CSV's rows, stop without committing: the
    cutoff is probably a bad date upstream, and the delete reached into the
-   history.
+   history. Also stop if it deletes historical rows and the CSV has fewer than
+   half as many for the same days (`check_history_is_replaced()`).
 3. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` the
    rows in batches of 10,000.
 4. Insert a `load_log` row with `kind = 'refresh'`, `rows_deleted`, and

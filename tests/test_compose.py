@@ -145,6 +145,14 @@ def test_vm_grafana_has_a_fixed_admin_address(vm):
     assert backend["ipv4_address"] == "172.30.10.30"
 
 
+def test_vm_db_uses_the_repo_pg_hba(vm):
+    db = vm["services"]["dsv-db"]
+    assert db["command"] == ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    [mount] = [v for v in db["volumes"] if v["target"] == "/etc/postgresql/pg_hba.conf"]
+    assert mount["source"].endswith("src/dsv-db/pg_hba.conf")
+    assert mount["read_only"] is True
+
+
 @pytest.mark.parametrize("name", ["dsv-app", "dsv-tunnel", "dsv-pipeline"])
 def test_vm_read_only_services(vm, name):
     svc = vm["services"][name]

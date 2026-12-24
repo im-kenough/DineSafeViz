@@ -1,3 +1,4 @@
+import collections
 import pytest
 
 import dinesafe_csv
@@ -301,6 +302,13 @@ class TestNormalizeDate:
     def test_none_unchanged(self):
         assert normalize_date(None) is None
 
+    # Postgres stores years past 9999, but Python can't read them back, so one
+    # such row would break every page of the app.
+    @pytest.mark.parametrize("value", ["20245-04-21", "04/21/20245", "0024-04-21", "2024-4-21", "2024-04-21 BC", "1/2", "x"])
+    def test_unexpected_date_is_a_data_error(self, value):
+        with pytest.raises(DataError, match="unexpected inspection date"):
+            normalize_date(value)
+
 
 class TestMapRowNormalizesDate:
     def test_historical_mm_dd_yyyy_becomes_iso(self):
@@ -342,12 +350,14 @@ class TestExcludeOnOrAfter:
             {"inspection_date": "2023-11-10"},
             {"inspection_date": "2023-12-29"},
         ]
-        result = list(exclude_on_or_after(rows, "2023-11-10"))
+        left_out = collections.Counter()
+        result = list(exclude_on_or_after(rows, "2023-11-10", left_out))
+        assert left_out == {"2023-11-10": 1, "2023-12-29": 1}
         assert result == [{"inspection_date": "2023-11-09"}]
 
     def test_keeps_none_dates(self):
         rows = [{"inspection_date": None}, {"inspection_date": "2023-11-10"}]
-        assert list(exclude_on_or_after(rows, "2023-11-10")) == [{"inspection_date": None}]
+        assert list(exclude_on_or_after(rows, "2023-11-10", collections.Counter())) == [{"inspection_date": None}]
 
 
 class TestCsvEncoding:
@@ -387,7 +397,7 @@ class FakeCursor:
 
 
 class FakeConn:
-    def __init__(self, delete_rowcount=0, fetch=None):
+    def __init__(self, delete_rowcount=0, fetch=(0, None)):
         self.delete_rowcount = delete_rowcount
         self.fetch = fetch
         self.executed = []

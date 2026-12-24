@@ -79,7 +79,9 @@ sets the cutoff for the historical rows:
 4. Delete every row in `inspections`. On a new volume, this deletes nothing.
 5. Load each historical CSV in file name order. Download it, stream its rows,
    drop rows on or after the cutoff, `COPY` the rest, then delete the file.
-   `/tmp` holds one historical file at a time.
+   `/tmp` holds one historical file at a time. If the recent CSV has fewer
+   than half as many rows as were dropped, for the same days, stop: its
+   earliest date is probably wrong.
 6. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` it.
 7. Insert a `load_log` row with `kind = 'seed'`, the rows deleted and
    inserted, and both `recent_path` and `historical_path`, then commit.

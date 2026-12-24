@@ -45,6 +45,9 @@ Every Claude workflow uses `anthropics/claude-code-action` with the same base:
   - the PR comes from this repo (not a fork)
   - the PR author is the repo owner
   - the actor (who pushed) is the repo owner
+  - Strangers can still comment on the owner's PR. So a workflow step saves
+    only the owner's and Claude's comments to a file, and the model can't fetch
+    comments itself.
   - Result: strangers, collaborators and bots (Dependabot) can't run the model
     or feed it text. Blocks cost abuse and most prompt injection.
 - **No GitHub expressions in `run:`:** values go through `env:`, so model
@@ -79,7 +82,7 @@ Every Claude workflow uses `anthropics/claude-code-action` with the same base:
 - Excess agency:
   - `pull-requests: read` only. Comments go out through the action's inline
     comment tool and one pinned `gh pr comment ... --edit-last` command.
-  - `gh api` is allowed for one exact URL only (this PR's comments).
+  - No `gh api`, and no `git` command that can write a file.
 - Unreviewed change:
   - **Report only.** It can't approve, block, or merge. It's not a required
     check on `main`.

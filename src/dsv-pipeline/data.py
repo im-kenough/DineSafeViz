@@ -50,6 +50,9 @@ SOURCE_MODIFIED_KEY = "source_last_modified"
 # check_fresh fails when the newest source data is older than this.
 STALE_AFTER = datetime.timedelta(days=10)
 
+# A last_modified further ahead than this is a mistake, not a clock difference.
+MAX_CLOCK_SKEW = datetime.timedelta(days=1)
+
 # Sanity floors, well under today's counts (about 120,000 recent rows and
 # at least 6,000 rows per historical year), so a truncated download fails.
 MIN_RECENT_ROWS = 50000
@@ -139,13 +142,30 @@ def http_download(url, path, opener=_no_redirect_open):
 # CKAN API
 # ---------------------------------------------------------------------------
 
-def resolve_resources(opener=urlopen):
+def parse_modified(value, now):
+    """Return a last_modified string as an aware datetime (UTC if it names no
+    zone). Raises ValueError if it's unreadable or in the future, since ingest
+    and check_fresh would then take old data for new."""
+    try:
+        when = datetime.datetime.fromisoformat(value)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"unreadable date: {value}") from e
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    if when - now > MAX_CLOCK_SKEW:
+        raise ValueError(f"date in the future: {value}")
+    return when
+
+
+def resolve_resources(opener=urlopen, now=None):
     """Find the recent CSV and the historical ZIP in the CKAN package.
 
     Returns {"recent": {"url", "last_modified"}, "historical": {...}}.
     Looking resources up by name survives a changed resource ID, which
-    happened once already, in June 2026.
+    happened once already, in June 2026. Checks the recent last_modified;
+    nothing reads the historical one.
     """
+    now = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         with opener(CKAN_PACKAGE_URL, timeout=DOWNLOAD_TIMEOUT) as resp:
             body = resp.read()
@@ -169,6 +189,10 @@ def resolve_resources(opener=urlopen):
         if parts.scheme != "https" or parts.hostname != CKAN_HOST:
             raise DataError(f"CKAN gave an unexpected download URL for {name!r}: {url}")
         found[key] = {"url": url, "last_modified": matches[0].get("last_modified") or ""}
+    try:
+        parse_modified(found["recent"]["last_modified"], now)
+    except ValueError as e:
+        raise DataError(f"CKAN gave a bad last_modified for {RECENT_RESOURCE[0]!r}: {e}") from e
     return found
 
 
@@ -481,6 +505,10 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
     source = resources["recent"]["last_modified"]
     newest = newest_recent(store)
     newest_source = newest[1].metadata.get(SOURCE_MODIFIED_KEY, "") if newest else ""
+    try:
+        parse_modified(newest_source, now)
+    except ValueError:
+        newest_source = ""  # a wrong stored date must not hide new data; this run replaces it
     need_recent = force or newest is None or source > newest_source
     need_historical = historical or newest_historical(store) is None
     if not need_recent and not need_historical:
@@ -531,13 +559,11 @@ def check_fresh(store, now=None):
     source = newest[1].metadata.get(SOURCE_MODIFIED_KEY)
     if not source:
         raise DataError(f"{newest[0]} has no {SOURCE_MODIFIED_KEY} metadata")
-    try:
-        when = datetime.datetime.fromisoformat(source)
-    except ValueError as e:
-        raise DataError(f"{newest[0]} has an unreadable {SOURCE_MODIFIED_KEY}: {source}") from e
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=datetime.timezone.utc)
     now = now or datetime.datetime.now(datetime.timezone.utc)
+    try:
+        when = parse_modified(source, now)
+    except ValueError as e:
+        raise DataError(f"{newest[0]} has a bad {SOURCE_MODIFIED_KEY}: {e}") from e
     if now - when > STALE_AFTER:
         raise DataError(
             f"the newest data is from {source}, more than {STALE_AFTER.days} days old. "
