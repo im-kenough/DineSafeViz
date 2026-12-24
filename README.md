@@ -14,26 +14,22 @@ safety program) from the City of Toronto's Open Data Portal.
 
 ### 2.1 Search
 
-<!-- TODO: replace with GIF -->
-
 Type in a restaurant name to see its inspection record and any health code
 violations.
 
-![Inspection results page](docs/archived/docs/img/root-readme/dsv-inspect-1.png)
+![Searching for a restaurant, zooming in on the map and opening its inspection history](docs/img/root-readme/search.gif)
 
 ### 2.2 Analytics dashboard
 
-<!-- TODO: replace with GIF -->
-
 Explore and get a statistical breakdown of **over 26 years** of inspection data.
 
-![DineSafeViz analytics dashboard](docs/archived/docs/img/root-readme/dsv-dash-1.png)
+![Opening the dashboard and loading the last 15 years of inspections](docs/img/root-readme/dashboard.gif)
 
 ### 2.3 Inspections data
 
-<!-- TODO: replace with GIF -->
-
 See a daily breakdown of which establishments were inspected and their results.
+
+![Browsing the latest inspections, opening one restaurant, then jumping to a quarter in 2023](docs/img/root-readme/inspections.gif)
 
 ## 3. Application architecture
 
