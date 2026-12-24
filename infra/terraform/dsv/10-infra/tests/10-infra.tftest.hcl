@@ -175,7 +175,20 @@ run "github_actions_power_the_vms_in_this_rg_only" {
   }
   assert {
     condition     = azurerm_role_assignment.github_vm_power.role_definition_name == "Virtual Machine Contributor"
-    error_message = "GitHub Actions gets Virtual Machine Contributor"
+    error_message = "GitHub Actions gets Virtual Machine Contributor on stg, to deploy with Run Command"
+  }
+}
+
+run "github_actions_only_starts_and_stops_prod" {
+  command = plan
+
+  variables {
+    env = "prod01"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.github_vm_power.role_definition_name == "Desktop Virtualization Power On Off Contributor"
+    error_message = "On prod, GitHub Actions gets no role that can run commands on the VM"
   }
 }
 

@@ -57,6 +57,11 @@ services:
     ports: !reset []
     volumes:
       - ./src/dsv-nginx/snippets:/etc/nginx/snippets:ro
+      # nginx buffers big pages here. A volume, not a tmpfs, because a tmpfs
+      # counts toward mem_limit.
+      - dsv-nginx-cache:/var/cache/nginx
+    read_only: true
+    tmpfs: [/tmp, /run]
     networks: [edge, backend]
     cap_add: [CHOWN, DAC_OVERRIDE, NET_BIND_SERVICE, SETGID, SETUID]
     mem_limit: 64m
@@ -87,6 +92,9 @@ services:
       DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:?}
     networks: [backend]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    # Postgres's socket and its lock file go in /run/postgresql.
+    tmpfs: [/tmp, /run/postgresql]
     mem_limit: 320m
     restart: unless-stopped
 
@@ -133,10 +141,15 @@ services:
         # Fixed so admins can tunnel to it: ssh -L 3000:172.30.10.30:3000
         # Also named in src/dsv-db/pg_hba.conf.
         ipv4_address: 172.30.10.30
+    read_only: true
+    tmpfs: [/tmp]
     # Idle with the data source connected: about 223 MiB on 13.1, 242 MiB on
     # 13.2.3, where PostgreSQL runs as a separate plugin process (October 6, 2026).
     mem_limit: 320m
     restart: unless-stopped
+
+volumes:
+  dsv-nginx-cache:
 
 networks:
   # cloudflared's outbound connection to Cloudflare, and nginx for the tunnel.

@@ -4,7 +4,7 @@
 # tfstate container.
 #
 # Usage, signed in as dsv-admin01 (Owner), once per env:
-#   infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> [sp-app-id]
+#   infra/scripts/bootstrap/dsv-tf-state.sh <env> <subscription-id> <home-ip> [sp-app-id]
 #
 # Safe to rerun: it reuses the env's storage account if one exists, and
 # skips role assignments that are already there. Pass sp-app-id to give the
@@ -26,7 +26,7 @@ CONTAINER="tfstate"
 DATA_ROLE="Storage Blob Data Contributor"
 
 usage() {
-  echo "usage: dsv-tf-state.sh <env> <subscription-id> [sp-app-id]" >&2
+  echo "usage: dsv-tf-state.sh <env> <subscription-id> <home-ip> [sp-app-id]" >&2
   exit 2
 }
 
@@ -58,6 +58,17 @@ enable_recovery() {
     --enable-versioning true \
     --enable-delete-retention true --delete-retention-days 14 -o none
   info "versioning and 14-day soft delete on"
+}
+
+# Lets only home IP $3 through storage account $2's firewall, in RG $1. The
+# IP is allowed before the rest are denied, so a rerun never locks you out.
+# After your IP changes, dsv-state-allow-home-ip.sh updates it.
+restrict_network() {
+  az storage account network-rule add --subscription "$SUB" -g "$1" \
+    --account-name "$2" --ip-address "$3" -o none
+  az storage account update --subscription "$SUB" -g "$1" -n "$2" \
+    --default-action Deny --bypass AzureServices -o none
+  info "firewall allows only $3"
 }
 
 # Creates the container in storage account $1. New role assignments can
@@ -97,9 +108,9 @@ grant_data_role() {
 # ---------------------------------------------------------------------------
 
 main() {
-  local env_name=${1:-} app=${3:-}
+  local env_name=${1:-} home_ip=${3:-} app=${4:-}
   SUB=${2:-}
-  [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID ]] || usage
+  [[ $env_name =~ ^(stg|prod)[0-9]{2}$ && $SUB =~ $GUID && $home_ip =~ $IPV4 ]] || usage
   [[ -z $app || $app =~ $GUID ]] || usage
 
   # The env's location, region code and instance (DSV_* variables).
@@ -123,6 +134,7 @@ main() {
     create_storage_account "$rg" "$sa" "$env_name"
   fi
   enable_recovery "$rg" "$sa"
+  restrict_network "$rg" "$sa" "$home_ip"
 
   sa_id=$(az storage account show --subscription "$SUB" -g "$rg" -n "$sa" --query id -o tsv)
   grant_data_role "$me" User "$sa_id"

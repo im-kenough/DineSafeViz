@@ -202,10 +202,13 @@ resource "azuread_application_federated_identity_credential" "github_vm_power" {
   subject        = "repo:${var.github_repository}:environment:${var.env}"
 }
 
-# Virtual Machine Contributor on this env's RG only, never the subscription.
+# On this env's RG only, never the subscription. stg needs Virtual Machine
+# Contributor, because ci.yml deploys to it with Run Command. prod is only
+# started and stopped, so it gets Azure's built-in role for that, which can't
+# run commands on the VM.
 resource "azurerm_role_assignment" "github_vm_power" {
   scope                = azurerm_resource_group.this.id
-  role_definition_name = "Virtual Machine Contributor"
+  role_definition_name = startswith(var.env, "prod") ? "Desktop Virtualization Power On Off Contributor" : "Virtual Machine Contributor"
   principal_id         = azuread_service_principal.github_vm_power.object_id
   principal_type       = "ServicePrincipal"
 }

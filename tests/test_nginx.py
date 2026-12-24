@@ -3,6 +3,7 @@
 The upstreams point at 127.0.0.1, where nothing listens, so a proxied
 request returns 502. A 404 means nginx itself blocked the path.
 """
+import http.client
 import re
 import time
 import urllib.error
@@ -242,3 +243,26 @@ def test_no_location_sets_its_own_add_header():
     for header in ["location /analytics/ {", "location = /analytics/api/ds/query {", "location = /search {", "location / {"]:
         assert "add_header" not in location_block(conf, header), header
     assert "add_header" not in (ROOT / "src/dsv-nginx/snippets/vm-public.conf").read_text()
+
+
+# Grafana's password-reset routes and its metrics (which show its version).
+# Admins reach both through the SSH tunnel to Grafana.
+@pytest.mark.parametrize("path", [
+    "/analytics/api/user/password/send-reset-email", "/analytics/api/user/password/reset",
+    "/analytics/metrics", "/analytics//metrics", "/analytics/%6detrics",
+])
+def test_vm_hides_grafana_admin_routes(vm_nginx, path):
+    _, url = vm_nginx
+    assert get(url + path)[0] == 404
+
+
+def test_redirects_name_no_scheme_or_host(local_nginx):
+    """Behind Cloudflare nginx only sees http, so an absolute redirect would
+    send visitors from https to http."""
+    _, url = local_nginx
+    get(url + "/")  # waits until nginx answers
+    connection = http.client.HTTPConnection(url.removeprefix("http://"), timeout=3)
+    connection.request("GET", "/analytics")
+    response = connection.getresponse()
+    connection.close()
+    assert (response.status, response.headers["Location"]) == (301, "/analytics/")

@@ -18,6 +18,12 @@ resource "azurerm_storage_account" "this" {
 
   blob_properties {
     versioning_enabled = true
+
+    # The raw zone is the only backup of the data, so a deleted blob can be
+    # restored for a week.
+    delete_retention_policy {
+      days = 7
+    }
   }
 
   # Storage takes a bare address here. It rejects /31 and /32.

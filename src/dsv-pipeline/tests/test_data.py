@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
+import data
 from fakes import (
     HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023, RECENT_HEADER,
     FakeOpener, FakeResponse, FakeStore, b64md5, write_csv,
@@ -97,6 +98,24 @@ class TestValidateCsv:
             validate_csv(str(p), RECENT_COLUMN_MAP, min_rows=3)
 
 
+@pytest.fixture
+def redirecting_url():
+    """The URL of a local server that answers one request with a redirect."""
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "http://169.254.169.254/metadata")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/f.csv"
+    server.server_close()
+
+
 class TestHttpDownload:
     def test_passes_a_timeout_and_writes_the_body(self, tmp_path):
         seen = {}
@@ -121,24 +140,17 @@ class TestHttpDownload:
         with pytest.raises(DataError, match="example.test"):
             http_download("https://example.test/f.csv", str(tmp_path / "f"), opener=opener)
 
-    def test_redirects_are_refused(self, tmp_path):
+    def test_redirects_are_refused(self, tmp_path, redirecting_url):
         """A redirect could send the download to a host resolve_resources never checked."""
-        class Redirect(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(302)
-                self.send_header("Location", "http://169.254.169.254/metadata")
-                self.end_headers()
+        with pytest.raises(DataError, match="302"):
+            http_download(redirecting_url, str(tmp_path / "f"))
 
-            def log_message(self, *args):
-                pass
-
-        server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
-        threading.Thread(target=server.handle_request, daemon=True).start()
-        try:
-            with pytest.raises(DataError, match="302"):
-                http_download(f"http://127.0.0.1:{server.server_port}/f.csv", str(tmp_path / "f"))
-        finally:
-            server.server_close()
+    def test_stops_past_the_size_limit(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(data, "MAX_DOWNLOAD_BYTES", 4)
+        url = "https://example.test/f.csv"
+        http_download(url, str(tmp_path / "ok"), opener=lambda u, timeout=None: FakeResponse(b"1234"))
+        with pytest.raises(DataError, match="4 byte limit"):
+            http_download(url, str(tmp_path / "f"), opener=lambda u, timeout=None: FakeResponse(b"12345"))
 
 
 def package(*resources):
@@ -192,6 +204,11 @@ class TestResolveResources:
 
         with pytest.raises(DataError, match="package_show"):
             resolve_resources(opener=opener)
+
+    def test_redirects_are_refused(self, monkeypatch, redirecting_url):
+        monkeypatch.setattr(data, "CKAN_PACKAGE_URL", redirecting_url)
+        with pytest.raises(DataError, match="302"):
+            resolve_resources()
 
     def test_non_json_is_a_data_error(self):
         with pytest.raises(DataError, match="JSON"):

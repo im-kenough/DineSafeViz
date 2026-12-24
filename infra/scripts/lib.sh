@@ -29,6 +29,11 @@ readonly STATE_CHECK_FAILED=10
 # shellcheck disable=SC2034
 readonly GUID='^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
 
+# One IPv4 address with no /mask, for [[ =~ ]] checks.
+readonly IPV4_OCTET='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+# shellcheck disable=SC2034
+readonly IPV4="^($IPV4_OCTET\\.){3}$IPV4_OCTET$"
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------

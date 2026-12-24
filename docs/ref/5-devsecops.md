@@ -68,8 +68,8 @@ ruleset, and CodeQL results are required through its code scanning rule.
 
 ## Build
 
-`ci.yml` builds each owned image, scans it, and pushes only the scanned
-build.
+`ci.yml` builds each owned image, scans it, and pushes that same image. It
+never rebuilds between the scan and the push.
 
 | Practice              | Tool                                      | Blocks on                       |
 | --------------------- | ----------------------------------------- | ------------------------------- |
@@ -93,7 +93,7 @@ went through a PR.
 | Practice           | Tool                                  |
 | ------------------ | ------------------------------------- |
 | Gated publish      | `ci.yml` `publish-images` needs `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` |
-| Immutable tags     | `X.Y.Z`, `sha-<7>`, no `latest`       |
+| Release tags       | `X.Y.Z` is pushed once, never replaced; no `latest` |
 | Release notes      | Release Drafter                       |
 
 **Gap:** nothing proves an image in GHCR came from this repository's
@@ -101,17 +101,22 @@ workflow. Attestations would close this, together with the build gap above.
 
 ## Deploy
 
-An operator runs `scripts/deploy.sh` on the VM. CI never deploys.
+- **stg:** `ci.yml` deploys every push to `main`, by running
+  `scripts/deploy.sh` on the VM through Azure Run Command.
+- **prod:** an operator runs `scripts/deploy.sh` on the VM. CI never deploys
+  to prod.
 
 | Practice              | Tool                                                     |
 | --------------------- | -------------------------------------------------------- |
 | Secrets at runtime    | Azure Key Vault, read by `fetch-secrets.sh` into `.env`  |
-| Artifact check        | `deploy.sh` stops if either image is missing from GHCR   |
+| Artifact check        | `deploy.sh` stops if either image is missing from GHCR, then runs both by digest |
+| Azure login from CI   | OIDC, no stored keys; on prod the login can only start and stop the VM |
+| Rotated passwords     | Every deploy sets the database and Grafana admin passwords from Key Vault |
 | No inbound ports      | Cloudflare Tunnel; the Compose stack publishes no ports  |
 | Host hardening        | `infra/az/harden-vm.sh` (SSH keys only, ufw, sysctls)    |
 
-**Gap:** `deploy.sh` pulls by tag and only checks that the image exists. It
-doesn't verify a digest or a signature.
+**Gap:** `deploy.sh` reads each image's digest from its tag at deploy time. It
+doesn't verify a signature.
 
 ## Operate
 

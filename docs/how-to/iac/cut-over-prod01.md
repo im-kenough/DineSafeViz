@@ -14,7 +14,7 @@ Do these steps while the old prod still serves the site.
 
 1. Optional: rename the subscription to `sub-dsv-prod01-cac-001` (same ID), like stg01.
 2. Create the prod01 state storage, signed in as `dsv-admin01`:
-   - `infra/scripts/bootstrap/dsv-tf-state.sh prod01 <prod-subscription-id> <prod-tf-sp-app-id>`
+   - `infra/scripts/bootstrap/dsv-tf-state.sh prod01 <prod-subscription-id> <your-home-ip> <prod-tf-sp-app-id>`
    - Put the three lines it prints in `infra/terraform/dsv/envs/prod01/backend.hcl` (gitignored)
    - The old `rg-dsv-prod01-iac` holds no state; delete it after the cutover
 3. Check `~/.config/dsv/prod01.env`, using the prod Terraform SP login. See [Build an environment](build-an-environment.md#before-you-begin):
@@ -56,6 +56,7 @@ Do these steps while the old prod still serves the site.
 | Step 6 fails creating `cloudflare_ruleset.www_redirect`: a ruleset for that phase exists | The zone already has Single Redirects from the dashboard. Delete them (**Rules** > **Redirect Rules**), then rerun. |
 | Step 6 fails with 403 on the ruleset | The Cloudflare token lacks **Single Redirect** > **Edit** (step 3). |
 | Step 7 keeps waiting for access, then stops | The old account's firewall doesn't allow your IP. Add it, then rerun. |
+| Step 7 stopped halfway, and now refuses because the new raw zone has blobs | Give yourself Storage Blob Data Contributor on `stdsvprod01cac001`, run `az storage blob delete-batch --auth-mode login --account-name stdsvprod01cac001 -s dinesafe`, then rerun step 7. Only do this before the first deploy. |
 
 ## Known gaps
 

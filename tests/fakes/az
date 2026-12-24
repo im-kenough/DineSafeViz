@@ -18,7 +18,7 @@
 # subscription ID. `account get-access-token` prints a fake storage token. Any
 # command not listed here fails with exit 99. `role definition
 # create` and `update` copy their @file --role-definition into the log as
-# "role-definition: ..." lines. The command whose first two words are
+# "role-definition: ..." lines. The command that starts with the words in
 # $FAKE_AZ_FAIL (like "group exists") fails. With $FAKE_AZ_KV_SECRETS_DIR
 # set, keyvault secret show prints the file named after -n in that dir.
 # `ad app list` prints $FAKE_AZ_APP_ID. `ad signed-in-user show` and
@@ -29,13 +29,17 @@
 # "stdsvprod01=3" (default 0); after `upload-batch`, the target account
 # has $FAKE_AZ_UPLOAD_COUNT blobs. `storage blob list --include m` prints
 # $FAKE_AZ_BLOB_METADATA instead: lines of a blob name, a tab, and its
-# source_last_modified.
+# source_last_modified. `download-batch` creates the files named in
+# $FAKE_AZ_DOWNLOADS, and `upload-batch` logs each file it finds as
+# "uploaded: <path>". `storage account show` prints
+# $FAKE_AZ_STATE_ACTION (default Deny) when asked for defaultAction, and
+# `network-rule list` prints $FAKE_AZ_STATE_IPS.
 echo "az $*" >> "${FAKE_LOG:-/dev/null}"
 if [[ -n ${FAKE_AZ_LOGGED_OUT:-} ]]; then
   echo "ERROR: Please run 'az login' to setup account." >&2
   exit 1
 fi
-if [[ -n ${FAKE_AZ_FAIL:-} && "$1 $2" == "$FAKE_AZ_FAIL" ]]; then
+if [[ -n ${FAKE_AZ_FAIL:-} && "$* " == "$FAKE_AZ_FAIL "* ]]; then
   echo "ERROR: (Fake) $FAKE_AZ_FAIL failed." >&2
   exit 1
 fi
@@ -158,6 +162,13 @@ case "$1 $2" in
     echo "${FAKE_AZ_APP_ID-}"
     ;;
   "storage account")
+    if [[ " $* " == *defaultAction* ]]; then
+      echo "${FAKE_AZ_STATE_ACTION:-Deny}"
+      exit 0
+    elif [[ $3 == network-rule ]]; then
+      [[ $4 != list ]] || printf '%s\n' "${FAKE_AZ_STATE_IPS:-}"
+      exit 0
+    fi
     # list --query "[?name=='<account>'].id | [0]" and show -n <account> both print the resource ID.
     account=$(opt -n "$@")
     [[ -n $account ]] || account=$(sed -n "s/.*name=='\([^']*\)'.*/\1/p" <<< "$*")
@@ -166,7 +177,13 @@ case "$1 $2" in
   "storage blob")
     account=$(opt --account-name "$@")
     uploaded=${FAKE_LOG:-/dev/null}.uploaded
-    if [[ $3 == upload-batch ]]; then
+    if [[ $3 == download-batch ]]; then
+      for name in ${FAKE_AZ_DOWNLOADS:-}; do
+        mkdir -p "$(dirname "$(opt -d "$@")/$name")"
+        touch "$(opt -d "$@")/$name"
+      done
+    elif [[ $3 == upload-batch ]]; then
+      (cd "$(opt -s "$@")" && find . -type f -printf 'uploaded: %P\n') >> "${FAKE_LOG:-/dev/null}"
       echo "$account=${FAKE_AZ_UPLOAD_COUNT:-0}" >> "$uploaded"
     elif [[ $3 == list && " $* " == *" --include m "* ]]; then
       [[ -z ${FAKE_AZ_BLOB_METADATA:-} ]] || printf '%s\n' "$FAKE_AZ_BLOB_METADATA"
@@ -177,6 +194,8 @@ case "$1 $2" in
       done
       echo "$count"
     fi
+    ;;
+  "storage container" | "group create" | "lock create")
     ;;
   "group exists")
     echo "${FAKE_AZ_GROUP_EXISTS:-true}"

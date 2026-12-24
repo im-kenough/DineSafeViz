@@ -1,7 +1,7 @@
 """infra/scripts/dsv-gh-vm-power-vars.sh with fake az and gh."""
 import pytest
 
-from helpers import ROOT, calls, ran, run
+from helpers import ROOT, calls, first, ran, run
 
 SCRIPT = ROOT / "infra" / "scripts" / "dsv-gh-vm-power-vars.sh"
 
@@ -50,8 +50,20 @@ def test_missing_github_environment_is_created(gh_env):
     env, log = gh_env
     result = run([SCRIPT], env | {"FAKE_GH_NO_ENV": "1", "FAKE_GH_REVIEWER_RULES": "0"})
     assert result.returncode == 0, result.stderr
-    assert "gh api -X PUT repos/{owner}/{repo}/environments/stg02" in calls(log)
-    assert ran(calls(log), "gh secret set AZURE_CLIENT_ID")
+    lines = calls(log)
+    put = first(lines, "gh api -X PUT repos/{owner}/{repo}/environments/stg02 ")
+    # Only main may use it: a workflow edited on another branch can't log in to Azure.
+    assert "deployment_branch_policy[custom_branch_policies]=true" in lines[put]
+    assert "gh api -X POST repos/{owner}/{repo}/environments/stg02/deployment-branch-policies -f name=main" in lines
+    assert put < first(lines, "gh api -X POST") < first(lines, "gh secret set AZURE_CLIENT_ID")
+
+
+def test_environment_open_to_every_branch_warns(gh_env):
+    env, _ = gh_env
+    result = run([SCRIPT], env | {"FAKE_GH_ANY_BRANCH": "1"})
+    assert result.returncode == 0, result.stderr
+    assert "Deployment branches" in result.stderr
+    assert "Deployment branches" not in run([SCRIPT], env).stderr
 
 
 def test_prod_without_a_required_reviewer_gets_no_secrets(gh_env):

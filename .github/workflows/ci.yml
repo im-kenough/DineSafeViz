@@ -273,8 +273,19 @@ jobs:
           persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # publish-images pushes from this layer cache, so it ships the image
-      # scanned here rather than a fresh build.
+      # The labels go in at build time, because publish-images pushes this
+      # exact image. A pull request gets no tags.
+      - name: Compute image tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ matrix.image }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
       - name: Build ${{ matrix.image }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -282,6 +293,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: scan/${{ matrix.image }}:${{ github.sha }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
       # Pull requests skip the report; the gate below prints a table instead.
@@ -307,6 +319,26 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      # Hands the scanned image and its tags to publish-images.
+      - name: Save the scanned image
+        if: github.event_name != 'pull_request'
+        env:
+          SCANNED: scan/${{ matrix.image }}:${{ github.sha }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          mkdir scanned
+          docker save "${SCANNED}" | gzip > scanned/image.tar.gz
+          printf '%s\n' "${TAGS}" > scanned/tags.txt
+      - name: Upload the scanned image
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanned-${{ matrix.image }}
+          path: scanned/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   publish-images:
     name: Publish images
@@ -324,38 +356,48 @@ jobs:
       matrix:
         image: [dsv-app, dsv-pipeline]
     steps:
-      - name: Check out code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the scanned image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Compute image tags
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ matrix.image }}
-          flavor: latest=false
-          tags: |
-            type=raw,value=main,enable={{is_default_branch}}
-            type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+          name: scanned-${{ matrix.image }}
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push ${{ matrix.image }} (from the build-scan cache)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: src/${{ matrix.image }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
+      # Pushes the image build-scan scanned, not a new build. A release tag
+      # (X.Y.Z) is pushed once: if it's already in GHCR, a rerun pushes
+      # nothing. It goes last, so once it exists, its X.Y tag does too.
+      - name: Push the scanned image
+        env:
+          SCANNED: scan/${{ matrix.image }}:${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker load --input image.tar.gz
+          release=""
+          tags=()
+          while read -r tag; do
+            if [[ "${tag##*:}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+              release="${tag}"
+            else
+              tags+=("${tag}")
+            fi
+          done < tags.txt
+          if [[ -n "${release}" ]]; then
+            if found="$(docker buildx imagetools inspect "${release}" 2>&1)"; then
+              echo "::notice::${release} is already published; nothing pushed."
+              exit 0
+            elif [[ "${found}" != *"not found"* ]]; then
+              echo "::error::Can't tell if ${release} is already published: ${found}"
+              exit 1
+            fi
+            tags+=("${release}")
+          fi
+          for tag in "${tags[@]}"; do
+            docker tag "${SCANNED}" "${tag}"
+            docker push "${tag}"
+          done
 
   deploy-stg:
     name: Deploy main to stg

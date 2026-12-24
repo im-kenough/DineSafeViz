@@ -266,3 +266,21 @@ def test_grafana_migration_creates_role_on_old_db(own_db):
     assert result.returncode == 0, result.stderr
     result = login(own_db, "dinesafe_grafana", "new-pw", "SELECT count(*) FROM load_log")
     assert result.returncode == 0, result.stderr
+
+
+def test_set_passwords_rotates_them_on_a_running_database(db):
+    """deploy.sh pipes the script in on every deploy, so a password changed in
+    Key Vault replaces the old one, the superuser's included."""
+    name = db(ROLE_PASSWORDS)
+    wait_ready(name)
+    new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
+           "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
+    flags = [flag for key, value in new.items() for flag in ("-e", f"{key}={value}")]
+    result = run(["docker", "exec", "-i", *flags, name, "bash", "-s"], host_env(), input=SET_PASSWORDS.read_text())
+    assert result.returncode == 0, result.stderr
+    for role, old, key in [("test_superuser", "superpw", "POSTGRES_PASSWORD"),
+                           ("dinesafe_app", APP_PW, "DSV_DB_APP_PASSWORD"),
+                           ("dinesafe_migrator", MIGRATOR_PW, "DSV_DB_MIGRATOR_PASSWORD"),
+                           ("dinesafe_grafana", GRAFANA_PW, "DSV_DB_GRAFANA_PASSWORD")]:
+        assert login(name, role, new[key]).returncode == 0, role
+        assert login(name, role, old).returncode != 0, role

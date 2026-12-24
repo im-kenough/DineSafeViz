@@ -41,7 +41,8 @@ def test_condition_lists_every_allowed_role(fake_env):
     assert run([SCRIPT, SUB, APP], env).returncode == 0
     looked_up = [line for line in calls(log) if line.startswith("az role definition list")]
     for role in ["Key Vault Secrets User", "Key Vault Secrets Officer", "Storage Blob Data Contributor",
-                 "Storage Blob Data Reader", "Virtual Machine Contributor"]:
+                 "Storage Blob Data Reader", "Virtual Machine Contributor",
+                 "Desktop Virtualization Power On Off Contributor"]:
         assert any(f"--name {role} " in line for line in looked_up), role
 
 

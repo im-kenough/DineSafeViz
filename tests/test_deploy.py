@@ -436,3 +436,26 @@ def test_prod01_deploys_a_release_tag(vm_repo):
     result = deploy(repo, env, "prod01", "v1.2.3")
     assert result.returncode == 0, result.stderr
     assert "git rev-parse --verify --quiet refs/tags/v1.2.3^{commit}" in calls(log)
+
+
+# Postgres keeps the old passwords after a rotation in Key Vault, and the app
+# already uses the new one, so they're set before the /readyz smoke test.
+@pytest.mark.parametrize("args", [("stg", "main"), ("dev",)])
+def test_database_passwords_are_set_on_every_deploy(vm_repo, args):
+    repo, env, log = vm_repo
+    assert deploy(repo, env, *args).returncode == 0
+    lines = calls(log)
+    assert (
+        first(lines, "docker compose up -d")
+        < first(lines, MIGRATE)
+        < first(lines, "docker compose exec -T dsv-db bash -s")
+        < first(lines, "docker compose exec -T dsv-nginx wget -q -O /dev/null http://127.0.0.1/readyz")
+    )
+    assert "app-secret-3" not in log.read_text()
+
+
+def test_failed_database_password_change_fails_the_deploy(vm_repo):
+    repo, env, _ = vm_repo
+    result = deploy(repo, env | {"FAKE_DB_PASSWORDS_EXIT": "1"}, "stg", "main")
+    assert result.returncode == 1
+    assert "fake logs for dsv-db" in result.stderr
