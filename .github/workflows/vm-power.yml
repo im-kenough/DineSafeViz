@@ -47,12 +47,16 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # The VM's names come from the env's committed naming.conf; fetch only that folder.
-      - name: Check out the env's naming file
+      # The VM's names come from the env's committed naming.conf, built by
+      # infra/scripts/lib.sh; fetch only those folders.
+      - name: Check out the env's naming file and the name helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: infra/terraform/dsv/envs
+          sparse-checkout: |
+            infra/terraform/dsv/envs
+            infra/scripts
+            scripts
 
       # Inputs arrive as env vars, never inlined into the script.
       - name: Start or deallocate the VM
@@ -65,10 +69,10 @@ jobs:
             *) echo "Unknown action: ${VM_ACTION}" >&2; exit 1 ;;
           esac
           # shellcheck source=/dev/null
-          source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"
-          prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"
+          source infra/scripts/lib.sh
+          load_naming "${DSV_ENV}"
           # The app VM is the first entry (001) in 20-vms' vms map.
-          vm=(--name "vm-${prefix}-001" --resource-group "rg-${prefix}-${DSV_INSTANCE}")
+          vm=(--name "vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" --resource-group "rg-$(dsv_name)")
           az vm "${VM_ACTION}" "${vm[@]}"
           az vm get-instance-view "${vm[@]}" \
             --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus" --output tsv
