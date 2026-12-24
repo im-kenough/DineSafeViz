@@ -2,9 +2,12 @@
 
 Reads the file as plain text (no YAML library in CI), matching lines by regex.
 """
+import os
 import re
 
-from helpers import ROOT, has_line, run_scripts
+import pytest
+
+from helpers import ROOT, has_line, run, run_scripts
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 VM_POWER = (ROOT / ".github/workflows/vm-power.yml").read_text()
@@ -53,19 +56,62 @@ def test_power_state_check_skips_when_vm_off():
     assert has_line(JOB, r"^        if: steps\.power\.outputs\.running == 'true'$")
 
 
-def test_vm_names_come_from_the_envs_naming_file():
-    assert has_line(JOB, r"^          sparse-checkout: infra/terraform/dsv/envs$")
-    assert 'source "infra/terraform/dsv/envs/${DSV_ENV}/naming.conf"' in JOB
-    assert 'prefix="${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}"' in JOB
-    assert 'echo "vm=vm-${prefix}-001"' in JOB
-    assert 'echo "rg=rg-${prefix}-${DSV_INSTANCE}"' in JOB
+def step_script(word):
+    """The one deploy-stg run script that contains word."""
+    [body] = [b for b in run_scripts(JOB) if word in b]
+    return body
+
+
+def run_step(word, env_name, tmp_path):
+    """Runs the step's script in bash from the repo root, like the runner does."""
+    output = tmp_path / "github_output"
+    output.write_text("")
+    env = {"PATH": os.environ["PATH"], "DSV_ENV": env_name, "GITHUB_OUTPUT": str(output)}
+    result = run(["bash", "-c", step_script(word)], env, cwd=ROOT)
+    return result, output.read_text()
+
+
+def test_checkout_fetches_naming_and_libs_first():
+    assert has_line(JOB, r"^          sparse-checkout: \|\n            infra/terraform/dsv/envs\n            infra/scripts\n            scripts\n")
+    # The stg check needs the lib, so the checkout runs first, on every run.
+    assert JOB.index("actions/checkout@") < JOB.index("Check CD_TARGET_ENV is a stg environment")
+    checkout = re.search(r"- name: [^\n]*\n((?:        .*\n)*?)        uses: actions/checkout@", JOB)
+    assert checkout and "if:" not in checkout.group(1)
+    assert has_line(JOB, r"^          persist-credentials: false$")
+
+
+def test_vm_names_come_from_lib():
+    body = step_script("load_naming")
+    assert "source infra/scripts/lib.sh" in body
+    assert 'load_naming "${DSV_ENV}"' in body
+    assert 'echo "rg=rg-$(dsv_name)"' in body
+    assert 'echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001"' in body
+    assert "naming.conf" not in body
     assert "cac-001" not in JOB
+
+
+@pytest.mark.parametrize("env_name", ["stg01", "prod01"])
+def test_vm_names_step_prints_caf_names(env_name, tmp_path):
+    result, output = run_step("load_naming", env_name, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert output.splitlines() == [f"rg=rg-dsv-{env_name}-cac-001", f"vm=vm-dsv-{env_name}-cac-001"]
 
 
 def test_target_env_must_be_stg():
     assert has_line(JOB, r"^          DSV_ENV: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
-    assert '[[ "${DSV_ENV}" =~ ^stg[0-9]*$ ]]' in JOB
+    body = step_script("env_type_of")
+    assert "source infra/scripts/lib.sh" in body
+    assert '[[ $(env_type_of "${DSV_ENV}") == stg ]]' in body
+    assert "^stg[0-9]*$" not in JOB
     assert re.search(r"not a stg environment.*\n\s+exit 1", JOB)
+
+
+@pytest.mark.parametrize("env_name, ok", [("stg01", True), ("stg02", True), ("prod01", False), ("dev", False), ("bogus", False)])
+def test_stg_check_step_accepts_only_stg(env_name, ok, tmp_path):
+    result, _ = run_step("env_type_of", env_name, tmp_path)
+    assert (result.returncode == 0) == ok, result.stderr
+    if not ok:
+        assert "not a stg environment" in result.stderr
 
 
 # --- Deploy -------------------------------------------------------------------
