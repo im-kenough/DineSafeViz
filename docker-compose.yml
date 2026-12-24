@@ -62,7 +62,7 @@ services:
   # On first start, init.sql creates the app and migrator roles and the tables,
   # then set-passwords.sh sets those roles' passwords.
   dsv-db:
-    image: postgres:18.7-alpine3.24@sha256:ac1095d3d8f13389d89c7e136adc59e9052b550bb5be1cd5f32348e81502a35a
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     environment:
       POSTGRES_USER: ${DSV_DB_USER}
       POSTGRES_PASSWORD: ${DSV_DB_PASSWORD}
@@ -113,7 +113,7 @@ services:
   # Displays data from Postgres in a Grafana dashboard. Bundles the PostgreSQL plugin (14.0.0 in 13.4.0); the -slim variant doesn't.
   dsv-analytics:
     # See docs/archived/docs/ref/app-notes.md.
-    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     # 127.0.0.1: dev lets anonymous viewers edit dashboards and run SQL, so
     # only this machine may reach it.
     ports:
