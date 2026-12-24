@@ -129,10 +129,8 @@ only load from the raw zone.
 | Scheduled run                  | New folder if Toronto changed | **Seed**, **refresh**, or skip, then the staleness check.                    |
 | Database volume destroyed      | Untouched                     | Lost. The next deploy is a first deploy, so it seeds from the raw zone.      |
 
-- Postgres runs `init.sql` the first time `dsv-db` starts on an empty volume.
-  On every deploy, `deploy.sh` applies the migrations, then runs the load
-  step. `deploy.sh` is the only place migrations run, so they must be
-  idempotent.
+- On every deploy, `deploy.sh` applies `init.sql` and the migrations, then runs
+  the load step. Every load applies them too, so they must be idempotent.
 - If a redeploy's load fails, the deploy prints a warning and the site keeps
   serving the data it already has.
 - If the timer fires during a deploy, the load lock makes one load wait for the

@@ -158,6 +158,15 @@ jobs:
           -r src/dsv-app/requirements.txt
           -r src/dsv-app/requirements-dev.txt
           -r src/dsv-pipeline/requirements.txt
+      # dhi.io (Docker Hardened Images) refuses anonymous pulls. A pull request
+      # from a fork gets no secrets, so it fails here: docs/ref/4-ci.md, Known limits.
+      - name: Log in to dhi.io
+        if: matrix.name == 'repo'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }}
       - name: Test ${{ matrix.name }}
         run: pytest "$SUITE_PATH"
         env:
@@ -228,7 +237,14 @@ jobs:
           source "$E2E_VENV/bin/activate"
           pip install -r tests/e2e/requirements.txt
           python -m playwright install --with-deps chromium
-      # Fake settings from tests/e2e/e2e.env-test, no secrets; the stack is
+      # dhi.io (Docker Hardened Images) refuses anonymous pulls.
+      - name: Log in to dhi.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }}
+      # Fake settings from tests/e2e/e2e.env-test; the stack is
       # deleted when the script exits.
       - name: Run the browser tests (CI dataset)
         env:

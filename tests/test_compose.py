@@ -46,25 +46,26 @@ def test_local_grafana_and_app_use_their_own_roles(local):
     assert services["dsv-app"]["environment"]["DSV_DB_USER"] == "dinesafe_app"
 
 
+# The postgres image used before the hardened one kept the database in 18/docker
+# inside dsv-db-data. Any other volume or folder starts with an empty database.
+def test_db_opens_the_data_from_before_the_hardened_image(local, vm):
+    for stack in (local, vm):
+        db = stack["services"]["dsv-db"]
+        [data] = [v for v in db["volumes"] if v["type"] == "volume"]
+        assert data["source"] == "dsv-db-data"
+        assert db["environment"]["PGDATA"] == data["target"] + "/18/docker"
+
+
+def test_db_gets_time_to_create_its_database(local):
+    # A first start on a small VM can outlast the 25 s that the retries allow.
+    assert seconds(local["services"]["dsv-db"]["healthcheck"]["start_period"]) >= 120
+
+
 # Postgres always listens on 5432 inside dsv-db, so clients can't be told otherwise.
 @pytest.mark.parametrize("name", ["dsv-app", "dsv-analytics", "dsv-pipeline"])
 def test_db_clients_use_postgres_default_port(local, name):
     env = local["services"][name]["environment"]
     assert (env["DSV_DB_HOST"], env["DSV_DB_PORT"]) == ("dsv-db", "5432")
-
-
-def test_local_db_runs_set_passwords_after_init_sql(local):
-    targets = sorted(
-        v["target"]
-        for v in local["services"]["dsv-db"]["volumes"]
-        if v["target"].startswith("/docker-entrypoint-initdb.d/")
-    )
-    # The image runs these in name order: init.sql creates the roles first.
-    # No migrations: deploy.sh applies those.
-    assert targets == [
-        "/docker-entrypoint-initdb.d/init.sql",
-        "/docker-entrypoint-initdb.d/set-passwords.sh",
-    ]
 
 
 LONG_RUNNING = ["dsv-tunnel", "dsv-nginx", "dsv-app", "dsv-db", "dsv-analytics"]
@@ -92,7 +93,7 @@ def test_vm_uses_published_images(vm):
     services = vm["services"]
     assert services["dsv-app"]["image"] == "ghcr.io/im-kenough/dsv-app:test-version@sha256:" + "a" * 64
     assert services["dsv-pipeline"]["image"] == "ghcr.io/im-kenough/dsv-pipeline:test-version@sha256:" + "b" * 64
-    assert re.fullmatch(r"cloudflare/cloudflared:[\d.]+@sha256:[0-9a-f]{64}", services["dsv-tunnel"]["image"])
+    assert re.fullmatch(r"dhi\.io/cloudflared:[\d.]+-debian\d+@sha256:[0-9a-f]{64}", services["dsv-tunnel"]["image"])
 
 
 @pytest.mark.parametrize("name", LONG_RUNNING)
@@ -147,7 +148,7 @@ def test_vm_grafana_has_a_fixed_admin_address(vm):
 
 def test_vm_db_uses_the_repo_pg_hba(vm):
     db = vm["services"]["dsv-db"]
-    assert db["command"] == ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    assert db["command"] == ["-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     [mount] = [v for v in db["volumes"] if v["target"] == "/etc/postgresql/pg_hba.conf"]
     assert mount["source"].endswith("src/dsv-db/pg_hba.conf")
     assert mount["read_only"] is True
@@ -157,13 +158,13 @@ def test_vm_db_uses_the_repo_pg_hba(vm):
 def test_vm_services_have_a_read_only_root(vm, name):
     svc = vm["services"][name]
     assert svc["read_only"] is True
-    assert "/tmp" in svc["tmpfs"]
+    assert any(mount.split(":")[0] == "/tmp" for mount in svc["tmpfs"])
 
 
 def test_vm_nginx_buffers_to_disk_not_memory(vm):
     # A tmpfs counts toward the 64 MiB limit, and nginx buffers big pages here.
     mounts = {v["target"]: v["type"] for v in vm["services"]["dsv-nginx"]["volumes"]}
-    assert mounts["/var/cache/nginx"] == "volume"
+    assert mounts["/var/lib/nginx/tmp"] == "volume"
 
 
 def test_repo_files_are_mounted_read_only(vm):
@@ -173,12 +174,16 @@ def test_repo_files_are_mounted_read_only(vm):
                 assert mount.get("read_only") is True, (name, mount["target"])
 
 
-def test_vm_minimal_capabilities(vm):
-    services = vm["services"]
-    assert set(services["dsv-nginx"]["cap_add"]) == {
-        "CHOWN", "DAC_OVERRIDE", "NET_BIND_SERVICE", "SETGID", "SETUID"}
-    assert set(services["dsv-db"]["cap_add"]) == {
-        "CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"}
+# The images run as non-root users, so no service needs a capability back.
+@pytest.mark.parametrize("name", LONG_RUNNING + ONE_SHOT)
+def test_vm_adds_no_capabilities_back(vm, name):
+    assert not vm["services"][name].get("cap_add")
+
+
+def test_grafana_is_health_checked_by_nginx(local, vm):
+    # The Grafana image has no shell or wget, so it can't check itself.
+    for stack in (local, vm):
+        assert "dsv-analytics:3000/analytics/api/health" in stack["services"]["dsv-nginx"]["healthcheck"]["test"][-1]
 
 
 def test_vm_secrets_come_from_env_not_local_defaults(vm):

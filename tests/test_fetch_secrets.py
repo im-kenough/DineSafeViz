@@ -141,7 +141,7 @@ def test_dollar_and_slash_survive_compose_interpolation(vm_repo):
     compose = ["docker", "compose", "--project-directory", repo,
                "-f", repo / "probe.yml", "--env-file", repo / ".env"]
     try:
-        result = run([*compose, "run", "--rm", "--no-deps", "probe", "printenv", "V"], host_env())
+        result = run([*compose, "run", "--rm", "--no-deps", "--entrypoint", "printenv", "probe", "V"], host_env())
     finally:
         run([*compose, "down"], host_env())  # run --rm leaves the project's network behind
     # The container sees the exact value. (`config` output would show $$,

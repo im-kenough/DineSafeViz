@@ -125,7 +125,7 @@ Controls that keep running after a release.
 
 | Practice                   | Tool                                               |
 | -------------------------- | -------------------------------------------------- |
-| New CVEs in shipped images | `rescan-images.yml`, weekly Trivy rescans to code scanning |
+| New CVEs in shipped images | `rescan-images.yml`, weekly rescans to code scanning: Trivy, and Grype for the `dhi.io` images |
 | New CVEs in dependencies   | Dependabot alerts and security updates             |
 | Dependency freshness       | Dependabot version updates, 7-day cooldown         |
 | Recurring SAST, IaC        | `code-scanning.yml`, weekly                        |

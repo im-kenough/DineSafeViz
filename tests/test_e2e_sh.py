@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from helpers import MIGRATE, ROOT, calls, first, run, write_fake_venv_python
+from helpers import MIGRATE, ROOT, calls, first, ran, run, write_fake_venv_python
 
 
 @pytest.fixture
@@ -68,12 +68,15 @@ def test_run_order_cleanup_start_restore_migrate_test_teardown(e2e_repo):
     steps = [
         compose(project, "up -d --build --wait"),
         compose(project, "port dsv-nginx 80"),
-        compose(project, "exec -T dsv-db sh -c pg_restore"),
         MIGRATE,
+        "docker compose exec -T dsv-db bash -s",
+        compose(project, "exec -T dsv-db sh -c pg_restore"),
         "python -m pytest tests/e2e",
     ]
     order = [first(lines, step) for step in steps]
     assert order == sorted(order)
+    # The snapshot can be older than this checkout, so it migrates again.
+    assert ran(lines[order[-2]:], MIGRATE)
     assert lines[-1].startswith(down)
     assert "--output tests/e2e/.artifacts" in lines[first(lines, "python")]
     assert "[artifacts=tests/e2e/.artifacts]" in lines[first(lines, "python")]
@@ -158,13 +161,13 @@ def test_run_ci_dataset_loads_the_committed_sample_not_the_snapshot(e2e_repo):
     steps = [
         compose(project, "up -d --build --wait"),
         compose(project, "port dsv-nginx 80"),
-        compose(project, "exec -T dsv-db sh -c"),
         MIGRATE,
+        compose(project, "exec -T dsv-db sh -c"),
         "python -m pytest tests/e2e",
     ]
     order = [first(lines, step) for step in steps]
     assert order == sorted(order)
-    load = lines[order[2]]
+    load = lines[order[3]]
     assert "COPY inspections" in load and "FROM STDIN" in load
     assert lines[-1].startswith(down)
     assert not any("pg_restore" in line for line in lines)

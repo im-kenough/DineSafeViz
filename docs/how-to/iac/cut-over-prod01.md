@@ -20,6 +20,7 @@ Do these steps while the old prod still serves the site.
 3. Check `~/.config/dsv/prod01.env`, using the prod Terraform SP login. See [Build an environment](build-an-environment.md#before-you-begin):
    - `TF_VAR_operator_group_object_id`: `az ad group show -g sg-dsv-prod01-operators --query id -o tsv`
    - `CLOUDFLARE_API_TOKEN`, `TF_VAR_cloudflare_account_id`, `TF_VAR_home_ip`
+   - `DHI_USERNAME`, `DHI_TOKEN`: the `dhi.io` login
    - The prod token needs one more row than stg's, for the `www` redirect: **Zone** > **Single Redirect** > **Edit** (API name: `Dynamic URL Redirects Write`)
    - `DSV_SSH_KEY="$HOME/.ssh/dsv-prod01_ed25519"`, made with `ssh-keygen -t ed25519 -f ~/.ssh/dsv-prod01_ed25519 -C dsv-prod01`
 4. Check the settings: `infra/scripts/dsv-env.sh prod01 true && echo settings-ok`

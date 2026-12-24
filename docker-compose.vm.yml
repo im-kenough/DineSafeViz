@@ -27,7 +27,7 @@ x-hardening: &hardening
 services:
   dsv-tunnel:
     <<: *hardening
-    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    image: dhi.io/cloudflared:2026.12.2-debian13@sha256:52ecfe78f1808e530363ccb048fe9da67f21338340fb76e2e19fea81d67e801f
     # The image's entrypoint is `cloudflared --no-autoupdate`. The token comes
     # from TUNNEL_TOKEN, so it doesn't appear in the process list.
     command: ["tunnel", "run"]
@@ -59,11 +59,16 @@ services:
       - ./src/dsv-nginx/snippets:/etc/nginx/snippets:ro
       # nginx buffers big pages here. A volume, not a tmpfs, because a tmpfs
       # counts toward mem_limit.
-      - dsv-nginx-cache:/var/cache/nginx
+      - dsv-nginx-temp:/var/lib/nginx/tmp
+    # The base check waits for Grafana. Its first start on a new VM runs schema
+    # migrations while the data pipeline seeds the database, and took over 100s
+    # on stg (October 6, 2026). Later starts are healthy within seconds.
+    healthcheck:
+      start_period: 300s
     read_only: true
-    tmpfs: [/tmp, /run]
+    # The PID file goes in /run/nginx. The image runs as nonroot (UID 65532).
+    tmpfs: [/tmp, "/run/nginx:uid=65532,gid=65532"]
     networks: [edge, backend]
-    cap_add: [CHOWN, DAC_OVERRIDE, NET_BIND_SERVICE, SETGID, SETUID]
     mem_limit: 64m
     restart: unless-stopped
 
@@ -82,7 +87,7 @@ services:
     <<: *hardening
     # hba_file: who may connect. Not the copy in the data volume, which is
     # written only once, when the volume is empty.
-    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    command: ["-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     volumes:
       - ./src/dsv-db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     environment:
@@ -91,10 +96,10 @@ services:
       DSV_DB_MIGRATOR_PASSWORD: ${DSV_DB_MIGRATOR_PASSWORD:?}
       DSV_DB_GRAFANA_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:?}
     networks: [backend]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     read_only: true
-    # Postgres's socket and its lock file go in /run/postgresql.
-    tmpfs: [/tmp, /run/postgresql]
+    # Postgres's socket and its lock file go in /run/postgresql. The image runs
+    # as postgres (UID 70).
+    tmpfs: [/tmp, "/run/postgresql:uid=70,gid=70"]
     mem_limit: 320m
     restart: unless-stopped
 
@@ -131,25 +136,21 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       DSV_DB_PASSWORD: ${DSV_DB_GRAFANA_PASSWORD:?}
-    # The first start on a new VM runs Grafana's schema migrations while
-    # the data pipeline seeds the database, and took over 100s on stg (October 6, 2026).
-    # Later starts are healthy within seconds. Merges with the base healthcheck.
-    healthcheck:
-      start_period: 300s
     networks:
       backend:
         # Fixed so admins can tunnel to it: ssh -L 3000:172.30.10.30:3000
         # Also named in src/dsv-db/pg_hba.conf.
         ipv4_address: 172.30.10.30
     read_only: true
-    tmpfs: [/tmp]
+    # mode: the image's own /tmp isn't writable by its user, and plugins need it.
+    tmpfs: ["/tmp:mode=1777"]
     # Idle with the data source connected: about 223 MiB on 13.1, 242 MiB on
     # 13.2.3, where PostgreSQL runs as a separate plugin process (October 6, 2026).
     mem_limit: 320m
     restart: unless-stopped
 
 volumes:
-  dsv-nginx-cache:
+  dsv-nginx-temp:
 
 networks:
   # cloudflared's outbound connection to Cloudflare, and nginx for the tunnel.

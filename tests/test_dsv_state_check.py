@@ -107,7 +107,7 @@ def test_secrets_passes_on_clean_state(check_repo):
     write_states(states, **{"10_infra": RG})
     result = check(repo, env, "secrets")
     assert result.returncode == 0, result.stderr
-    for name in SECRETS:
+    for name in SECRETS.keys() - {"dsv-dhi-username"}:  # not a secret
         assert f"clean: {name}" in result.stdout
     assert "storage keys in state: 0" in result.stdout
     assert any("--vault-name kv-dsv-stg02-cac-001" in line for line in calls(log))

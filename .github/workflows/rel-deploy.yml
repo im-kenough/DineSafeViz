@@ -113,9 +113,10 @@ jobs:
       # counts as a failure, and so does a VM that's off.
       # DSV_DEPLOY_LOGS=off keeps container logs, which hold visitors'
       # addresses and searches, out of this public job log. The deploy.sh
-      # already on the VM is the one that runs, and v0.8.0 and older ignore
-      # that setting. If the VM has one of those, it checks out the new
-      # version first, and stops if that one is too old as well.
+      # already on the VM starts, then hands over to the new version's. v0.8.0
+      # and older ignore that setting. If the VM has one of those, this checks
+      # out the new version first. Either way, it stops if the new version is
+      # too old as well.
       - name: Run deploy.sh on the VM
         env:
           VM: ${{ steps.names.outputs.vm }}

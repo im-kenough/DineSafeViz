@@ -87,6 +87,9 @@ into git.
      `az ad group show -g sg-dsv-stg01-operators --query id -o tsv`.
    - `TF_VAR_cloudflare_account_id`: see
      [Find your Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/).
+   - `DHI_USERNAME` and `DHI_TOKEN`: your Docker username and a read-only
+     [access token](https://app.docker.com/settings/personal-access-tokens). The
+     VMs pull images from `dhi.io` with them.
    - `TF_VAR_home_ip`: run `curl -s https://api.ipify.org`. Enter the address
      with no `/32`, for example `TF_VAR_home_ip='203.0.113.25'`.
 
@@ -153,7 +156,7 @@ asks nothing.
    make dsv-infra env=stg01
    ```
 
-   It ends with `dsv-put-tunnel-token: stored tunnel-dsv-stg01-cac-001's token in
+   It ends with `dsv-put-dhi-login: stored dsv-dhi-token in
    kv-dsv-stg01-cac-001`. It also sets the stg01 GitHub Environment's Azure login
    variables for the VM power workflow, so `gh` must be logged in.
 

@@ -80,15 +80,15 @@ flowchart LR
     cf([Cloudflare]) <-. "outbound tunnel" .-> tunnel
 
     subgraph edge["edge network"]
-        tunnel["dsv-tunnel<br/>cloudflare/cloudflared:2026.x<br/>metrics :2000"]
+        tunnel["dsv-tunnel<br/>dhi.io/cloudflared:2026.x<br/>metrics :2000"]
     end
 
-    nginx["dsv-nginx<br/>nginx:1.30.x-alpine3.24-slim<br/>:80"]
+    nginx["dsv-nginx<br/>dhi.io/nginx:1.30.x-alpine3.24<br/>:80"]
 
     subgraph backend["backend network: internal, 172.30.10.0/24"]
         app["dsv-app<br/>ghcr.io/im-kenough/dsv-app<br/>:8000"]
-        analytics["dsv-analytics<br/>Inspections dashboard (Grafana)<br/>grafana/grafana:13.x<br/>172.30.10.30:3000"]
-        db[("dsv-db<br/>postgres:18.x-alpine3.24<br/>:5432")]
+        analytics["dsv-analytics<br/>Inspections dashboard (Grafana)<br/>dhi.io/grafana:13.x<br/>172.30.10.30:3000"]
+        db[("dsv-db<br/>dhi.io/postgres:18.x-alpine3.24<br/>:5432")]
     end
 
     pipeline["dsv-pipeline<br/>ghcr.io/im-kenough/dsv-pipeline<br/>profile: pipeline"]
@@ -98,7 +98,7 @@ flowchart LR
     end
 
     dbvol[/"volume<br/>dsv-db-data"/]
-    gvol[/"volume<br/>dsv-analytics-data"/]
+    gvol[/"volume<br/>dsv-grafana-data"/]
 
     tunnel -- ":80" --> nginx
     nginx -- ":8000" --> app
@@ -132,7 +132,8 @@ flowchart LR
   - `ports: !reset []` removes every published port.
 - Startup order:
   - `dsv-db` → `dsv-app` and `dsv-analytics` → `dsv-nginx` → `dsv-tunnel`.
-  - Each step waits for the previous health check, except `dsv-tunnel`.
+  - Only `dsv-db` and `dsv-app` are waited on until healthy. The Grafana image
+    can't check itself, so `dsv-nginx`'s health check asks Grafana.
 - `dsv-pipeline`:
   - Its `pipeline` profile keeps `docker compose up` from starting it.
   - Only `scripts/pipeline.sh` runs it.
@@ -153,7 +154,6 @@ container.
   - sets `no-new-privileges`
   - rotates its logs (3 files of 10 MB each)
   - has a memory limit
-- Every service except `dsv-analytics` drops all Linux capabilities and adds
-  back only the ones it needs.
+- Every service drops all Linux capabilities and runs as a non-root user.
 - Every service runs with a read-only root filesystem and a `/tmp` tmpfs.
-  `dsv-nginx` also has a volume for its page buffers, `dsv-nginx-cache`.
+  `dsv-nginx` also has a volume for its page buffers, `dsv-nginx-temp`.

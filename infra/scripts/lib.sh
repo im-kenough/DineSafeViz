@@ -6,7 +6,7 @@
 #   Checks       require_dsv_env
 #   Names        load_naming, dsv_name
 #   Cleanup      on_exit
-#   Azure        az_login, require_az_user, sp_object_id, has_role
+#   Azure        az_login, put_secret, require_az_user, sp_object_id, has_role
 
 # ---------------------------------------------------------------------------
 # Globals
@@ -122,6 +122,22 @@ az_login() {
 
   az account set --subscription "$ARM_SUBSCRIPTION_ID" \
     || die "can't select subscription $ARM_SUBSCRIPTION_ID"
+}
+
+# Stores value $3 as secret $2 in Key Vault $1, unless it's already there. The
+# value reaches az through a file descriptor, never the command line.
+put_secret() {
+  local vault=$1 name=$2 value=$3 current
+  current=$(az keyvault secret show --vault-name "$vault" -n "$name" \
+    --query value -o tsv 2>/dev/null) || current=""
+  if [[ $current == "$value" ]]; then
+    info "$vault already has $name"
+    return
+  fi
+  az keyvault secret set --vault-name "$vault" -n "$name" \
+    --value @<(printf '%s' "$value") -o none \
+    || die "can't write $name to $vault"
+  info "stored $name in $vault"
 }
 
 # Stops the script unless az is signed in as a user, not a service principal.

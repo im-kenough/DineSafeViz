@@ -12,7 +12,7 @@ within these lines:
 
 - Python 3.14.\* (patch updates only)
 - PostgreSQL 18.x (major upgrades need a data migration)
-- Alpine 3.24 (the base of the Python, PostgreSQL, nginx, and Grafana images)
+- Alpine 3.24 (the base of the Python, PostgreSQL, and nginx images)
 - nginx 1.30.x, the stable branch. Don't use the mainline branch, which has
   odd minor versions such as 1.31.
 - Grafana 13.x
@@ -24,30 +24,58 @@ within these lines:
 
 ## Container images
 
-Pull images only from the official vendor. The Compose files and Dockerfiles
+Four images are [Docker Hardened Images](https://docs.docker.com/dhi/) (DHI):
+free rebuilds by Docker with fewer packages, so fewer vulnerabilities. Pull the
+rest only from the official vendor. The Compose files and Dockerfiles
 pin each image by tag and digest. Use these pages to find new releases and
 tags.
 
-| Image                    | Used by                              | Releases                                                                                                  | Tags                                                                     |
-| ------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `cloudflare/cloudflared` | `dsv-tunnel`                         | [cloudflared releases](https://github.com/cloudflare/cloudflared/releases)                                | [cloudflared tags](https://hub.docker.com/r/cloudflare/cloudflared/tags) |
-| `nginx`                  | `dsv-nginx`                          | [nginx downloads](https://nginx.org/en/download.html)                                                     | [nginx tags](https://hub.docker.com/_/nginx/tags)                        |
-| `postgres`               | `dsv-db`                             | [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/), [PostgreSQL end of life](https://endoflife.date/postgresql) | [postgres tags](https://hub.docker.com/_/postgres/tags)                  |
-| `grafana/grafana`        | `dsv-analytics`                      | [Grafana releases](https://github.com/grafana/grafana/releases)                                           | [Grafana tags](https://hub.docker.com/r/grafana/grafana/tags)            |
-| `python`                 | `dsv-app` and `dsv-pipeline` (base) | [Python downloads](https://www.python.org/downloads/)                                                     | [python tags](https://hub.docker.com/_/python/tags)                      |
+| Image | Used by | Releases | Tags |
+| --- | --- | --- | --- |
+| `dhi.io/cloudflared` | `dsv-tunnel` | [cloudflared releases](https://github.com/cloudflare/cloudflared/releases) | [DHI cloudflared](https://hub.docker.com/hardened-images/catalog/dhi/cloudflared) |
+| `dhi.io/nginx` | `dsv-nginx` | [nginx downloads](https://nginx.org/en/download.html) | [DHI nginx](https://hub.docker.com/hardened-images/catalog/dhi/nginx) |
+| `dhi.io/postgres` | `dsv-db` | [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/), [PostgreSQL end of life](https://endoflife.date/postgresql) | [DHI postgres](https://hub.docker.com/hardened-images/catalog/dhi/postgres) |
+| `dhi.io/grafana` | `dsv-analytics` | [Grafana releases](https://github.com/grafana/grafana/releases) | [DHI grafana](https://hub.docker.com/hardened-images/catalog/dhi/grafana) |
+| `python` | `dsv-app` and `dsv-pipeline` (base) | [Python downloads](https://www.python.org/downloads/) | [python tags](https://hub.docker.com/_/python/tags) |
 
 `curlimages/curl` isn't part of the stack. `infra/az/init-setup-vm.sh` uses
 it once, unpinned, to query the VM's metadata service, so Dependabot doesn't
 track it.
+
+### Docker Hardened Images login
+
+`dhi.io` refuses anonymous pulls. It needs a free Docker account and a
+read-only [access token](https://app.docker.com/settings/personal-access-tokens),
+set in each place that pulls:
+
+- Workstation: `docker login dhi.io`, once.
+- GitHub: `DHI_USERNAME` and `DHI_TOKEN`, as Actions secrets and again as
+  Dependabot secrets.
+- VMs: `dsv-dhi-username` and `dsv-dhi-token` in the env's Key Vault.
+  - Put `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/<env>.env` (template:
+    `infra/scripts/dsv.env-example`).
+  - `infra/scripts/dsv-put-dhi-login.sh` writes them to the vault;
+    `make dsv-infra` runs it.
+  - `deploy.sh` logs in for the pull, then logs out. The login never goes in
+    `.env`, so it doesn't stay on the VM's disk or in its snapshots.
+
+Good to know:
+
+- Trivy doesn't know the OS of the DHI `nginx` and `postgres` images yet, so it
+  skips their packages and reports 0 findings. `rescan-images.yml` scans every
+  DHI image with [Grype](https://github.com/anchore/grype) instead.
+  - Trivy's fix is open: [aquasecurity/trivy#11027](https://github.com/aquasecurity/trivy/pull/11027).
+- The images run as non-root users, and Grafana and cloudflared have no shell.
+  `docker compose exec dsv-analytics sh` doesn't work.
 
 ## Base operating systems
 
 Most images use the same Alpine release, so an Alpine end of life affects
 several services at once. Check the base when you bump an image.
 
-- Alpine 3.24: `python`, `postgres`, `nginx`, and `grafana/grafana`. See
+- Alpine 3.24: `python`, `dhi.io/postgres`, and `dhi.io/nginx`. See
   [Alpine releases](https://alpinelinux.org/releases/).
-- Debian 13 (distroless): `cloudflare/cloudflared`. See
+- Debian 13 (distroless): `dhi.io/cloudflared` and `dhi.io/grafana`. See
   [Debian releases](https://www.debian.org/releases/).
 
 ## Update rules

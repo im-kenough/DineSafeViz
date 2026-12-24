@@ -17,6 +17,8 @@ SETTINGS = {
     "TF_VAR_cloudflare_account_id": "0123456789abcdef0123456789abcdef",
     "TF_VAR_home_ip": "203.0.113.7",
     "TF_VAR_operator_group_object_id": "00000000-0000-0000-0000-00000000000d",
+    "DHI_USERNAME": "dhi-user",
+    "DHI_TOKEN": "dhi-token-value",
 }
 
 
@@ -98,12 +100,14 @@ def test_settings_file_others_can_read_is_refused(config):
 def test_missing_values_are_named(config):
     env, settings = config
     kept = [line for line in settings.read_text().splitlines()
-            if not line.startswith(("ARM_CLIENT_SECRET=", "TF_VAR_home_ip="))]
+            if not line.startswith(("ARM_CLIENT_SECRET=", "TF_VAR_home_ip=", "DHI_TOKEN="))]
     settings.write_text("\n".join(kept) + "\n")
     result = dsv_env(env, "stg02", "true")
     assert result.returncode == 1
     assert "ARM_CLIENT_SECRET" in result.stderr
     assert "TF_VAR_home_ip" in result.stderr
+    # Checked here, before Terraform changes anything, not by dsv-put-dhi-login.sh.
+    assert "DHI_TOKEN" in result.stderr
 
 
 @pytest.mark.parametrize("ip", ["203.0.113.7/32", "203.0.113", "home", "2001:db8::1",

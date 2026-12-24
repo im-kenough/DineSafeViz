@@ -17,7 +17,7 @@ FAKES = Path(__file__).resolve().parent / "fakes"
 def compose_image(repo):
     """The image docker-compose.yml runs for repo (e.g. "nginx"), digest
     included, so tests follow Dependabot's bumps."""
-    return re.search(rf"image: ({repo}:\S+)", (ROOT / "docker-compose.yml").read_text())[1]
+    return re.search(rf"image: (dhi\.io/{repo}:\S+)", (ROOT / "docker-compose.yml").read_text())[1]
 
 # Values the fake Key Vault returns, keyed by secret name. Kept obviously fake
 # on purpose: real-looking values trip the gitleaks secret scan.
@@ -28,6 +28,8 @@ SECRETS = {
     "dsv-analytics-admin-password": "grafana-secret-4",
     "dsv-db-grafana-password": "ro-5",
     "dsv-tunnel-token": "eyJhIjoiZmFrZSJ9",
+    "dsv-dhi-username": "dhi-user-6",
+    "dsv-dhi-token": "dhi-secret-7",
 }
 
 # Workflow tests read the YAML as plain text (no YAML library in CI).

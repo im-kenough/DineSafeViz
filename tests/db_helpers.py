@@ -1,4 +1,4 @@
-"""Start the real Postgres image with this repo's init scripts, for tests."""
+"""Start the real Postgres image and set it up like scripts/lib.sh does, for tests."""
 import functools
 import subprocess
 import time
@@ -11,12 +11,9 @@ from helpers import DB_PSQL, ROOT, compose_image, docker
 
 IMAGE = compose_image("postgres")
 DB_DIR = ROOT / "src" / "dsv-db"
-# The same mounts, in the same name order, as dsv-db in docker-compose.yml.
-INIT_FILES = {
-    "init.sql": DB_DIR / "init.sql",
-    "set-passwords.sh": DB_DIR / "set-passwords.sh",
-}
-MIGRATIONS = sorted((DB_DIR / "migrations").glob("*.sql"))
+SET_PASSWORDS = DB_DIR / "set-passwords.sh"
+# The same files, in the same order, as apply_migrations in scripts/lib.sh.
+MIGRATIONS = [DB_DIR / "init.sql", *sorted((DB_DIR / "migrations").glob("*.sql"))]
 # The extra psql options apply_migrations in scripts/lib.sh passes to db_psql.
 MIGRATE_ARGS = ["-1", "-c", "SELECT pg_advisory_xact_lock(293455937613)", "-f", "-"]
 # The role passwords for start_db. The quote and the dollar sign prove the psql
@@ -39,9 +36,6 @@ def start_db(env):
         "-e", "POSTGRES_PASSWORD=superpw",
         "-e", "POSTGRES_DB=dinesafe",
     ]
-    for target, src in INIT_FILES.items():
-        # --mount fails on a missing source; -v would create a root-owned dir.
-        args += ["--mount", f"type=bind,src={src},dst=/docker-entrypoint-initdb.d/{target},readonly"]
     for key, value in env.items():
         args += ["-e", f"{key}={value}"]
     docker(*args, IMAGE)
@@ -52,7 +46,7 @@ def wait_ready(name, timeout=90):
     """True once Postgres accepts TCP connections, False if it exits.
 
     During init the image's temporary server listens on the Unix socket
-    only, so a TCP answer means every init script has finished.
+    only, so a TCP answer means the database exists.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -87,6 +81,16 @@ def migrate(name):
     return result
 
 
+def set_passwords(name, env=None):
+    """Run set-passwords.sh the way set_db_passwords in scripts/lib.sh does.
+    env overrides the container's own passwords."""
+    flags = [flag for key, value in (env or {}).items() for flag in ("-e", f"{key}={value}")]
+    return subprocess.run(
+        ["docker", "exec", "-i", *flags, name, "bash", "-s"],
+        input=SET_PASSWORDS.read_text(), capture_output=True, text=True, timeout=60,
+    )
+
+
 @contextmanager
 def migrated_db():
     """A started, ready, fully migrated container with ROLE_PASSWORDS, removed on exit."""
@@ -94,6 +98,8 @@ def migrated_db():
     try:
         assert wait_ready(name), docker("logs", name).stderr
         result = migrate(name)
+        assert result.returncode == 0, result.stderr
+        result = set_passwords(name)
         assert result.returncode == 0, result.stderr
         yield name
     finally:
