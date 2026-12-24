@@ -25,15 +25,16 @@ E2E = job("e2e")
 def test_changes_job_outputs_app_from_path_regex():
     assert CHANGES
     assert has_line(CHANGES, r"^    outputs:\n      app: \$\{\{ steps\.\S+\.outputs\.app \}\}$")
-    assert "^(src/|scripts/|deploy/|docker-compose|tests/e2e/)" in CHANGES
     assert "git diff --name-only" in CHANGES
 
 
-def test_local_ci_uses_the_same_app_path_regex():
-    # scripts/local-ci.sh makes the same call locally; keep the two in step.
-    regex = re.search(r"grep -qE '(\^\([^']+)'", CHANGES).group(1)
-    local_ci = (ROOT / "scripts/local-ci.sh").read_text()
-    assert f"APP_PATHS='{regex}'" in local_ci
+def test_changes_job_uses_the_shared_app_path_check():
+    # scripts/ci-checks.sh holds the regex; local-ci.sh sources it too.
+    script = run_scripts(CHANGES)[0]
+    assert "# shellcheck source=/dev/null\nsource scripts/ci-checks.sh\n" in script.replace("          ", "")
+    no_base = script.index("No usable base")
+    app_check = script.index('elif is_app_path_change <<<"${changed}"; then')
+    assert no_base < app_check
 
 
 def test_changes_job_passes_base_shas_via_env():
