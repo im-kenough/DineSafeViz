@@ -43,6 +43,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # dhi.io (Docker Hardened Images) refuses anonymous pulls.
+      - name: Log in to dhi.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ secrets.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }}
+
       # Fake secrets from the browser-test settings; the stack lives only for
       # this job. Compose reads .env from the repo root.
       - name: Start the stack (empty database)
@@ -50,11 +58,12 @@ jobs:
           cp tests/e2e/e2e.env-test .env
           docker compose up -d --build --wait --wait-timeout 600
 
-      # Same migrations deploy.sh applies, so the pages run against the real schema.
-      - name: Apply the database migrations
+      # Same steps as deploy.sh, so the pages run against the real schema.
+      - name: Set up the database
         run: |
           source scripts/lib.sh
           apply_migrations
+          set_db_passwords
 
       # ZAP runs as its own user, so its work folder must be writable by anyone.
       # -I: WARN rules don't fail the job; only FAIL rules in rules.tsv do.

@@ -126,7 +126,7 @@ case "$1 $2" in
     case $3 in
       show)
         if [[ -n ${FAKE_AZ_KV_SECRETS_DIR:-} ]]; then
-          cat "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")"
+          cat "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")" || exit 3
           echo
           exit 0
         fi
@@ -139,7 +139,9 @@ case "$1 $2" in
         ;;
       set)
         value=$(opt --value "$@")
-        cat "${value#@}" > "$FAKE_AZ_KV_SECRET"
+        target=${FAKE_AZ_KV_SECRET:-}
+        [[ -z ${FAKE_AZ_KV_SECRETS_DIR:-} ]] || target=$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")
+        cat "${value#@}" > "$target"
         ;;
     esac
     ;;

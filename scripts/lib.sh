@@ -37,6 +37,14 @@ setting() {
   sed -n "s/^$2=//p" "$1" | tail -n 1
 }
 
+# Prints secret $1 from .env, without the single quotes fetch-secrets.sh adds.
+env_secret() {
+  local value
+  value=$(require_setting "$REPO_DIR/.env" "$1") || exit 1
+  value=${value#"'"}
+  printf '%s\n' "${value%"'"}"
+}
+
 # Prints the value of $2 in env file $1, or dies if it's missing or empty.
 require_setting() {
   local value
@@ -60,9 +68,9 @@ db_psql() {
     'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
 }
 
-# Applies every migration in src/dsv-db/migrations/, in name order, as the
-# database superuser inside the running dsv-db. Each one is idempotent, so
-# rerunning them is a no-op. Returns 1 on the first failure.
+# Applies init.sql, then every migration in src/dsv-db/migrations/, in name
+# order, as the database superuser inside the running dsv-db. Each one is
+# idempotent, so rerunning them is a no-op. Returns 1 on the first failure.
 #
 # Each file runs as one transaction (-1), so a load alongside never sees a
 # REVOKE without its GRANT, and a failure rolls the whole file back. The
@@ -71,10 +79,18 @@ db_psql() {
 # fail with "tuple concurrently updated".
 apply_migrations() {
   local migration
-  for migration in "$REPO_DIR"/src/dsv-db/migrations/*.sql; do
+  for migration in "$REPO_DIR"/src/dsv-db/init.sql "$REPO_DIR"/src/dsv-db/migrations/*.sql; do
     db_psql -1 -c "SELECT pg_advisory_xact_lock(293455937613)" -f - <"$migration" \
       || return 1
   done
+}
+
+# Sets the database roles' passwords to the ones in .env. Migrations create the
+# roles without one, and Postgres never rereads them, so without this a password
+# rotated in Key Vault never replaces the old one. Run it after
+# apply_migrations. The script goes in on stdin: the image doesn't have it.
+set_db_passwords() {
+  docker compose exec -T dsv-db bash -s <"$REPO_DIR/src/dsv-db/set-passwords.sh"
 }
 
 # Prints a token for resource $1 (URL-encoded) from IMDS, as the VM's managed

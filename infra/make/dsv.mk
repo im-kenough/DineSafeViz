@@ -23,7 +23,7 @@ DSV_PYTEST := $(if $(wildcard .venv/bin/python),.venv/bin/python -m pytest,pytes
 ## - Allow my home IP to the Terraform state's and the env's KV firewalls
 ## - Build AZ infra + Cloudflare tunnel with terraform
 ## - Point the env's GitHub Environment at its new VM power login
-## - Upload Cloudflare tunnel token to the env's KV
+## - Upload Cloudflare tunnel token and the dhi.io login to the env's KV
 dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-state-allow-home-ip.sh
 	$(DSV_RUN) infra/scripts/dsv-kv-allow-home-ip.sh
@@ -31,6 +31,7 @@ dsv-infra:
 	$(DSV_RUN) infra/scripts/dsv-gh-vm-power-vars.sh
 	$(DSV_TF) 15-cloudflare apply
 	$(DSV_RUN) infra/scripts/dsv-put-tunnel-token.sh
+	$(DSV_RUN) infra/scripts/dsv-put-dhi-login.sh
 
 ## Build or update the env's VMs, then set them up with Ansible
 ## - Build VMs with terraform

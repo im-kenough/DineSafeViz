@@ -36,6 +36,10 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 - `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
   - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
 
+- `can't log in to dhi.io`: check `dsv-dhi-username` and `dsv-dhi-token` in the env's Key Vault
+- The first deploy that switches to the `dhi.io` images fails at the pull, because the old `deploy.sh`
+  is still the one running. Nothing changes on the site. Re-run it once.
+
 ## Limits
 
 - One deploy at a time: a new one is queued, not cancelled

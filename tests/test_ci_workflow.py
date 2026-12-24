@@ -115,7 +115,10 @@ def test_test_job_installs_then_runs_one_pytest():
     runs = step_uses_and_runs(TEST)
     assert runs[:3] == [CHECKOUT, SETUP_PYTHON, ">-"]
     # The path goes in through env:, never inline in run: (template injection).
-    assert runs[3:] == ['pytest "$SUITE_PATH"']
+    # Only the repo suite starts dhi.io images, so only it logs in.
+    assert runs[3].startswith("docker/login-action@")
+    assert has_line(TEST, r"^        if: matrix\.name == 'repo'$")
+    assert runs[4:] == ['pytest "$SUITE_PATH"']
     assert has_line(TEST, r"^          SUITE_PATH: \$\{\{ matrix\.path \}\}$")
     assert "-r src/dsv-app/requirements-dev.txt" in TEST
 

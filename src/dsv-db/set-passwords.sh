@@ -2,9 +2,9 @@
 # Sets the superuser, app, migrator and Grafana role passwords from the
 # environment.
 #
-# The Postgres image runs this once, after init.sql, when the data volume is
-# empty. scripts/deploy.sh runs it again on every deploy, so a password changed
-# in Key Vault replaces the old one.
+# set_db_passwords (scripts/lib.sh) runs this inside dsv-db after the
+# migrations. deploy.sh does that on every deploy, so a password changed in Key
+# Vault replaces the old one.
 set -euo pipefail
 
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"

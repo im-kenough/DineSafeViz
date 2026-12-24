@@ -33,8 +33,8 @@ used. For the decision itself, see
 | `dsv-pipeline.timer` (stg, prod) | `pipeline.sh <env> run`     | Empty table or new historical folder |
 | Operator                         | `pipeline.sh <env> load`    | Empty table or new historical folder |
 
-- A fresh deployment of the app triggers a seed, because Postgres creates an
-  empty schema on the first start of a new `dsv-db-data` volume.
+- A fresh deployment of the app triggers a seed, because a new
+  `dsv-postgres-data` volume has an empty schema.
 - `ingest --historical` writes a new `historical/` folder, so the next load
   reseeds: it deletes every row and seeds again, in one transaction.
 - dev seeds from stg's raw zone.

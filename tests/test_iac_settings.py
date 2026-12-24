@@ -78,5 +78,5 @@ def test_terraform_makes_the_secrets_fetch_secrets_reads():
     made = set(re.findall(r'^\s*"(dsv-[a-z-]+)",$', main, re.M))
     script = (ROOT / "scripts/fetch-secrets.sh").read_text()
     read = set(re.findall(r"^\s*DSV_\w+=(dsv-[a-z-]+)$", script, re.M))
-    # The tunnel token comes from dsv-put-tunnel-token.sh, not Terraform.
-    assert made == read - {"dsv-tunnel-token"}
+    # These come from dsv-put-tunnel-token.sh and dsv-put-dhi-login.sh, not Terraform.
+    assert made == read - {"dsv-tunnel-token", "dsv-dhi-username", "dsv-dhi-token"}

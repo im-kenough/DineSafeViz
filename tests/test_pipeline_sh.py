@@ -163,7 +163,7 @@ def test_loads_apply_every_migration_first(vm_repo, env_name, command):
     repo, env, log = vm_repo
     assert pipeline_sh(repo, env, env_name, command).returncode == 0
     lines = calls(log)
-    migrations = sorted((repo / "src" / "dsv-db" / "migrations").glob("*.sql"))
+    migrations = [repo / "src" / "dsv-db" / "init.sql", *(repo / "src" / "dsv-db" / "migrations").glob("*.sql")]
     # The command line itself is exercised against real Postgres in test_db_init.py.
     assert len([line for line in lines if line.startswith(MIGRATE)]) == len(migrations)
     assert max(i for i, line in enumerate(lines) if line.startswith(MIGRATE)) \

@@ -119,5 +119,6 @@ gh workflow run rel-deploy.yml -f release_version=0.4.0
 | `pipeline: recent/ is empty` | `./scripts/pipeline.sh prod01 ingest` on the VM, then rerun. |
 | `pipeline: historical/ has no complete folder` | `./scripts/pipeline.sh prod01 ingest --historical`, then rerun. |
 | `a container reached IMDS` | `sudo systemctl restart dsv-imds-block`, then rerun. |
+| `can't log in to dhi.io` | Check `dsv-dhi-username` and `dsv-dhi-token` in `kv-dsv-prod01-cac-001`. |
 | Fails with `dsv-tunnel` logs | Check `dsv-tunnel-token` in `kv-dsv-prod01-cac-001`. |
 | SSH times out | Home IP changed, see [this guide](../../../docs/archived/docs/how-to/azure-vm/troubleshoot-home-ip-change.md). |

@@ -5,6 +5,7 @@ workstation. Most failures show up here in minutes, not later in a PR.
 
 ## Once per workstation
 
+- Log in to Docker Hardened Images: `docker login dhi.io` ([why](../../ref/20-dependencies.md#docker-hardened-images-login))
 - Tools: Docker, `python3`, and the repo venv (`source .venv/bin/activate`, from `pip install -r requirements-ci.txt`).
 - Turn on the pre-push hook: `pre-commit install --hook-type pre-push`
 - Copy the real data (needs the dev DB running: `scripts/deploy.sh dev`, or `docker start dsv-dsv-db-1`):

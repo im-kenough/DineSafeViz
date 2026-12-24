@@ -64,8 +64,8 @@ Create these as `dsv-admin01` unless noted. See
       and Storage service endpoints, public IP, NIC.
 - [ ] **Key Vault:** `kv-dsv-<env>01` with purge protection, firewall, and
       roles for the identity and operators.
-- [ ] **Secrets (as `dsv-ops-<env>01`):** the four generated passwords plus
-      `dsv-tunnel-token`.
+- [ ] **Secrets (as `dsv-ops-<env>01`):** the generated passwords plus
+      `dsv-tunnel-token`, `dsv-dhi-username` and `dsv-dhi-token`.
 - [ ] **Storage:** `stdsv<env>01` and the `dinesafe` container, with
       versioning, soft delete, and the identity's data role.
 - [ ] **Maintenance configuration:** `mc-dsv-<env>01-vms01`.

@@ -14,7 +14,8 @@ Everything in
 [Set up an Azure environment](setup-azure-environment.md) must be done for
 prod.
 
-- [ ] `kv-dsv-prod01` has all five secrets, including `dsv-tunnel-token`.
+- [ ] `kv-dsv-prod01` has every secret, including `dsv-tunnel-token`,
+      `dsv-dhi-username` and `dsv-dhi-token`.
 - [ ] The tunnel `tun-dsv-prod01` routes `dinesafeviz.com` and
       `www.dinesafeviz.com` to `http://dsv-nginx:80`.
 - [ ] Your home IP address is allowed by `nsg-dsv-prod01-app`, the vault, and

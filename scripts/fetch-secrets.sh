@@ -46,6 +46,10 @@ else
   compose_file=docker-compose.yml:docker-compose.vm.yml
   # Only the VM runs the tunnel (docker-compose.vm.yml).
   SECRETS+=(DSV_TUNNEL_TOKEN=dsv-tunnel-token)
+  # The dhi.io login deploy.sh pulls images with. On a workstation you log in
+  # yourself: docker login dhi.io
+  SECRETS+=(DSV_DHI_USERNAME=dsv-dhi-username)
+  SECRETS+=(DSV_DHI_TOKEN=dsv-dhi-token)
   token=$(imds_token https%3A%2F%2Fvault.azure.net)
   read_secret() {
     local body reason

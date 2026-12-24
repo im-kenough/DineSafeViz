@@ -143,15 +143,16 @@ Four roles. The pipeline and readers never use the superuser.
 
 ### Schema lifecycle
 
-Postgres creates the schema once. Deploys keep it current.
+Deploys create the schema and keep it current.
 
-1. On the first start of an empty `dsv-db-data` volume, the Postgres image
-   runs `init.sql`, then `set-passwords.sh`.
-2. On every deploy, `deploy.sh` applies each `src/dsv-db/migrations/*.sql` as
-   the superuser, before the load. This is the only place migrations run, so
+1. On the first start of an empty `dsv-postgres-data` volume, the Postgres
+   image creates an empty database.
+2. On every deploy, `deploy.sh` applies `init.sql`, then each
+   `src/dsv-db/migrations/*.sql`, as the superuser, before the load.
+   `init.sql` stops at once if the roles exist. Every load applies them too, so
    every migration must be idempotent.
-3. The load step fills the tables. See [Seed pipeline](datapipe-seed.md).
+3. `deploy.sh` then runs `set-passwords.sh`.
+4. The load step fills the tables. See [Seed pipeline](datapipe-seed.md).
 
 - `DSV_DB_NAME` must be `dinesafe`, because `init.sql` grants on that name.
-- `set-passwords.sh` runs on a new volume, and `deploy.sh` runs it again on
-  every deploy. A password changed in Key Vault takes effect on the next deploy.
+- `set-passwords.sh` runs on every deploy. A password changed in Key Vault takes effect on the next deploy.

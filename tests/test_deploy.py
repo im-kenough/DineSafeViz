@@ -358,8 +358,32 @@ def test_grafana_admin_password_is_set_on_every_vm_deploy(vm_repo):
     [reset] = [line for line in lines if "reset-admin-password" in line]
     assert reset.startswith("docker compose exec -T dsv-analytics ")
     assert "--password-from-stdin" in reset
+    assert " sh " not in reset  # the image has no shell
     assert "grafana-secret-4" not in log.read_text()
     assert first(lines, "docker compose up") < lines.index(reset)
+
+
+# Docker Hardened Images refuse anonymous pulls.
+def test_vm_deploy_logs_in_to_dhi_only_for_the_pull(vm_repo):
+    repo, env, log = vm_repo
+    assert deploy(repo, env, "stg", "main").returncode == 0
+    lines = calls(log)
+    assert (
+        first(lines, "docker login dhi.io --username dhi-user-6 --password-stdin")
+        < first(lines, "docker compose --profile pipeline pull")
+        < first(lines, "docker logout dhi.io")
+        < first(lines, "docker compose up")
+    )
+    assert "dhi-secret-7" not in log.read_text()
+
+
+@pytest.mark.parametrize("fake", ["FAKE_LOGIN_EXIT", "FAKE_PULL_EXIT"])
+def test_failed_login_or_pull_changes_no_containers(vm_repo, fake):
+    repo, env, log = vm_repo
+    assert deploy(repo, env | {fake: "1"}, "stg", "main").returncode == 1
+    lines = calls(log)
+    assert not ran(lines, "docker compose up")
+    assert ran(lines, "docker logout dhi.io") == (fake == "FAKE_PULL_EXIT")
 
 
 def test_failed_grafana_password_reset_fails_the_deploy(vm_repo):

@@ -1,16 +1,13 @@
 """init.sql, the migrations, and set-passwords.sh in the real Postgres image."""
-import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from db_helpers import (
-    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, run_migration, start_db,
-    wait_ready,
+    APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, run_migration, set_passwords,
+    start_db, wait_ready,
 )
 from helpers import host_env, run
-
-SET_PASSWORDS = DB_DIR / "set-passwords.sh"
 
 
 def login(name, user, password, sql="SELECT 1"):
@@ -40,12 +37,6 @@ def own_db():
         yield name
 
 
-def test_set_passwords_is_executable():
-    # The Postgres entrypoint sources non-executable .sh files, which would
-    # leak this script's `set -u` into the entrypoint.
-    assert os.access(SET_PASSWORDS, os.X_OK)
-
-
 def test_roles_get_passwords_from_environment(ready_db):
     assert login(ready_db, "dinesafe_app", APP_PW).returncode == 0
     assert login(ready_db, "dinesafe_migrator", MIGRATOR_PW).returncode == 0
@@ -73,23 +64,24 @@ def test_app_role_is_still_read_only(ready_db):
 @pytest.mark.parametrize("missing", [
     "DSV_DB_APP_PASSWORD", "DSV_DB_MIGRATOR_PASSWORD", "DSV_DB_GRAFANA_PASSWORD",
 ])
-def test_init_fails_when_a_password_is_unset(db, missing):
+def test_set_passwords_fails_when_one_is_unset(db, missing):
     env = dict(ROLE_PASSWORDS)
     del env[missing]
     name = db(env)
-    assert wait_ready(name) is False
-    logs = docker("logs", name)
-    assert missing in logs.stdout + logs.stderr
+    assert wait_ready(name), docker("logs", name).stderr
+    result = set_passwords(name)
+    assert result.returncode != 0
+    assert missing in result.stderr
 
 
-# The image's init runs init.sql and set-passwords.sh only. Migrations come
-# from apply_migrations in scripts/lib.sh, which deploy.sh and every
-# pipeline.sh load run first.
-def test_new_volume_waits_for_a_migration(db):
+# The image creates an empty database and runs no init scripts. init.sql and the
+# migrations build it, and nobody can log in before set-passwords.sh.
+def test_new_roles_cannot_log_in_without_a_password(db):
     name = db(ROLE_PASSWORDS)
     assert wait_ready(name), docker("logs", name).stderr
-    assert "load_log" in psql(name, "SELECT count(*) FROM load_log").stderr
     assert migrate(name).returncode == 0
+    assert login(name, "dinesafe_migrator", MIGRATOR_PW).returncode != 0
+    assert set_passwords(name).returncode == 0
     result = login(name, "dinesafe_migrator", MIGRATOR_PW, "SELECT count(*) FROM load_log")
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "0"
@@ -223,6 +215,8 @@ def test_migrations_clear_settings_the_grafana_role_stored(own_db):
 def test_vm_pg_hba_needs_no_password_from_grafana_only(db):
     name = db(ROLE_PASSWORDS)
     assert wait_ready(name), docker("logs", name).stderr
+    assert migrate(name).returncode == 0
+    assert set_passwords(name).returncode == 0
     # psql() connects from the container's own address: use it as Grafana's.
     hba = (DB_DIR / "pg_hba.conf").read_text()
     assert "172.30.10.30/32" in hba
@@ -273,10 +267,11 @@ def test_set_passwords_rotates_them_on_a_running_database(db):
     Key Vault replaces the old one, the superuser's included."""
     name = db(ROLE_PASSWORDS)
     wait_ready(name)
+    assert migrate(name).returncode == 0
+    assert set_passwords(name).returncode == 0
     new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
            "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
-    flags = [flag for key, value in new.items() for flag in ("-e", f"{key}={value}")]
-    result = run(["docker", "exec", "-i", *flags, name, "bash", "-s"], host_env(), input=SET_PASSWORDS.read_text())
+    result = set_passwords(name, new)
     assert result.returncode == 0, result.stderr
     for role, old, key in [("test_superuser", "superpw", "POSTGRES_PASSWORD"),
                            ("dinesafe_app", APP_PW, "DSV_DB_APP_PASSWORD"),

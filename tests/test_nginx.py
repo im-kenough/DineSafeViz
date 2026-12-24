@@ -72,7 +72,7 @@ def test_config_is_valid(with_snippets):
     args = ["run", "--rm", *HOSTS, *CONF]
     if with_snippets:
         args += SNIPPETS
-    result = docker(*args, IMAGE, "nginx", "-t", check=False)
+    result = docker(*args, IMAGE, "-t", check=False)
     assert result.returncode == 0, result.stderr
 
 
