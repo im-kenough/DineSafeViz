@@ -197,7 +197,6 @@ def test_rejects_bad_arguments(ci, args):
 
 
 def test_pre_push_hook_runs_local_ci():
-    # Plain text, not YAML: PyYAML isn't installed in CI.
     text = (ROOT / ".pre-commit-config.yaml").read_text()
     hook = text.split("- id: local-ci\n", 1)[1].split("- repo:", 1)[0]
     for line in (

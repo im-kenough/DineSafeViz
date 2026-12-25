@@ -9,6 +9,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -34,7 +35,7 @@ SECRETS = {
     "dsv-dhi-token": "dhi-secret-7",
 }
 
-# Workflow tests read the YAML as plain text (no YAML library in CI).
+# Workflow tests read the YAML as plain text.
 def run_scripts(text):
     """Every run: script in a workflow, as one string each.
 
@@ -61,6 +62,23 @@ def run_scripts(text):
             body.append(later)
         scripts.append("\n".join(body))
     return scripts
+
+
+def run_step(text, name, env, cwd=ROOT):
+    """Run the script of the workflow step called name, the way GitHub's runner
+    does (bash -e), with the fakes from env on PATH.
+
+    Returns (result, outputs, summary): what the step wrote to $GITHUB_OUTPUT
+    and to $GITHUB_STEP_SUMMARY."""
+    step = text.split(f"- name: {name}\n", 1)[1].split("- name: ", 1)[0]
+    [script] = run_scripts(step)
+    with tempfile.TemporaryDirectory() as tmp:
+        output, summary = Path(tmp, "output"), Path(tmp, "summary")
+        output.touch()
+        summary.touch()
+        result = run(["bash", "-e", "-c", script],
+                     env | {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}, cwd=cwd)
+        return result, output.read_text(), summary.read_text()
 
 
 def has_line(text, pattern):

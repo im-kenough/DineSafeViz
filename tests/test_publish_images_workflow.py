@@ -1,8 +1,7 @@
 """ci.yml pushes the exact image Trivy scanned, signs it with its SBOM, and never
 replaces a release tag.
 
-Runs the job's scripts with a fake docker. Reads the workflow as plain text
-(no YAML library in CI).
+Runs the job's scripts with a fake docker. Reads the workflow as plain text.
 """
 import json
 import os

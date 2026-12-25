@@ -1,22 +1,54 @@
 #!/usr/bin/env bash
-# Test double for gh, used through PATH by tests/test_dsv_gh_vm_power_vars.py
-# and tests/test_verify_images.py.
-# Logs its command line and exits $FAKE_GH_EXIT (default 0).
+# Test double for gh, used through PATH by tests/test_dsv_gh_vm_power_vars.py,
+# tests/test_verify_images.py and the tests that run a workflow's steps
+# (tests/test_rel_*_workflow.py, tests/test_deploy_stg_workflow.py).
+# Logs its command line and exits $FAKE_GH_EXIT (default 0). A command that
+# isn't listed below fails with exit 99.
 echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
-# verify-images.sh: prints $FAKE_GH_OUTPUT, and fails for image $FAKE_GH_UNSIGNED.
-if [[ "$1 $2" == "attestation verify" ]]; then
-  echo "${FAKE_GH_OUTPUT:-}"
-  [[ $3 != *"/${FAKE_GH_UNSIGNED:-none}@"* ]] || exit 1
-fi
-# A read of a GitHub Environment: prints how many required-reviewer rules it
-# has ($FAKE_GH_REVIEWER_RULES, default 1) and whether it limits its branches
-# (false when $FAKE_GH_ANY_BRANCH is set), or 404 when $FAKE_GH_NO_ENV is set
-# and nothing has created it yet.
-if [[ $1 == api && $* != *"-X P"* && $* == *"/environments/"* && -z ${FAKE_GH_EXIT:-} ]]; then
-  if [[ -n ${FAKE_GH_NO_ENV:-} ]] && ! grep -q "gh api -X PUT" "$FAKE_LOG"; then
-    echo "gh: Not Found (HTTP 404)" >&2
-    exit 1
-  fi
-  echo "${FAKE_GH_REVIEWER_RULES:-1} $([[ -n ${FAKE_GH_ANY_BRANCH:-} ]] && echo false || echo true)"
-fi
+case "$1 $2" in
+  "attestation verify")
+    # verify-images.sh: prints $FAKE_GH_OUTPUT, and fails for image $FAKE_GH_UNSIGNED.
+    echo "${FAKE_GH_OUTPUT:-}"
+    [[ $3 != *"/${FAKE_GH_UNSIGNED:-none}@"* ]] || exit 1
+    ;;
+  "api -X" | "secret set" | "workflow run" | "release edit" | "api repos/{owner}/{repo}/git/refs") ;;
+  "api "*"/git/ref/tags/"*)
+    # rel-prod.yml: does the tag exist? No when $FAKE_GH_NO_TAG is set.
+    if [[ -n ${FAKE_GH_NO_TAG:-} ]]; then
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+    fi
+    ;;
+  "api "*"/environments/"*)
+    # A read of a GitHub Environment: prints how many required-reviewer rules it
+    # has ($FAKE_GH_REVIEWER_RULES, default 1) and whether it limits its branches
+    # (false when $FAKE_GH_ANY_BRANCH is set), or 404 when $FAKE_GH_NO_ENV is set
+    # and nothing has created it yet.
+    if [[ -z ${FAKE_GH_EXIT:-} ]]; then
+      if [[ -n ${FAKE_GH_NO_ENV:-} ]] && ! grep -q "gh api -X PUT" "$FAKE_LOG"; then
+        echo "gh: Not Found (HTTP 404)" >&2
+        exit 1
+      fi
+      echo "${FAKE_GH_REVIEWER_RULES:-1} $([[ -n ${FAKE_GH_ANY_BRANCH:-} ]] && echo false || echo true)"
+    fi
+    ;;
+  "release view")
+    # rel-prod.yml: $FAKE_GH_DRAFT is true (default), false (already published)
+    # or missing (no such release).
+    if [[ ${FAKE_GH_DRAFT:-true} == missing ]]; then
+      echo "release not found" >&2
+      exit 1
+    fi
+    case "$4 $5" in
+      "--json isDraft") echo "${FAKE_GH_DRAFT:-true}" ;;
+      "--json body") echo "the drafted notes" ;;
+      "--json url") echo "https://example.test/releases/$3" ;;
+      *) echo "fake gh: unexpected: $*" >&2; exit 99 ;;
+    esac
+    ;;
+  *)
+    echo "fake gh: unexpected: $*" >&2
+    exit 99
+    ;;
+esac
 exit "${FAKE_GH_EXIT:-0}"

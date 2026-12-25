@@ -20,6 +20,11 @@ case "$1 $2" in
       echo "sha256:$(printf 'b%.0s' {1..64})"
     fi
     ;;
+  "manifest inspect")
+    # rel-prod.yml: is the image in GHCR?
+    name=${3##*/}
+    [[ " ${FAKE_MISSING_IMAGES:-} " != *" $name "* ]] || exit 1
+    ;;
   "compose up")
     exit "${FAKE_UP_EXIT:-0}"
     ;;
@@ -45,6 +50,11 @@ case "$1 $2" in
       fi
       # Log the SQL so tests can check it ran (test_deploy looks for pg_prewarm).
       echo "psql stdin: $sql" >> "${FAKE_LOG:-/dev/null}"
+      # deploy.sh: make Postgres read pg_hba.conf again.
+      # reset-grafana-role.sh: old sessions and changed settings (none here).
+      case $sql in
+        *"pg_reload_conf("* | *pg_terminate_backend* | *pg_db_role_setting*) exit 0 ;;
+      esac
       # deploy.sh: warm the search cache.
       if [[ $sql == *"pg_prewarm("* ]]; then
         exit "${FAKE_PREWARM_EXIT:-0}"
@@ -87,6 +97,10 @@ wget exit 1}"
       [[ -n ${FAKE_IMDS_REACHABLE:-} ]] && exit 0
       exit 1
     fi
+    # deploy.sh: does /readyz answer through nginx?
+    [[ $* != *" wget "*"/readyz" ]] || exit 0
+    echo "fake docker: unexpected: $*" >&2
+    exit 99
     ;;
   "compose --profile")
     # pipeline.sh: docker compose --profile pipeline run --rm ... dsv-pipeline <command>

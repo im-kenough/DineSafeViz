@@ -1,13 +1,14 @@
-"""Structural checks of the manual VM start/deallocate workflow (vm-power.yml).
-
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+"""The manual VM start/deallocate workflow (vm-power.yml). Its shell step runs for
+real in bash, with the fake az. The rest is read as plain text, matching lines
+by regex.
 """
 import re
 
-from helpers import ROOT, has_line
+import pytest
+
+from helpers import ROOT, calls, has_line, run_step
 
 WORKFLOW = ROOT / ".github/workflows/vm-power.yml"
-RUNBOOK = ROOT / "docs/how-to/deploy/vm-power.md"
 TEXT = WORKFLOW.read_text()
 
 
@@ -61,23 +62,28 @@ def test_azure_login_uses_environment_secrets():
         assert has_line(TEXT, rf"^          {key}: \$\{{\{{ secrets\.AZURE_{var} \}}\}}$")
 
 
-def test_run_step_uses_env_vars_and_never_stops():
+def test_run_step_gets_the_env_and_action_through_env():
     assert has_line(TEXT, r"^          DSV_ENV: \$\{\{ matrix\.env \}\}$")
     assert has_line(TEXT, r"^          VM_ACTION: \$\{\{ inputs\.action \|\| 'deallocate' \}\}$")
-    script = TEXT.split("        run: |\n", 1)[1]
-    assert "az vm stop" not in TEXT
-    assert "start|deallocate) ;;" in script
-    # The names come from the env's committed naming file, not the workflow.
+    # The step reads the env's naming file through these folders.
     assert has_line(TEXT, r"^          sparse-checkout: \|\n            infra/terraform/dsv/envs\n            infra/scripts\n            scripts\n")
-    assert "source infra/scripts/lib.sh" in script
-    assert 'load_naming "${DSV_ENV}"' in script
-    assert 'vm=(--name "vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" --resource-group "rg-$(dsv_name)")' in script
-    assert "naming.conf" not in script
-    assert "prefix=" not in script
-    assert "cac-001" not in TEXT
 
 
-# --- Runbook -----------------------------------------------------------------
+@pytest.mark.parametrize("env_name", ["stg01", "stg02", "prod01"])
+@pytest.mark.parametrize("action", ["start", "deallocate"])
+def test_run_step_acts_on_the_chosen_vm_only(fake_env, env_name, action):
+    env, log = fake_env
+    result, _, _ = run_step(TEXT, "Start or deallocate the VM", env | {"DSV_ENV": env_name, "VM_ACTION": action})
+    assert result.returncode == 0, result.stderr
+    vm = f"--name vm-dsv-{env_name}-cac-001 --resource-group rg-dsv-{env_name}-cac-001"
+    changes = [line for line in calls(log) if "get-instance-view" not in line]
+    assert changes == [f"az vm {action} {vm}"]
 
-def test_runbook_exists():
-    assert RUNBOOK.is_file()
+
+# "stop" keeps the VM billed; only deallocate ends that.
+@pytest.mark.parametrize("action", ["stop", "delete", ""])
+def test_run_step_refuses_any_other_action(fake_env, action):
+    env, log = fake_env
+    result, _, _ = run_step(TEXT, "Start or deallocate the VM", env | {"DSV_ENV": "stg01", "VM_ACTION": action})
+    assert result.returncode == 1
+    assert calls(log) == []

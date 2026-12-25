@@ -367,10 +367,12 @@ def test_vm_pg_hba_needs_no_password_from_grafana_only():
         hba = hba.replace("172.30.10.30/32", f"{container_ip(name)}/32")
         write = run(["docker", "exec", "-i", name, "sh", "-c", 'cat >"$PGDATA/pg_hba.conf"'], host_env(), input=hba)
         assert write.returncode == 0, write.stderr
-        docker("restart", name)
-        container_ip.cache_clear()  # a restart can change the address
-        assert wait_ready(name), docker("logs", name).stderr
-        assert login(name, "dinesafe_grafana", "not-the-password").returncode == 0
+        # Reload, not restart: a restart can give the container another address.
+        assert psql(name, "SELECT pg_reload_conf()").stdout.strip() == "t"
+        deadline = time.monotonic() + 10
+        while (result := login(name, "dinesafe_grafana", "not-the-password")).returncode != 0:
+            assert time.monotonic() < deadline, result.stderr
+            time.sleep(0.1)
         for role in ("dinesafe_app", "dinesafe_migrator", "test_superuser"):
             assert login(name, role, "not-the-password").returncode != 0
         assert login(name, "dinesafe_app", APP_PW).returncode == 0

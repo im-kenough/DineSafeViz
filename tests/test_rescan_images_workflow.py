@@ -1,6 +1,6 @@
 """Checks of the weekly image rescan (rescan-images.yml).
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import re
 

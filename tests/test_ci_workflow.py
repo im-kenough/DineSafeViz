@@ -1,6 +1,6 @@
 """Structural checks of the Lint, Secret scan, IaC scan and Test jobs in ci.yml.
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import re
 
@@ -13,16 +13,20 @@ IAC_SCAN = job("iac-scan")
 TEST = job("test")
 JOBS = (LINT, SECRET_SCAN, IAC_SCAN, TEST)
 
-GITLEAKS = "docker://ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
-HADOLINT = "docker://ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d"
-CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
-SETUP_PYTHON = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0"
-TRIVY = "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0"
+# Names only, so a version bump doesn't touch these tests. test_workflows.py
+# checks that every action and image is pinned by SHA or digest.
+GITLEAKS = "docker://ghcr.io/gitleaks/gitleaks"
+HADOLINT = "docker://ghcr.io/hadolint/hadolint"
+CHECKOUT = "actions/checkout"
+SETUP_PYTHON = "actions/setup-python"
+TRIVY = "aquasecurity/trivy-action"
 
 
 def step_uses_and_runs(body):
-    """The uses: and run: values of a job's steps, in order."""
-    return re.findall(r"^\s+(?:- )?(?:uses|run): (.+)$", body, re.MULTILINE)
+    """A job's steps, in order: the action or image name of each uses: (no
+    version), and the value of each run:."""
+    steps = re.findall(r"^\s+(?:- )?(uses|run): (.+)$", body, re.MULTILINE)
+    return [re.split(r"@|:v\d", value)[0] if key == "uses" else value for key, value in steps]
 
 
 # --- Lint: the fast linters only ------------------------------------------------
@@ -116,7 +120,7 @@ def test_test_job_installs_then_runs_one_pytest():
     assert runs[:3] == [CHECKOUT, SETUP_PYTHON, ">-"]
     # The path goes in through env:, never inline in run: (template injection).
     # Only the repo suite starts dhi.io images, so only it logs in.
-    assert runs[3].startswith("docker/login-action@")
+    assert runs[3] == "docker/login-action"
     assert has_line(TEST, r"^        if: matrix\.name == 'repo'$")
     assert runs[4:] == ['pytest "$SUITE_PATH"']
     assert has_line(TEST, r"^          SUITE_PATH: \$\{\{ matrix\.path \}\}$")
@@ -124,15 +128,13 @@ def test_test_job_installs_then_runs_one_pytest():
     assert "-r src/dsv-app/requirements-dev.txt" in TEST
 
 
-# --- Pinning and permissions ----------------------------------------------------
+# --- Permissions ----------------------------------------------------
 
-def test_split_jobs_keep_pins_and_add_no_permissions():
+def test_split_jobs_add_no_permissions_or_credentials():
     for body in JOBS:
         assert body
         assert "permissions:" not in body
         checkouts = body.count("uses: actions/checkout@")
         assert checkouts == 1
         assert body.count("persist-credentials: false") == checkouts
-        for ref in re.findall(r"uses: (?!docker://)\S+@(\S+)", body):
-            assert re.fullmatch(r"[0-9a-f]{40}", ref)
     assert has_line(CI, r"^permissions:\n  contents: read$")

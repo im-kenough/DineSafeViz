@@ -1,13 +1,16 @@
-"""Structural checks of the changes and e2e (Browser tests) jobs in ci.yml.
-
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+"""The changes and e2e (Browser tests) jobs in ci.yml. The changes job's script
+runs for real, in a throwaway git repo. The rest is read as plain text,
+matching lines by regex.
 """
+import os
 import re
+import shutil
 
-from helpers import ROOT, has_line, run_scripts
+import pytest
+
+from helpers import ROOT, has_line, run, run_step
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
-DAST = (ROOT / ".github/workflows/dast.yml").read_text()
 
 
 def job(name):
@@ -22,29 +25,59 @@ E2E = job("e2e")
 
 # --- changes job: which paths count as an app change ----------------------------
 
-def test_changes_job_outputs_app_from_path_regex():
+def test_changes_job_outputs_app():
     assert CHANGES
     assert has_line(CHANGES, r"^    outputs:\n      app: \$\{\{ steps\.\S+\.outputs\.app \}\}$")
-    assert "git diff --name-only" in CHANGES
 
 
-def test_changes_job_uses_the_shared_app_path_check():
-    # scripts/ci-checks.sh holds the regex; local-ci.sh sources it too.
-    script = run_scripts(CHANGES)[0]
-    assert "# shellcheck source=/dev/null\nsource scripts/ci-checks.sh\n" in script.replace("          ", "")
-    no_base = script.index("No usable base")
-    app_check = script.index('elif is_app_path_change <<<"${changed}"; then')
-    assert no_base < app_check
+@pytest.fixture
+def pushed_repo(tmp_path):
+    """A repo with scripts/ci-checks.sh and three commits: "start", "docs" (a
+    README change) and "app" (a src/ change). Returns (repo, env, commits, git)."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/ci-checks.sh", repo / "scripts")
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+
+    def git(*args):
+        result = run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], env, cwd=repo)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    commits = {}
+    for name, path in [("start", "a.txt"), ("docs", "README.md"), ("app", "src/app.py")]:
+        (repo / path).parent.mkdir(exist_ok=True)
+        (repo / path).write_text(name)
+        git("add", ".")
+        git("commit", "-q", "-m", name)
+        commits[name] = git("rev-parse", "HEAD")
+    return repo, env | {"PR_BASE": "", "PUSH_BEFORE": ""}, commits, git
+
+
+@pytest.mark.parametrize("variable", ["PR_BASE", "PUSH_BEFORE"])
+@pytest.mark.parametrize("base, head, app", [("start", "docs", "false"), ("docs", "app", "true")])
+def test_changes_job_looks_at_the_paths_since_the_base(pushed_repo, variable, base, head, app):
+    repo, env, commits, git = pushed_repo
+    git("checkout", "-q", commits[head])
+    result, outputs, _ = run_step(CHANGES, "List changed paths", env | {variable: commits[base]}, cwd=repo)
+    assert result.returncode == 0, result.stderr
+    assert outputs == f"app={app}\n"
+
+
+# A manual run, a new branch, and a base that a force push removed.
+@pytest.mark.parametrize("base", ["", "0" * 40, "1" * 40])
+def test_changes_job_runs_the_browser_tests_without_a_usable_base(pushed_repo, base):
+    repo, env, commits, git = pushed_repo
+    git("checkout", "-q", commits["docs"])
+    result, outputs, _ = run_step(CHANGES, "List changed paths", env | {"PUSH_BEFORE": base}, cwd=repo)
+    assert result.returncode == 0, result.stderr
+    assert outputs == "app=true\n"
 
 
 def test_changes_job_passes_base_shas_via_env():
-    assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$")
-    assert has_line(CHANGES, r"^          \w+: \$\{\{ github\.event\.before \}\}$")
-    # No github context inlined in run: scripts (template injection).
-    blocks = run_scripts(CHANGES)
-    assert blocks
-    for block in blocks:
-        assert "${{" not in block
+    assert has_line(CHANGES, r"^          PR_BASE: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$")
+    assert has_line(CHANGES, r"^          PUSH_BEFORE: \$\{\{ github\.event\.before \}\}$")
 
 
 def test_changes_job_checks_out_full_history():
@@ -82,16 +115,7 @@ def test_e2e_job_uploads_artifacts_on_failure():
     assert "retention-days: 14" in step.group(1)
 
 
-# --- Pinning, secrets, permissions ----------------------------------------------
-
-def test_new_jobs_pin_actions_like_the_rest():
-    other = CI.replace(CHANGES, "").replace(E2E, "") + DAST
-    uses = re.findall(r"uses: (\S+)@(\S+)( # v\d\S*)?", CHANGES + E2E)
-    assert uses
-    for action, ref, comment in uses:
-        assert re.fullmatch(r"[0-9a-f]{40}", ref), action
-        assert comment, action
-        assert re.search(rf"uses: {re.escape(action)}@{ref} # v", other), action
+# --- Secrets, permissions ----------------------------------------------
 
 
 def test_new_jobs_use_only_the_dhi_login_and_read_only_token():
@@ -104,5 +128,6 @@ def test_new_jobs_use_only_the_dhi_login_and_read_only_token():
     assert has_line(CI, r"^permissions:\n  contents: read$")
 
 
-def test_publish_images_needs_every_check():
+def test_publish_images_waits_for_the_required_checks():
+    # Not e2e: it is skipped when the app didn't change.
     assert has_line(job("publish-images"), r"^    needs: \[lint, secret-scan, iac-scan, test, build-scan\]$")

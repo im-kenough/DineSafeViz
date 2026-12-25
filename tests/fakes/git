@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Test double for git, used through PATH by tests/test_deploy.py and
-# tests/test_piv_sh.py.
+# Test double for git, used through PATH by tests/test_deploy.py,
+# tests/test_piv_sh.py and tests/test_rel_promote_workflow.py.
 # FAKE_GIT_HEAD is the commit the VM runs before the checkout (default: the one
 # being deployed). FAKE_GIT_SCRIPTS is a folder that the checkout copies over
 # scripts/, like a version with other scripts would. For piv.sh,
@@ -16,6 +16,10 @@ case "$1" in
     ;;
   rev-list)
     echo "${FAKE_GIT_BEHIND:-0}"
+    ;;
+  ls-remote)
+    # rel-promote.yml: prints the tag when $FAKE_GIT_REMOTE_TAG is set.
+    [[ -z ${FAKE_GIT_REMOTE_TAG:-} ]] || printf '%s\trefs/tags/v1.2.3\n' "$FAKE_GIT_REMOTE_TAG"
     ;;
   status)
     [[ -n ${FAKE_GIT_DIRTY:-} ]] && echo "$FAKE_GIT_DIRTY"

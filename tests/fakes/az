@@ -48,6 +48,12 @@ if [[ -n ${FAKE_AZ_FAIL:-} && "$* " == "$FAKE_AZ_FAIL "* ]]; then
   exit 1
 fi
 
+# Fails for a command this fake doesn't know.
+unexpected() {
+  echo "fake az: unexpected: $*" >&2
+  exit 99
+}
+
 # Prints the value that follows option $1 in the rest of the arguments.
 opt() {
   local want=$1
@@ -69,7 +75,7 @@ case "$1 $2" in
       echo "${FAKE_AZ_USER_TYPE:-user}"
     fi
     ;;
-  "account set")
+  "account set" | "logout ")
     ;;
   "account get-access-token")
     # The accessToken az prints with --query accessToken -o tsv.
@@ -86,6 +92,7 @@ case "$1 $2" in
     fi
     ;;
   "role assignment")
+    [[ $3 =~ ^(list|create|delete)$ ]] || unexpected "$@"
     action=$3 role="" scope=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
@@ -116,6 +123,7 @@ case "$1 $2" in
         definition=$(opt --role-definition "$@")
         sed 's/^/role-definition: /' "${definition#@}" >> "${FAKE_LOG:-/dev/null}"
         ;;
+      *) unexpected "$@" ;;
     esac
     ;;
   "keyvault list")
@@ -140,6 +148,7 @@ case "$1 $2" in
         value=$(opt --value "$@")
         cat "${value#@}" > "$FAKE_AZ_KV_SECRETS_DIR/$(opt -n "$@")"
         ;;
+      *) unexpected "$@" ;;
     esac
     ;;
   "vm list")
@@ -154,6 +163,9 @@ case "$1 $2" in
     ;;
   "rest --method")
     echo "${FAKE_AZ_HEALTH:-Available}"
+    ;;
+  "vm start" | "vm deallocate")
+    # vm-power.yml
     ;;
   "vm run-command")
     printf 'Enable succeeded: \n[stdout]\n%s\n\n[stderr]\n\n' \
@@ -171,6 +183,10 @@ case "$1 $2" in
     echo "${FAKE_AZ_APP_ID-}"
     ;;
   "storage account")
+    case $3 in
+      create | list | show | update | network-rule | blob-service-properties) ;;
+      *) unexpected "$@" ;;
+    esac
     if [[ " $* " == *defaultAction* ]]; then
       echo "${FAKE_AZ_STATE_ACTION:-Deny}"
       exit 0
@@ -205,6 +221,8 @@ case "$1 $2" in
         [[ ${pair%%=*} == "$account" ]] && count=${pair#*=}
       done
       echo "$count"
+    elif [[ $3 != metadata ]]; then
+      unexpected "$@"
     fi
     ;;
   "storage container" | "group create" | "lock create")
@@ -212,8 +230,5 @@ case "$1 $2" in
   "group exists")
     echo "${FAKE_AZ_GROUP_EXISTS:-true}"
     ;;
-  *)
-    echo "fake az: unexpected: $*" >&2
-    exit 99
-    ;;
+  *) unexpected "$@" ;;
 esac

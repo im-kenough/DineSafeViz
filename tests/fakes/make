@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Test double for make, used through PATH by tests/test_iac_e2e_sh.py.
+# Test double for make, used through PATH by tests/test_iac_e2e_sh.py and
+# tests/test_piv_sh.py.
 # Logs "make <target> [<args>] AUTO_APPROVE=<value>" to $FAKE_LOG. The
 # playbook targets (dsv-vms, deploy-dsv-app) print an Ansible PLAY RECAP
 # with changed=$FAKE_MAKE_CHANGED (default 0). Target $FAKE_MAKE_FAIL fails;
@@ -7,7 +8,8 @@
 # until it is killed (60 s at most), so a test can wait for that file and
 # interrupt it. Target $FAKE_MAKE_ORPHAN leaves a background process
 # running after make exits (as a stray Terraform provider can) and writes
-# its PID to $FAKE_MAKE_ORPHAN_PID.
+# its PID to $FAKE_MAKE_ORPHAN_PID. A target that isn't listed below fails
+# with exit 99.
 target="" skip=0
 for arg in "$@"; do
   if ((skip)); then
@@ -39,5 +41,10 @@ case $target in
     echo "PLAY RECAP *********************************************************"
     echo "vm01-dsv-stg02 : ok=12 changed=${FAKE_MAKE_CHANGED:-0} unreachable=0 failed=0"
     ;;
+  dsv-infra | destroy-dsv-vms | destroy-dsv-infra) ;;
+  */.installed) ;; # piv.sh: installs the browser test tools
+  *)
+    echo "fake make: unexpected: $*" >&2
+    exit 99
+    ;;
 esac
-exit 0
