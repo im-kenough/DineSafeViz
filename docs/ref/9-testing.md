@@ -94,8 +94,12 @@ In order, from your keyboard to production.
 - Where they live:
   - `src/dsv-app/tests/`: Flask routes and templates, with a fake DB connection (`db_fakes`)
   - `src/dsv-pipeline/tests/`: CSV parsing and the pipeline steps, with fakes
-  - `tests/`: the ops scripts (`deploy.sh`, `pipeline.sh`, `infra/scripts/*`), run against fake `az`, `docker`, `git`, `curl`, `terraform` in `tests/fakes/`
-  - `tests/`: static config checks: Compose, systemd units, workflows, make targets
+  - `tests/`: the ops scripts (`deploy.sh`, `pipeline.sh`, `infra/scripts/*`), run against the fake commands in `tests/fakes/`
+    - Tools: `az`, `curl`, `docker`, `gh`, `git`, `make`, `ssh`, `systemctl`, `terraform`
+    - Small ones: `df`, `id`, `sleep`
+    - A fake tool fails with exit 99 on a command it doesn't know, so a new or mistyped command shows up as a failed test (`ssh` runs what it gets, with the other fakes)
+  - `tests/`: static config checks: systemd units, Ansible, workflows, make targets
+  - `tests/`: the release, deploy and VM power workflows' shell steps, run in bash with the same fakes
 - Run: `.venv/bin/python -m pytest tests` (and the two `src/*/tests` folders).
 
 ## Integration tests
@@ -123,16 +127,26 @@ own throwaway containers and removes them at the end.
 ## End-to-end tests
 
 A real Chromium browser uses a whole throwaway stack built from this checkout,
-loaded with a frozen copy of the dev database's real data.
+loaded with frozen real data.
 
-- **Run:** `make dsv-e2e` (how-to: [Test locally before you push](../how-to/test/local-testing.md))
-- **Where:** your workstation only. They need the dev DB snapshot, which never leaves it.
+- **How-to:** [Test locally before you push](../how-to/test/local-testing.md)
+- **Where, and on which data:**
+  - Your workstation, `make dsv-e2e`: a snapshot of the dev database, which never leaves it
+  - GitHub, `ci.yml` Browser tests (app changes only): the committed CI dataset, a small sample of real rows in `tests/e2e/ci-dataset/`
+  - Your workstation, `make dsv-e2e-ci-dataset`: the same data as GitHub
+  - Against a deployed site, no throwaway stack: `scripts/piv.sh` and `make dsv-iac-e2e`
 - **Deterministic by design:**
   - each checkout gets its own stack, `dsv-e2e-<id>`, on a port Docker picks
   - map tiles and the Cloudflare beacon are blocked, so no real internet
   - real data, so tests check shape, not counts
   - `expect()` waits and retries instead of fixed sleeps
-- **Fails on:** any console error (CSP violations included), page error, or HTTP 400+ response.
+- **Fails on:**
+  - a console error, CSP violations included
+  - a page error (an uncaught JavaScript exception)
+  - an HTTP 400+ response from this site
+- **Doesn't fail on:**
+  - Grafana's own console errors and responses (`/analytics/`). `test_dashboard.py` checks that its panels load, and that no query fails on the 15-year range.
+  - load errors of the blocked Cloudflare beacon. A CSP block of it still fails.
 - **Evidence:** screenshot, console log and HTML in `tests/e2e/.artifacts/<test>/`.
 
 | File | Use case | What a visitor can do |
@@ -150,6 +164,7 @@ loaded with a frozen copy of the dev database's real data.
 | | | page to 2 and back; click a map pin to open its card |
 | | | a nonsense search says "no results" |
 | `tests/e2e/test_establishment.py` | UC-USR-04 | open a restaurant and see its history, newest first, with a map |
+| | | click the map pin to open the restaurant's card |
 | | | the pin popup clears the zoom buttons on a narrow screen |
 | | | "back to results" returns to the same search |
 | `tests/e2e/test_errors.py` | n/a | a made-up link shows the "Page not found" page, and its button goes home |
