@@ -1,9 +1,12 @@
 """init.sql, the migrations, and set-passwords.sh in the real Postgres image."""
 import os
 import shutil
+import time
 from concurrent.futures import ThreadPoolExecutor
 
+import psycopg2
 import pytest
+import yaml
 
 from db_helpers import (
     APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, SET_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, replace_inspections, run_migration, set_passwords,
@@ -227,15 +230,39 @@ def test_grafana_role_limits(ready_db):
         ready_db,
         "SELECT rolconfig, rolconnlimit FROM pg_roles WHERE rolname = 'dinesafe_grafana'",
     )
-    assert result.stdout.strip() == "{statement_timeout=10s}|5"
+    assert result.stdout.strip() == "{statement_timeout=10s}|10"
 
 
-# A role can change its own stored settings, for every database or just this one.
+# Grafana opens new connections before Postgres has finished closing the old
+# ones, so the role needs room for both.
+def test_grafana_role_allows_twice_grafanas_connections(ready_db):
+    datasource = (ROOT / "src/dsv-analytics/provisioning/datasources/datasource.yml").read_text()
+    connections = yaml.safe_load(datasource)["datasources"][0]["jsonData"]["maxOpenConns"]
+    result = psql(ready_db, "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'dinesafe_grafana'")
+    assert int(result.stdout) >= 2 * connections
+
+
+# Its right to read comes from PUBLIC (every role), so nothing done as this role
+# can take it away. Older databases granted it to the role itself.
+def test_grafana_role_has_no_rights_of_its_own_to_lose(own_db):
+    old_grants = ("GRANT CONNECT ON DATABASE dinesafe TO dinesafe_grafana; GRANT USAGE ON SCHEMA public TO dinesafe_grafana;"
+                  "GRANT SELECT ON TABLE inspections, load_log TO dinesafe_grafana")
+    assert psql(own_db, old_grants).returncode == 0
+    assert migrate(own_db).returncode == 0
+    result = psql(own_db, "SELECT count(*) FROM pg_shdepend WHERE refobjid = 'dinesafe_grafana'::regrole")
+    assert result.stdout.strip() == "0"
+    for sql in ("DROP OWNED BY dinesafe_grafana", "SELECT count(*) FROM inspections, load_log"):
+        result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
+        assert result.returncode == 0, result.stderr
+
+
+# A role can change its own stored settings, for every database or just one.
 def test_migrations_clear_settings_the_grafana_role_stored(own_db):
     for sql in (
         "ALTER ROLE dinesafe_grafana SET search_path = 'nowhere'",
         "ALTER ROLE dinesafe_grafana SET statement_timeout = 0",
         "ALTER ROLE dinesafe_grafana IN DATABASE dinesafe SET statement_timeout = 0",
+        "ALTER ROLE dinesafe_grafana IN DATABASE postgres SET statement_timeout = 0",
     ):
         result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
         assert result.returncode == 0, result.stderr
@@ -245,13 +272,17 @@ def test_migrations_clear_settings_the_grafana_role_stored(own_db):
 
 
 # Another open change to the role must not block a deploy or load.
-@pytest.mark.parametrize("change", ["PASSWORD 'x'", "SET search_path = 'nowhere'"])
+@pytest.mark.parametrize("change", [
+    "ALTER ROLE dinesafe_grafana PASSWORD 'x'",
+    "ALTER ROLE dinesafe_grafana SET search_path = 'nowhere'",
+    "DROP OWNED BY dinesafe_grafana",
+])
 def test_an_open_change_to_the_grafana_role_blocks_nothing(own_db, change):
     for step in (migrate, set_passwords):
         visitor = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
         try:
             with visitor.cursor() as cur:
-                cur.execute(f"ALTER ROLE dinesafe_grafana {change}")  # never committed
+                cur.execute(change)  # never committed
             result = step(own_db)
         finally:
             visitor.close()
@@ -259,17 +290,25 @@ def test_an_open_change_to_the_grafana_role_blocks_nothing(own_db, change):
     assert login(own_db, "dinesafe_grafana", GRAFANA_PW).returncode == 0
 
 
-def reset_grafana_role(name, tmp_path):
+# A deploy or load that dies halfway must not lock Grafana out.
+def test_failed_grafana_migration_leaves_the_role_working(own_db):
+    migration = (DB_DIR / "migrations/004_grafana_role.sql").read_text()
+    assert run_migration(own_db, migration + "SELECT 1/0;").returncode != 0
+    result = login(own_db, "dinesafe_grafana", GRAFANA_PW, "SELECT count(*) FROM inspections, load_log")
+    assert result.returncode == 0, result.stderr
+
+
+def reset_grafana_role(name, tmp_path, script=ROOT / "scripts/reset-grafana-role.sh"):
     """Run scripts/reset-grafana-role.sh against container name. The fake docker
     turns its "docker compose exec -T dsv-db" into "docker exec -i <name>"."""
     fake = tmp_path / "docker"
     fake.write_text(f'#!/bin/sh\nshift 4\nexec {shutil.which("docker")} exec -i {name} "$@"\n')
     fake.chmod(0o755)
     env = host_env()
-    return run([ROOT / "scripts/reset-grafana-role.sh"], env | {"PATH": f"{tmp_path}:{env['PATH']}"})
+    return run([script], env | {"PATH": f"{tmp_path}:{env['PATH']}"})
 
 
-@pytest.mark.parametrize("where", ["", "IN DATABASE dinesafe "])
+@pytest.mark.parametrize("where", ["", "IN DATABASE dinesafe ", "IN DATABASE postgres "])
 def test_reset_script_puts_the_grafana_role_back(own_db, tmp_path, where):
     change = f"ALTER ROLE dinesafe_grafana {where}SET statement_timeout = '1min'"
     assert login(own_db, "dinesafe_grafana", GRAFANA_PW, change).returncode == 0
@@ -278,6 +317,33 @@ def test_reset_script_puts_the_grafana_role_back(own_db, tmp_path, where):
     assert "warning" in result.stderr
     result = login(own_db, "dinesafe_grafana", GRAFANA_PW, "SHOW statement_timeout")
     assert result.stdout.strip() == "10s"
+    result = reset_grafana_role(own_db, tmp_path)
+    assert (result.returncode, result.stderr) == (0, "")  # nothing left to put back
+
+
+# The real limit is 1 minute. A copy of the script with 1 second keeps this fast.
+def test_reset_script_ends_only_old_sessions(own_db, tmp_path):
+    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    script = tmp_path / "scripts/reset-grafana-role.sh"
+    text = script.read_text()
+    assert "interval '1 minute'" in text
+    script.write_text(text.replace("interval '1 minute'", "interval '1 second'"))
+    stuck = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
+    app = connect(own_db, "dinesafe_app", APP_PW)
+    time.sleep(1.5)
+    dashboard = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
+    try:
+        result = reset_grafana_role(own_db, tmp_path, script)
+        assert result.returncode == 0, result.stderr
+        assert "ended 1 " in result.stderr
+        for session in (app, dashboard):
+            with session.cursor() as cur:
+                cur.execute("SELECT 1")  # still connected
+        with pytest.raises(psycopg2.OperationalError), stuck.cursor() as cur:
+            cur.execute("SELECT 1")
+    finally:
+        for session in (stuck, app, dashboard):
+            session.close()
 
 
 def test_reset_script_leaves_an_unchanged_role_alone(own_db, tmp_path):

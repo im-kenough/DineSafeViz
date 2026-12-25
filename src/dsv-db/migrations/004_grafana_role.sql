@@ -35,24 +35,36 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dinesafe_grafana') THEN
         CREATE ROLE dinesafe_grafana WITH LOGIN;
     END IF;
-    -- Migrations don't get :"DBNAME", so name the database this way.
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO dinesafe_grafana', current_database());
 END
 $$;
 
 -- A role can change its own stored settings, so clear them all first: those
--- for every database, and those for this one, which take priority.
+-- for every database, then those for a single one. The SELECT writes one
+-- ALTER ROLE per database that has any, and \gexec runs them.
 ALTER ROLE dinesafe_grafana RESET ALL;
-DO $$
-BEGIN
-    EXECUTE format('ALTER ROLE dinesafe_grafana IN DATABASE %I RESET ALL', current_database());
-END
-$$;
+SELECT format('ALTER ROLE dinesafe_grafana IN DATABASE %I RESET ALL', datname)
+FROM pg_db_role_setting JOIN pg_database ON pg_database.oid = setdatabase
+WHERE setrole = 'dinesafe_grafana'::regrole \gexec
 
--- Limits the connections Grafana can hold, and sets the default time limit for
--- dashboard queries. nginx.conf sets the longest time one can take.
-ALTER ROLE dinesafe_grafana CONNECTION LIMIT 5;
+-- Limits the connections Grafana can hold: twice maxOpenConns in its
+-- datasource.yml, because it opens new ones before the old ones have closed.
+ALTER ROLE dinesafe_grafana CONNECTION LIMIT 10;
+-- The default time limit for dashboard queries. nginx.conf and
+-- scripts/reset-grafana-role.sh stop the ones that take longer.
 ALTER ROLE dinesafe_grafana SET statement_timeout = '10s';
 
-GRANT USAGE  ON SCHEMA public                  TO dinesafe_grafana;
-GRANT SELECT ON TABLE inspections, load_log    TO dinesafe_grafana;
+-- Let every role (PUBLIC) read the two tables, and give this role no rights of
+-- its own. Then no change to its rights can break the dashboard, or block a
+-- deploy or load. No other role gains anything: the app and the pipeline
+-- already read both tables. Postgres lets PUBLIC connect to the database and use
+-- the public schema by default.
+GRANT SELECT ON TABLE inspections, load_log TO PUBLIC;
+-- Older versions of this file granted these to the role itself.
+REVOKE ALL ON TABLE inspections, load_log FROM dinesafe_grafana;
+REVOKE ALL ON SCHEMA public FROM dinesafe_grafana;
+DO $$
+BEGIN
+    -- Migrations don't get :"DBNAME", so name the database this way.
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM dinesafe_grafana', current_database());
+END
+$$;

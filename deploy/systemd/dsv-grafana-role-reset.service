@@ -1,4 +1,5 @@
-# Puts the settings of Grafana's database role back if they changed. Started by
+# Ends dashboard queries that didn't stop in time, and puts the settings of
+# Grafana's database role back if they changed. Started by
 # dsv-grafana-role-reset.timer. Installed by make dsv-vms, which fills in
 # @ADMIN_USER@ and @REPO_DIR@.
 [Unit]
