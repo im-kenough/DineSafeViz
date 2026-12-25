@@ -35,7 +35,7 @@ def run_deploy_step(tmp_path, message):
     summary.write_text("")
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "DSV_ENV": "prod01", "RELEASE_VERSION": "1.2.3",
            "VM": "vm-test", "RG": "rg-test", "GITHUB_STEP_SUMMARY": str(summary),
-           "APP_DIGEST": "sha256:aaa", "PIPELINE_DIGEST": "sha256:bbb",
+           "COMMIT": "c0ff1ce", "APP_DIGEST": "sha256:aaa", "PIPELINE_DIGEST": "sha256:bbb",
            "FAKE_LOG": str(log), "FAKE_MESSAGE": message}
     result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
     return result, summary.read_text(), log.read_text()
@@ -65,6 +65,40 @@ def test_version_format(version, ok):
     assert (result.returncode == 0) == ok
 
 
+# Answers like GitHub: the tag's commit, then how that commit compares with main.
+FAKE_GH = """#!/usr/bin/env bash
+case "$2" in
+  */commits/refs/tags/v1.2.3) echo c0ff1ce ;;
+  */compare/main...c0ff1ce) echo "$FAKE_STATUS" ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("version, status, ok", [
+    ("1.2.3", "identical", True), ("1.2.3", "behind", True),
+    ("1.2.3", "ahead", False), ("1.2.3", "diverged", False), ("9.9.9", "", False),
+])
+def test_approval_shows_the_tags_commit_which_must_be_on_main(tmp_path, version, status, ok):
+    gh, output, summary = tmp_path / "gh", tmp_path / "output", tmp_path / "summary"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    output.touch()
+    summary.touch()
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RELEASE_VERSION": version, "FAKE_STATUS": status,
+           "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
+           "GITHUB_SERVER_URL": "https://github.com", "GH_REPO": "o/r"}
+    result = run(["bash", "-c", step_script("/commits/refs/tags/")], env)
+    assert (result.returncode == 0) == ok, result.stderr
+    assert output.read_text() == ("commit=c0ff1ce\n" if ok else "")
+    assert ("https://github.com/o/r/commit/c0ff1ce" in summary.read_text()) == ok
+
+
+def test_the_deploy_uses_the_approved_commit():
+    assert has_line(TEXT, r"^      commit: \$\{\{ steps\.tag\.outputs\.commit \}\}$")
+    assert has_line(TEXT, r"^      COMMIT: \$\{\{ needs\.check\.outputs\.commit \}\}$")
+
+
 # --- Verify the images' signatures -------------------------------------------------
 
 def test_images_are_verified_before_the_snapshot():
@@ -86,13 +120,14 @@ def test_images_are_verified_before_the_snapshot():
     ("0.10.0", "dsv-app", False, False),
 ])
 def test_only_versions_older_than_signing_skip_verification(fake_env, tmp_path, version, unsigned, ok, verified):
-    env, _ = fake_env
+    env, log = fake_env
     output = tmp_path / "github_output"
     output.touch()
-    env |= {"RELEASE_VERSION": version, "GITHUB_OUTPUT": str(output), "FAKE_GH_UNSIGNED": unsigned}
+    env |= {"RELEASE_VERSION": version, "COMMIT": "c0ff1ce", "GITHUB_OUTPUT": str(output), "FAKE_GH_UNSIGNED": unsigned}
     result = run(["bash", "-c", step_script("verify-images.sh")], env, cwd=ROOT)
     assert (result.returncode == 0) == ok, result.stderr
     assert ("app_digest=" in output.read_text()) == verified
+    assert ("--source-digest c0ff1ce" in log.read_text()) == verified or unsigned
     assert ("::warning::" in result.stdout) == (ok and not verified)
 
 
@@ -102,7 +137,7 @@ def test_deploys_the_version_and_passes_on_exit_zero(tmp_path):
     result, summary, args = run_deploy_step(tmp_path, "[stdout]\nMARKER=0\n\n[stderr]\n")
     assert result.returncode == 0, result.stderr
     assert "exit 0" in summary
-    assert ("DSV_VERIFIED_APP_DIGEST=sha256:aaa DSV_VERIFIED_PIPELINE_DIGEST=sha256:bbb"
+    assert ("DSV_VERIFIED_COMMIT=c0ff1ce DSV_VERIFIED_APP_DIGEST=sha256:aaa DSV_VERIFIED_PIPELINE_DIGEST=sha256:bbb"
             " DSV_DEPLOY_LOGS=off scripts/deploy.sh prod01 v1.2.3'") in args
 
 
@@ -126,22 +161,37 @@ def git(repo, *args):
     assert result.returncode == 0, result.stderr
 
 
-# v0.8.0's deploy.sh ignores DSV_DEPLOY_LOGS and would print container logs into
-# the public job log, so it must never run. on_vm is the version checked out.
-@pytest.mark.parametrize("on_vm, version, ok, says", [
-    ("v0.8.0", "0.9.0", True, "new deploy.sh prod01 v0.9.0 logs=off"),
-    ("v0.9.0", "0.9.0", True, "new deploy.sh prod01 v0.9.0 logs=off"),
-    ("v0.9.0", "0.8.0", True, "new deploy.sh prod01 v0.8.0 logs=off"),  # rollback
-    ("v0.8.0", "0.8.0", False, "v0.8.0 is too old for this workflow"),
-    (None, "0.9.0", False, "DineSafeViz"),  # no app on the VM yet
+# Each version's stand-in deploy.sh, which knows the same settings as the real one.
+DEPLOY_SCRIPTS = {
+    "v0.8.0": "echo v0.8.0 ran",  # would print container logs into the public job log
+    "v0.9.0": "echo v0.9.0 ran $* logs=$DSV_DEPLOY_LOGS",
+    "v0.10.0": "echo v0.10.0 ran $* logs=$DSV_DEPLOY_LOGS digest=$DSV_VERIFIED_APP_DIGEST",
+    "v0.11.0": "echo v0.11.0 ran $* logs=$DSV_DEPLOY_LOGS digest=$DSV_VERIFIED_APP_DIGEST commit=$DSV_VERIFIED_COMMIT",
+}
+
+
+# on_vm is the version checked out. Its deploy.sh runs only if it knows every
+# DSV_VERIFIED_* setting; otherwise the new version's does.
+@pytest.mark.parametrize("on_vm, version, digest, ok, says", [
+    ("v0.8.0", "0.9.0", "", True, "v0.9.0 ran prod01 v0.9.0 logs=off"),
+    ("v0.9.0", "0.9.0", "", True, "v0.9.0 ran prod01 v0.9.0 logs=off"),
+    ("v0.8.0", "0.8.0", "", False, "v0.8.0 is too old for this workflow"),
+    ("v0.9.0", "0.8.0", "", False, "v0.8.0 is too old for this workflow"),
+    ("v0.9.0", "0.11.0", "sha256:aaa", True, "v0.11.0 ran prod01 v0.11.0 logs=off digest=sha256:aaa commit=APPROVED"),
+    ("v0.10.0", "0.11.0", "sha256:aaa", True, "v0.11.0 ran prod01 v0.11.0 logs=off digest=sha256:aaa commit=APPROVED"),
+    ("v0.10.0", "0.9.0", "sha256:aaa", False, "v0.9.0 is too old for this workflow"),
+    # Rollbacks: the newest deploy.sh starts, then hands over by itself.
+    ("v0.11.0", "0.10.0", "sha256:aaa", True, "v0.11.0 ran prod01 v0.10.0 logs=off digest=sha256:aaa commit=APPROVED"),
+    ("v0.11.0", "0.9.0", "", True, "v0.11.0 ran prod01 v0.9.0 logs=off digest= commit=APPROVED"),
+    (None, "0.9.0", "", False, "DineSafeViz"),  # no app on the VM yet
 ])
-def test_never_runs_a_deploy_script_that_prints_logs(tmp_path, on_vm, version, ok, says):
+def test_never_runs_a_deploy_script_that_ignores_the_settings(tmp_path, on_vm, version, digest, ok, says):
     origin, home = tmp_path / "origin", tmp_path / "home"
     (origin / "scripts").mkdir(parents=True)
     home.mkdir()
     deploy = origin / "scripts" / "deploy.sh"
     git(origin, "init", "-q")
-    for tag, line in [("v0.8.0", 'echo "OLD deploy.sh"'), ("v0.9.0", 'echo "new deploy.sh $* logs=$DSV_DEPLOY_LOGS"')]:
+    for tag, line in DEPLOY_SCRIPTS.items():
         deploy.write_text(f"#!/usr/bin/env bash\n{line}\n")
         deploy.chmod(0o755)
         git(origin, "add", ".")
@@ -150,18 +200,19 @@ def test_never_runs_a_deploy_script_that_prints_logs(tmp_path, on_vm, version, o
     if on_vm:
         git(home, "clone", "-q", str(origin), "DineSafeViz")
         git(home / "DineSafeViz", "checkout", "-q", on_vm)
+    approved = run(["git", "rev-parse", f"v{version}"], dict(os.environ), cwd=origin).stdout.strip()
 
     az = tmp_path / "az"
     az.write_text(FAKE_AZ_VM)
     az.chmod(0o755)
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(home), "DSV_ENV": "prod01",
            "RELEASE_VERSION": version, "VM": "vm-test", "RG": "rg-test",
-           "APP_DIGEST": "", "PIPELINE_DIGEST": "",  # empty when verification was skipped
+           "COMMIT": approved, "APP_DIGEST": digest, "PIPELINE_DIGEST": digest,
            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
     result = run(["bash", "-c", step_script("run-command invoke")], env, cwd=ROOT)
     assert (result.returncode == 0) == ok, result.stdout + result.stderr
-    assert says in result.stdout
-    assert "OLD deploy.sh" not in result.stdout
+    assert says.replace("APPROVED", approved) in result.stdout
+    assert "v0.8.0 ran" not in result.stdout
 
 
 # --- Snapshots -------------------------------------------------------------------

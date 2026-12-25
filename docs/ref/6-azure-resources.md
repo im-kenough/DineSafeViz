@@ -73,7 +73,7 @@ allowances.
       - `stdsvprod01`: StorageV2 account with shared keys and public access
         off, reachable only from the VM subnet and your home IP address.
         - `dinesafe`: private blob container for the DineSafe CSVs, with
-          versioning and 7-day soft delete.
+          versioning and 7-day soft delete, for blobs and the container.
     - **Locks**
       - `lock-rg-dsv-prod01`: `CanNotDelete` lock on the whole resource group
         (to do, after the first deploy works).
@@ -135,7 +135,7 @@ while you're testing; everything else persists.
       - `stdsvstg01cac001`: StorageV2 account with shared keys and public
         access off, reachable only from the VM subnet and your home IP address.
         - `dinesafe`: private blob container for the DineSafe CSVs, with
-          versioning and 7-day soft delete.
+          versioning and 7-day soft delete, for blobs and the container.
 
 ## Stg02
 

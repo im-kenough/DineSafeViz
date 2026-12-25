@@ -107,7 +107,8 @@ went through a PR.
 | --------------------- | -------------------------------------------------------- |
 | Secrets at runtime    | Azure Key Vault, read by `fetch-secrets.sh` into `.env`  |
 | Artifact check        | `deploy.sh` stops if either image is missing from GHCR, then runs both by digest |
-| Signature check       | `verify-images.sh` stops both workflows unless `ci.yml` signed both images; `deploy.sh` then runs only the verified digests |
+| Signature check       | `verify-images.sh` stops both workflows unless `ci.yml` built and signed both images from the commit being deployed; `deploy.sh` then runs only the verified digests |
+| Approved commit       | The prod approval is for one commit on `main`; `deploy.sh` stops if the tag names another |
 | Azure login from CI   | OIDC, no stored keys; the login reaches one env's VMs only, and prod needs approval |
 | Rotated passwords     | Every deploy sets the database and Grafana admin passwords from Key Vault |
 | No inbound ports      | Cloudflare Tunnel; the Compose stack publishes no ports  |

@@ -3,6 +3,8 @@ import json
 import re
 from datetime import date
 
+import pytest
+
 import app as app_module
 from db_fakes import EST_ID, get_html, inspection_row, rows_conn
 from style_css import STYLE_CSS
@@ -34,6 +36,14 @@ def test_establishment_pin_uses_newest_located_row():
 def test_establishment_pin_none_without_coordinates():
     with app_module.app.test_request_context():
         assert app_module.establishment_pin([_located(date(2026, 10, 3), lat=None, lng=None)]) is None
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_establishment_pin_skips_coordinates_that_are_no_position(bad):
+    rows = [_located(date(2026, 10, 3), lat=bad), _located(date(2026, 10, 2), lng=bad), _located(date(2025, 4, 8))]
+    with app_module.app.test_request_context():
+        pin = app_module.establishment_pin(rows)
+    assert (pin["lat"], pin["lng"]) == (DESI_LAT, DESI_LNG)
 
 
 def test_page_has_single_map_between_heading_and_history(client):

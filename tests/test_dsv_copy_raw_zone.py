@@ -64,6 +64,19 @@ def test_copies_each_recent_files_source_date(admin_env):
     assert first(lines, "az storage blob upload-batch") < first(lines, "az storage blob metadata update")
 
 
+@pytest.mark.parametrize("name, value", [
+    ("recent/20261112T231507Z/Dinesafe.csv", "yesterday"),
+    ("recent/other.csv", "2026-11-12T18:12:44.381592"),
+])
+def test_stops_on_a_source_date_that_is_no_date(admin_env, name, value):
+    env, log = admin_env
+    env["FAKE_AZ_BLOB_METADATA"] = f"{name}\t{value}"
+    result = run([SCRIPT, "prod01", SUB, "stdsvprod01"], env)
+    assert result.returncode == 1
+    assert "bad name or source_last_modified" in result.stderr
+    assert not ran(calls(log), "az storage blob metadata update")
+
+
 def test_refuses_a_raw_zone_that_has_data(admin_env):
     env, log = admin_env
     env["FAKE_AZ_BLOBS"] = "stdsvprod01=3 stdsvprod01cac001=1"

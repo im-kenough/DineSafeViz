@@ -32,6 +32,8 @@ jobs:
       RELEASE_VERSION: ${{ inputs.release_version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
     steps:
       - name: Validate the version format
         run: |
@@ -41,13 +43,27 @@ jobs:
             exit 1
           fi
 
-      - name: Check the tag exists
+      # The approval is for this commit: the deploy job stops if the tag names
+      # another one by then.
+      - name: Look up the tag's commit
+        id: tag
         run: |
           set -euo pipefail
-          if ! gh api "repos/{owner}/{repo}/git/ref/tags/v${RELEASE_VERSION}" > /dev/null; then
+          if ! commit=$(gh api "repos/{owner}/{repo}/commits/refs/tags/v${RELEASE_VERSION}" --jq .sha); then
             echo "::error::Tag v${RELEASE_VERSION} doesn't exist. Run rel-promote.yml first."
             exit 1
           fi
+          # Compared with main, a commit that is on main is "behind" or "identical".
+          status=$(gh api "repos/{owner}/{repo}/compare/main...${commit}" --jq .status)
+          if [[ "${status}" != behind && "${status}" != identical ]]; then
+            echo "::error::v${RELEASE_VERSION} is commit ${commit}, which isn't on main."
+            exit 1
+          fi
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### v${RELEASE_VERSION} waits for your approval"
+            echo "Commit: ${GITHUB_SERVER_URL}/${GH_REPO}/commit/${commit}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: Deploy v${{ inputs.release_version }} to prod01
@@ -62,6 +78,7 @@ jobs:
     env:
       DSV_ENV: prod01
       RELEASE_VERSION: ${{ inputs.release_version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
     steps:
       # The VM's names come from the env's committed naming.conf, built by
       # infra/scripts/lib.sh; fetch only those folders.
@@ -92,7 +109,7 @@ jobs:
           echo "rg=rg-$(dsv_name)" >> "$GITHUB_OUTPUT"
           echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001" >> "$GITHUB_OUTPUT"
 
-      # Stops here if ci.yml didn't sign the images. Runs on the runner, so the
+      # Stops here if ci.yml didn't sign the images for this commit. Runs on the runner, so the
       # VM needs no gh and no GitHub token. Versions up to last_unsigned are from
       # before CI signed images; they still deploy, so a rollback works.
       - name: Verify the images' signatures
@@ -106,7 +123,7 @@ jobs:
           if [[ "${newest}" == "${last_unsigned}" ]]; then
             echo "::warning::v${RELEASE_VERSION} is from before CI signed images, so its images aren't verified."
           else
-            scripts/verify-images.sh "${RELEASE_VERSION}" >> "$GITHUB_OUTPUT"
+            scripts/verify-images.sh "${RELEASE_VERSION}" "${COMMIT}" >> "$GITHUB_OUTPUT"
           fi
 
       # The way back if a release damages the database. Incremental, so Azure
@@ -131,13 +148,14 @@ jobs:
       # in the output can pass for it. Anything but exactly one marker line
       # counts as a failure, and so does a VM that's off.
       # DSV_DEPLOY_LOGS=off keeps container logs, which hold visitors'
-      # addresses and searches, out of this public job log. The deploy.sh
-      # already on the VM starts, then hands over to the new version's. v0.8.0
-      # and older ignore that setting. If the VM has one of those, this checks
-      # out the new version first. Either way, it stops if the new version is
-      # too old as well.
-      # deploy.sh stops if GHCR's digests aren't the DSV_VERIFIED_* ones. They're
-      # empty, which means no check, for a version from before CI signed images.
+      # addresses and searches, out of this public job log.
+      # deploy.sh stops if the tag's commit or GHCR's digests aren't the
+      # DSV_VERIFIED_* ones. The digests are empty, which means no check, for a
+      # version from before CI signed images.
+      # The deploy.sh already on the VM starts, then hands over to the new
+      # version's. An old one doesn't know DSV_VERIFIED_COMMIT, so then this
+      # checks out the approved commit first. It stops if that version's
+      # deploy.sh would ignore the log setting or the verified digests.
       - name: Run deploy.sh on the VM
         env:
           VM: ${{ steps.names.outputs.vm }}
@@ -148,14 +166,17 @@ jobs:
           set -euo pipefail
           nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           marker="DSV_DEPLOY_EXIT_${nonce}"
+          needs=DSV_DEPLOY_LOGS
+          [[ -z "${APP_DIGEST}" ]] || needs=DSV_VERIFIED_APP_DIGEST
           # Runs on the VM as dsv-vm-admin. No single quotes in here: runuser -c
           # gets it inside a pair.
           on_vm="cd ~/DineSafeViz || exit 1
-          if ! grep -q DSV_DEPLOY_LOGS scripts/deploy.sh; then
-            git fetch --quiet --tags --force origin && git checkout --quiet --detach v${RELEASE_VERSION} || exit 1
-            grep -q DSV_DEPLOY_LOGS scripts/deploy.sh || { echo v${RELEASE_VERSION} is too old for this workflow; exit 1; }
+          if ! grep -q DSV_VERIFIED_COMMIT scripts/deploy.sh; then
+            git fetch --quiet --tags --force origin || exit 1
+            git grep -q ${needs} ${COMMIT} -- scripts/deploy.sh || { echo v${RELEASE_VERSION} is too old for this workflow; exit 1; }
+            git checkout --quiet --detach ${COMMIT} || exit 1
           fi
-          DSV_VERIFIED_APP_DIGEST=${APP_DIGEST} DSV_VERIFIED_PIPELINE_DIGEST=${PIPELINE_DIGEST} DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} v${RELEASE_VERSION}"
+          DSV_VERIFIED_COMMIT=${COMMIT} DSV_VERIFIED_APP_DIGEST=${APP_DIGEST} DSV_VERIFIED_PIPELINE_DIGEST=${PIPELINE_DIGEST} DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} v${RELEASE_VERSION}"
           script="runuser -l dsv-vm-admin -c '${on_vm}'; echo \"${marker}=\$?\""
           message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)

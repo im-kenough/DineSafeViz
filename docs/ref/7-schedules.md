@@ -10,6 +10,7 @@ All times are Toronto time (EST, UTC-5 in winter; EDT, UTC-4 in summer).
 | Job | Where it's set | When | Runs on |
 |---|---|---|---|
 | Data pipeline refresh (`pipeline.sh <env> run`) | `deploy/systemd/dsv-pipeline.timer` | Mon–Fri 07:30, plus up to 10 min random delay | stg and prod VMs |
+| Grafana role reset (`reset-grafana-role.sh`) | `deploy/systemd/dsv-grafana-role-reset.timer` | Every 5 minutes. Does something only if the role's settings changed or a dashboard query didn't stop in time | stg and prod VMs |
 | OS patching (maintenance configuration) | `infra/terraform/dsv/10-infra/main.tf` (`maintenance_recur` in `variables.tf`) | Saturday 00:00–03:55 (`Eastern Standard Time`), can reboot | stg and prod VMs |
 | Image rescan | `.github/workflows/rescan-images.yml` | Monday 06:17 UTC (01:17 EST / 02:17 EDT) | GitHub Actions |
 | Code scanning | `.github/workflows/code-scanning.yml` | Monday 06:29 UTC (01:29 EST / 02:29 EDT), after the rescan | GitHub Actions |
@@ -27,7 +28,7 @@ All times are Toronto time (EST, UTC-5 in winter; EDT, UTC-4 in summer).
 - **GitHub cron:**
   - It's always UTC, so the Toronto time moves by 1 hour with daylight saving.
   - GitHub can start scheduled jobs late when it's busy.
-- **Jobs that touch the VMs:** the pipeline, patching, and VM auto-deallocate.
+- **Jobs that touch the VMs:** the pipeline, the Grafana role reset, patching, and VM auto-deallocate.
 - **VM auto-deallocate:**
   - GitHub runs it on its own servers, from the workflow on `main` only.
   - It calls Azure to deallocate the VMs, so the VMs don't need to be on.

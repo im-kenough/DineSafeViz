@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Test double for systemctl, used through PATH by tests/test_piv_sh.py.
 # `is-active` says inactive for the unit named in $FAKE_INACTIVE_UNIT.
+# `cat` prints the unit as Ansible installs it, or an old one for the unit named
+# in $FAKE_OLD_UNIT.
 # `show` prints $FAKE_SYSTEMCTL_SHOW (default: a last run that worked).
 echo "systemctl $*" >> "${FAKE_LOG:-/dev/null}"
 case "$1" in
@@ -10,6 +12,15 @@ case "$1" in
       exit 3
     fi
     echo active
+    ;;
+  cat)
+    echo "# /etc/systemd/system/$2"
+    if [[ $2 == "${FAKE_OLD_UNIT:-}" ]]; then
+      echo "[Unit]"
+      exit
+    fi
+    sed -e "s|@ADMIN_USER@|dsv-vm-admin|" -e "s|@REPO_DIR@|/home/dsv-vm-admin/DineSafeViz|" \
+      -e "s|@ENV@|$FAKE_ENV_NAME|" "$FAKE_UNITS/$2"
     ;;
   show)
     printf '%s\n' "${FAKE_SYSTEMCTL_SHOW-LoadState=loaded

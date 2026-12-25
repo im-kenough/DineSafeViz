@@ -8,6 +8,7 @@ import threading
 import zipfile as _zipfile
 from email.message import Message
 from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
 
 import pytest
 
@@ -114,6 +115,36 @@ def redirecting_url():
     threading.Thread(target=server.handle_request, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}/f.csv"
     server.server_close()
+
+
+@pytest.fixture
+def cut_off_url():
+    """The URL of a local server that promises 10 bytes, sends 4 and closes."""
+    class CutOff(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "10")
+            self.end_headers()
+            self.wfile.write(b"1234")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), CutOff)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/f.csv"
+    server.server_close()
+
+
+class TestCutOffDownload:
+    def test_from_toronto(self, tmp_path, cut_off_url):
+        with pytest.raises(DataError, match="cut off: 6 bytes are missing"):
+            http_download(cut_off_url, str(tmp_path / "f"))
+
+    def test_from_the_raw_zone(self, tmp_path, cut_off_url):
+        store = BlobStore("a", "dinesafe", "tok", opener=lambda req, timeout=None: urlopen(cut_off_url))
+        with pytest.raises(DataError, match="cut off: 6 bytes are missing"):
+            store.download_to(RECENT_BLOB, str(tmp_path / "f"))
 
 
 class TestHttpDownload:
@@ -544,6 +575,19 @@ class TestIngest:
         ingest(store, historical=True, resolve=resolver("2026-10-09T08:00:00"), download=dl, now=NOW)
         assert dl.calls == [HIST_URL]
         assert f"historical/{STAMP}/_SUCCESS" in store.uploads
+
+    # The next load would delete the years of a file that's missing. Members
+    # that don't end in .csv are skipped, so a renamed file is missing too.
+    @pytest.mark.parametrize("members", [
+        ("dinesafe_hist_2001.csv",),
+        ("dinesafe_hist_2001.csv", "dinesafe_hist_2002.CSV"),
+    ])
+    def test_historical_zip_without_an_earlier_file_uploads_nothing(self, tmp_path, members):
+        store = seeded(tmp_path)
+        with pytest.raises(DataError, match="has no dinesafe_hist_2002.csv, but historical/20261009T113005Z/ does"):
+            ingest(store, historical=True, resolve=resolver("2026-10-09T08:00:00"),
+                   download=downloader(tmp_path, hist_members=members), now=NOW)
+        assert store.uploads == []
 
     def test_incomplete_historical_folder_is_downloaded_again(self, tmp_path):
         store = FakeStore()

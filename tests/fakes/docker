@@ -90,6 +90,11 @@ wget exit 1}"
     # pipeline.sh: docker compose --profile pipeline run --rm ... dsv-pipeline <command>
     # deploy.sh:   docker compose --profile pipeline pull --quiet [dsv-pipeline]
     if [[ $4 == run ]]; then
+      # FAKE_PIPELINE_HANG=<file> creates that file, then blocks, like FAKE_PULL_HANG.
+      if [[ -n ${FAKE_PIPELINE_HANG:-} ]]; then
+        touch "$FAKE_PIPELINE_HANG"
+        command -p sleep 60
+      fi
       exit "${FAKE_PIPELINE_EXIT:-0}"
     fi
     # FAKE_PULL_HANG=<file> creates that file, then blocks until it is killed
@@ -107,6 +112,9 @@ wget exit 1}"
     ;;
   "logout dhi.io") ;;
   "compose pull")
+    ;;
+  "rm -f")
+    # pipeline.sh: the run's own container, already gone after a normal run
     ;;
   "image prune")
     exit "${FAKE_PRUNE_EXIT:-0}"

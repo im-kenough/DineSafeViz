@@ -131,9 +131,16 @@ class _NoRedirects(HTTPRedirectHandler):
 _no_redirect_open = build_opener(_NoRedirects()).open
 
 
+def require_complete(resp, what):
+    """Raise DataError if the response ended before its Content-Length. Python
+    reports a connection that closes early as a normal end of file."""
+    if resp.length:
+        raise DataError(f"{what} was cut off: {resp.length} bytes are missing")
+
+
 def http_download(url, path, opener=_no_redirect_open):
-    """Download url to path, raising DataError on any network failure or past
-    MAX_DOWNLOAD_BYTES."""
+    """Download url to path, raising DataError on any network failure, past
+    MAX_DOWNLOAD_BYTES, or if it's cut off."""
     size = 0
     try:
         with opener(url, timeout=DOWNLOAD_TIMEOUT) as resp, open(path, "wb") as out:
@@ -142,6 +149,7 @@ def http_download(url, path, opener=_no_redirect_open):
                 if size > MAX_DOWNLOAD_BYTES:
                     raise DataError(f"download from {url}: more than the {MAX_DOWNLOAD_BYTES} byte limit")
                 out.write(chunk)
+            require_complete(resp, f"download from {url}")
     except OSError as e:  # URLError, HTTPError, and timeouts are all OSErrors
         raise DataError(f"download from {url} failed: {e}") from e
 
@@ -282,6 +290,7 @@ class BlobStore:
                     detector.feed(chunk)
             except OSError as e:  # the transfer stalled or was reset
                 raise DataError(f"download of {name} failed: {e}") from e
+            require_complete(resp, f"download of {name}")
         return detector.result()
 
     def upload(self, name, source, md5, metadata=None, length=None):
@@ -444,6 +453,18 @@ def _download_historical(url, tmp, download):
     return zip_path, [staged[k] for k in sorted(staged)]
 
 
+def check_no_file_is_missing(store, staged):
+    """Raise DataError if the historical ZIP lacks a file that the newest
+    complete historical folder has. The next load would delete those years."""
+    previous = newest_historical(store)
+    if previous is None:
+        return
+    folder, names = previous
+    missing = sorted({os.path.basename(name) for name in names} - {name for name, *_ in staged})
+    if missing:
+        raise DataError(f"the historical ZIP has no {', '.join(missing)}, but {folder} does. Nothing was uploaded.")
+
+
 def _stage_recent(url, tmp, newest, download):
     """Download the recent CSV into tmp and validate it. Returns (path, md5),
     or None, with the file deleted, when it matches the newest recent blob."""
@@ -531,6 +552,7 @@ def ingest(store, force=False, historical=False, resolve=resolve_resources,
             zip_path, staged_historical = _download_historical(
                 resources["historical"]["url"], tmp, download
             )
+            check_no_file_is_missing(store, staged_historical)
         staged_recent = None
         if need_recent:
             staged_recent = _stage_recent(resources["recent"]["url"], tmp, newest, download)

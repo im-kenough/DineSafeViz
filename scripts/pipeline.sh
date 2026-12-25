@@ -76,8 +76,16 @@ else
 fi
 [[ -n $token && $token != null ]] || die "got an empty storage token"
 
+# Runs however the script ends, also when systemd or Ctrl-C stops it. Docker
+# keeps a container running when that happens, so remove it here: a leftover load
+# would keep the load lock, and later loads would wait for it.
+container=dsv-pipeline-run-$$
+clean_up() {
+  rm -rf "$token_dir"
+  docker rm -f "$container" >/dev/null 2>&1 || true # already gone after a normal run
+}
 token_dir=$(mktemp -d)
-trap 'rm -rf "$token_dir"' EXIT
+trap clean_up EXIT
 (umask 077 && printf '%s' "$token" >"$token_dir/token")
 
 # Loads need the current schema and dinesafe_migrator's grants and password,
@@ -88,10 +96,10 @@ if [[ $command != ingest ]]; then
 fi
 
 # Runs as you: the image's nonroot user (UID 65532) can't read the mode-600
-# token file you own. Not exec: the EXIT trap deletes the token.
+# token file you own. Not exec: the EXIT trap cleans up.
 # --no-deps: without it, Compose recreates dsv-db if the Compose files or .env
 # changed since the last deploy, while the app still runs with the old ones.
-docker compose --profile pipeline run --rm --no-deps "${build[@]}" \
+docker compose --profile pipeline run --rm --name "$container" --no-deps "${build[@]}" \
   --user "$(id -u):$(id -g)" \
   -v "$token_dir/token:/run/secrets/storage-token:ro" \
   -e "DSV_STORAGE_ACCOUNT=$account" \

@@ -1,0 +1,11 @@
+# systemd timer that starts dsv-grafana-role-reset.service every 5 minutes.
+
+[Unit]
+Description=Run dsv-grafana-role-reset.service every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

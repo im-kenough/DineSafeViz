@@ -116,8 +116,8 @@ own throwaway containers and removes them at the end.
 | | | a failed load keeps the old data, and two loads wait for each other |
 | `tests/test_nginx.py` | nginx | `nginx.conf` and the VM snippet are valid |
 | | | security headers and the strict CSP are on every app page |
-| | | search and Grafana query rate limits work, per visitor |
-| | | the VM hides the Grafana login |
+| | | search, Grafana query and short-link rate limits work, per visitor |
+| | | the VM hides the Grafana login and lets visitors only read Grafana |
 | `tests/test_compose.py` | Docker Compose CLI | the merged Compose config: VM hardening, no published ports, secrets from `.env` |
 
 ## End-to-end tests

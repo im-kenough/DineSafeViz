@@ -395,6 +395,9 @@ class FakeCursor:
     def fetchone(self):
         return self.conn.fetch
 
+    def fetchall(self):
+        return []
+
 
 class FakeConn:
     def __init__(self, delete_rowcount=0, fetch=(0, None)):
@@ -478,7 +481,7 @@ class TestSeedAndRefresh:
         conn = FakeConn(delete_rowcount=7)
         recent, historical = files(tmp_path)
         assert seed(conn, recent, historical) == (7, 4)
-        assert conn.executed[0] == ("DELETE FROM inspections", None)
+        assert ("DELETE FROM inspections", None) in conn.executed
 
     def test_seed_reads_historical_files_one_at_a_time(self, tmp_path):
         # pipeline.py downloads each file just before seed reads it.
