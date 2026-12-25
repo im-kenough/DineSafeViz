@@ -1,10 +1,12 @@
-"""Structural checks of the release summary workflow (rel-notes-summary.yml).
-
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+"""The release summary workflow (rel-notes-summary.yml). Its shell steps run for
+real in bash. The rest is read as plain text, matching lines by regex.
 """
+import os
 import re
 
-from helpers import ROOT, has_line, run_scripts
+import pytest
+
+from helpers import ROOT, has_line, run, run_step
 
 WORKFLOW = ROOT / ".github/workflows/rel-notes-summary.yml"
 REVIEW = ROOT / ".github/workflows/claude-code-review.yml"
@@ -62,17 +64,53 @@ def test_checkout_fetches_history_without_credentials():
 
 # --- Range step --------------------------------------------------------------
 
-def test_range_step_validates_version_and_picks_base_and_head():
+@pytest.fixture
+def release_repo(tmp_path):
+    """A clone with commits "first", "one" (tagged v1.0.0), "two" (tagged
+    v1.1.0) and "main", like the runner's checkout. Returns (dir, env, commits)."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+
+    def git(*args, cwd=origin):
+        result = run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], env, cwd=cwd)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    commits = {}
+    for name, tag in [("first", None), ("one", "v1.0.0"), ("two", "v1.1.0"), ("main", None)]:
+        git("commit", "-q", "--allow-empty", "-m", name)
+        commits[name] = git("rev-parse", "HEAD")
+        if tag:
+            git("tag", tag)
+    git("clone", "-q", str(origin), str(clone))
+    return clone, env, commits
+
+
+@pytest.mark.parametrize("version, base, head", [
+    ("1.2.0", "two", "main"),  # not tagged yet: up to main
+    ("1.1.0", "one", "two"),  # already tagged: up to its tag
+    ("1.0.0", "first", "one"),  # no release before it: from the first commit
+])
+def test_range_step_finds_the_last_release_and_the_new_one(release_repo, version, base, head):
+    clone, env, commits = release_repo
+    result, outputs, _ = run_step(TEXT, "Find the release range", env | {"RELEASE_VERSION": version}, cwd=clone)
+    assert result.returncode == 0, result.stderr
+    assert outputs == f"base={commits[base]}\nhead={commits[head]}\n"
+
+
+@pytest.mark.parametrize("version", ["", "1.2", "v1.2.3", "1.2.3; id", "1.2.3\n4.5.6"])
+def test_range_step_refuses_anything_but_x_y_z(release_repo, version):
+    clone, env, _ = release_repo
+    result, outputs, _ = run_step(TEXT, "Find the release range", env | {"RELEASE_VERSION": version}, cwd=clone)
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+    assert outputs == ""
+
+
+def test_range_step_gets_the_version_through_env():
     assert has_line(TEXT, r"^          RELEASE_VERSION: \$\{\{ inputs\.release_version \}\}$")
-    script = next(b for b in run_scripts(TEXT) if "RELEASE_VERSION" in b)
-    assert r"^[0-9]+\.[0-9]+\.[0-9]+$" in script
-    assert "exit 1" in script
-    assert "refs/tags/v${RELEASE_VERSION}" in script
-    assert "origin/main" in script
-    assert "git describe --tags --abbrev=0 --match 'v*' \"${head}^\"" in script
-    assert "git rev-list --max-parents=0 HEAD" in script
-    assert 'echo "base=' in script and 'echo "head=' in script
-    assert '>> "$GITHUB_OUTPUT"' in script
 
 
 # --- Claude step -------------------------------------------------------------
@@ -104,17 +142,21 @@ def test_claude_returns_structured_summary():
 
 # --- Summary output ----------------------------------------------------------
 
-def test_summary_is_checked_and_becomes_job_output():
+def test_summary_becomes_job_output():
     m = re.search(r"^          SUMMARY: \$\{\{ fromJSON\(steps\.(\w+)\.outputs\.structured_output\)\.summary \}\}$", TEXT, re.MULTILINE)
     assert m
     assert has_line(TEXT, rf"^        id: {m.group(1)}$")
-    script = next(b for b in run_scripts(TEXT) if "SUMMARY" in b and "RELEASE_VERSION" not in b)
-    assert '[ -z "${SUMMARY}" ]' in script
-    assert "exit 1" in script
     summary = rf"\$\{{\{{ fromJSON\(steps\.{m.group(1)}\.outputs\.structured_output\)\.summary \}}\}}"
     assert has_line(TEXT, rf"^    outputs:\n      summary: {summary}$")
 
 
-def test_manual_run_writes_step_summary():
+@pytest.mark.parametrize("summary, ok", [("## Summary", True), ("", False)])
+def test_an_empty_summary_fails_the_job(summary, ok):
+    result, _, _ = run_step(TEXT, "Check the summary", {"PATH": os.environ["PATH"], "SUMMARY": summary})
+    assert (result.returncode == 0) == ok
+
+
+def test_manual_run_shows_the_summary():
     assert has_line(TEXT, r"^        if: github\.event_name == 'workflow_dispatch'$")
-    assert '>> "$GITHUB_STEP_SUMMARY"' in TEXT
+    _, _, shown = run_step(TEXT, "Show the summary on a manual run", {"PATH": os.environ["PATH"], "SUMMARY": "## Summary"})
+    assert shown == "## Summary\n"

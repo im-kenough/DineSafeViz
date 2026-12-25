@@ -20,6 +20,11 @@ case "$1 $2" in
       echo "sha256:$(printf 'b%.0s' {1..64})"
     fi
     ;;
+  "manifest inspect")
+    # rel-prod.yml: is the image in GHCR?
+    name=${3##*/}
+    [[ " ${FAKE_MISSING_IMAGES:-} " != *" $name "* ]] || exit 1
+    ;;
   "compose up")
     exit "${FAKE_UP_EXIT:-0}"
     ;;

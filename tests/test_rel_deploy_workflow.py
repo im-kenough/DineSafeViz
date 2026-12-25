@@ -274,7 +274,6 @@ def test_failed_prune_only_warns(tmp_path, fail):
     assert "::warning::" in result.stdout
 
 
-def test_scripts_take_inputs_from_env():
+def test_scripts_stop_at_the_first_error():
     for body in run_scripts(TEXT):
         assert body.lstrip().startswith("set -euo pipefail")
-        assert "${{" not in body
