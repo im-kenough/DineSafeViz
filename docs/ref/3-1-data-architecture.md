@@ -86,7 +86,7 @@ folder than the last seed used.
 - Empties the table, then loads the historical data up to the start of the
   recent CSV, then the recent CSV, in one transaction. If it fails, the table
   keeps the rows it had.
-- Streams rows into `COPY`, so a full seed peaks at about 121 MiB.
+- Holds one CSV's rows at a time, so a full seed peaks at about 133 MiB.
 - Needs a filled raw zone: ingest before the first deploy.
 
 For details, see [Seed pipeline](datapipe-seed.md).

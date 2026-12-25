@@ -133,14 +133,13 @@ SQL
 }
 
 # Reads the search table and its indexes into memory, so the first searches
-# after a load don't time out on a small VM. The indexes go into Postgres's
-# own cache ('buffer'); the table, bigger than that cache, into the OS's
-# ('read'). A failure only warns: the site works, just slower at first.
+# after a load don't time out on a small VM. A failure only warns: the site
+# works, just slower at first.
 warm_search_cache() {
   if ! db_psql -tA >/dev/null <<'SQL'
-SELECT pg_prewarm('inspections_establishment_name_trgm_idx'),
-       pg_prewarm('inspections_establishment_address_trgm_idx'),
-       pg_prewarm('inspections', 'read')
+SELECT pg_prewarm('establishment_search'),
+       pg_prewarm('establishment_search_name_trgm_idx'),
+       pg_prewarm('establishment_search_address_trgm_idx')
 SQL
   then
     warn "couldn't warm the search cache; the first searches may be slow"

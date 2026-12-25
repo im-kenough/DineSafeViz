@@ -1,5 +1,6 @@
 """scripts/deploy.sh with fake git, docker, and curl (tests/fakes)."""
 import os
+import re
 import shutil
 import signal
 
@@ -381,7 +382,11 @@ def test_search_cache_is_warmed_after_the_load(vm_repo):
     repo, env, log = vm_repo
     assert deploy(repo, env, "stg", "main").returncode == 0
     lines = calls(log)
-    assert first(lines, LOAD) < next(i for i, line in enumerate(lines) if "pg_prewarm(" in line)
+    [warm] = [i for i, line in enumerate(lines) if "pg_prewarm(" in line]
+    assert first(lines, LOAD) < warm
+    assert re.findall(r"pg_prewarm\('(\w+)'", lines[warm]) == [
+        "establishment_search", "establishment_search_name_trgm_idx", "establishment_search_address_trgm_idx",
+    ]
 
 
 def test_failed_warm_up_only_warns(vm_repo):

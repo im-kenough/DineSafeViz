@@ -69,9 +69,9 @@ def _download_each(store, names, tmp):
 def load(store, conn, force=False):
     """Load the newest raw-zone files into Postgres, in one transaction.
 
-    Downloads into a temp directory, runs the seed or refresh, records the
-    load in load_log, and commits. On any error nothing is committed.
-    Returns "seed", "refresh", or "skip".
+    Downloads into a temp directory, runs the seed or refresh, rebuilds the
+    search table, records the load in load_log, and commits. On any error
+    nothing is committed. Returns "seed", "refresh", or "skip".
     """
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOAD_LOCK,))
@@ -99,6 +99,7 @@ def load(store, conn, force=False):
                                             recent_encoding)
         else:
             deleted, inserted = loader.refresh(conn, recent_csv, recent_encoding)
+    loader.rebuild_search(conn)
     # Only seeds record a historical folder.
     loader.record_load(conn, action, recent_path,
                        historical_path if action == "seed" else None, deleted, inserted)

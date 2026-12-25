@@ -22,6 +22,7 @@ def conn(ready_db):
     c = connect(ready_db, "dinesafe_migrator", MIGRATOR_PW)
     with c.cursor() as cur:
         cur.execute("DELETE FROM inspections")
+        cur.execute("DELETE FROM establishment_search")
         cur.execute("DELETE FROM load_log")
     c.commit()
     yield c
@@ -54,6 +55,13 @@ def count(conn, sql):
     with conn.cursor() as cur:
         cur.execute(sql)
         return cur.fetchone()[0]
+
+
+def searchable(conn):
+    """What search has: {establishment ID: (name, last inspected)}."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT establishment_id, latest_name, last_inspected::text FROM establishment_search")
+        return {est_id: (name, last) for est_id, name, last in cur.fetchall()}
 
 
 def add_new(store, tmp_path, rows):
@@ -123,6 +131,34 @@ def test_new_recent_file_refreshes_the_window(conn, store, tmp_path):
     assert count(conn, "SELECT count(*) FROM inspections") == 4
     assert count(conn, "SELECT rows_deleted || '/' || rows_inserted FROM load_log ORDER BY id DESC LIMIT 1") \
         == "1/2"
+
+
+def test_search_table_follows_every_load(conn, store, tmp_path):
+    name = "# HASHTAG INDIA RESTAURANT"
+    history = {"10752656": (name, "2022-04-29"), "10771847": ("ACADÉMIE ALEXANDRE-DUMAS - SNP", "2023-01-12")}
+    pipeline.load(store, conn)
+    assert searchable(conn) == history | {RODEO: (name, "2023-11-10")}
+    # RODEO is no longer in the feed, and HASHTAG is new.
+    add_new(store, tmp_path, [recent_row(HASHTAG, "2023-11-10"), recent_row(HASHTAG, "2026-04-21", estName="NEW NAME")])
+    assert pipeline.load(store, conn) == "refresh"
+    assert searchable(conn) == history | {HASHTAG: ("NEW NAME", "2026-04-21")}
+
+
+# The rebuild runs in the load's transaction, so an error after it undoes both.
+def test_failed_load_keeps_the_old_search_table(conn, store, tmp_path, monkeypatch):
+    pipeline.load(store, conn)
+    before = searchable(conn)
+    add_new(store, tmp_path, [recent_row(HASHTAG, "2023-11-10")])
+
+    def no_log(*args):
+        raise DataError("load_log broke")
+
+    monkeypatch.setattr(pipeline.loader, "record_load", no_log)
+    with pytest.raises(DataError, match="load_log broke"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert searchable(conn) == before
+    assert count(conn, "SELECT count(*) FROM inspections WHERE establishment_id = '" + RODEO + "'") == 1
 
 
 def test_new_historical_folder_reseeds(conn, store, tmp_path):

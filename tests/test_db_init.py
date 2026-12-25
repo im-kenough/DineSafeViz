@@ -110,6 +110,27 @@ def test_migration_runs_again_without_errors(own_db):
         assert result.returncode == 0, result.stderr
 
 
+def search_rows(name):
+    """Every establishment_search row. xmin changes when a row is written again."""
+    result = psql(name, "SELECT xmin, s.* FROM establishment_search s ORDER BY s::text")
+    assert result.returncode == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+# The first deploy of 007 has data to search but no load to fill the table.
+def test_migration_fills_an_empty_search_table_once(own_db):
+    replace_inspections(
+        own_db, ["establishment_id", "establishment_name", "inspection_date"],
+        [("001Vo000013QCELIA4", "PIZZA PIZZA", "2026-10-03"), ("001Vo000013QltRIAS", "DOMINO'S PIZZA", "2026-01-05")],
+    )
+    assert psql(own_db, "DELETE FROM establishment_search").returncode == 0
+    assert migrate(own_db).returncode == 0
+    filled = search_rows(own_db)
+    assert len(filled) == 2
+    assert migrate(own_db).returncode == 0
+    assert search_rows(own_db) == filled
+
+
 # Each file is one transaction: a failure part-way leaves no REVOKE without
 # its GRANT, so a load running alongside sees the old grants or the new ones.
 def test_failed_migration_rolls_back_the_whole_file(own_db):
@@ -147,6 +168,9 @@ def test_migrator_can_load(ready_db):
     "TRUNCATE inspections",
     "DROP TABLE load_log",
     "UPDATE inspections SET severity = 'x'",
+    "TRUNCATE establishment_search",
+    "DROP TABLE establishment_search",
+    "UPDATE establishment_search SET latest_status = 'x'",
 ])
 def test_migrator_can_do_nothing_else(own_db, sql):
     result = login(own_db, "dinesafe_migrator", MIGRATOR_PW, sql)
@@ -158,6 +182,17 @@ def test_app_can_read_load_log_but_not_write(ready_db):
     assert login(ready_db, "dinesafe_app", APP_PW, "SELECT count(*) FROM load_log").returncode == 0
     result = login(ready_db, "dinesafe_app", APP_PW, "DELETE FROM load_log")
     assert "permission denied" in result.stderr
+
+
+def test_only_the_migrator_can_rebuild_the_search_table(ready_db):
+    rebuild = "SELECT rebuild_establishment_search()"
+    result = login(ready_db, "dinesafe_migrator", MIGRATOR_PW, rebuild)
+    assert result.returncode == 0, result.stderr
+    assert login(ready_db, "dinesafe_app", APP_PW, "SELECT count(*) FROM establishment_search").returncode == 0
+    for sql in (rebuild, "DELETE FROM establishment_search",
+                "INSERT INTO establishment_search (establishment_id) VALUES ('x')"):
+        result = login(ready_db, "dinesafe_app", APP_PW, sql)
+        assert "permission denied" in result.stderr
 
 
 def test_pg_trgm_is_installed(ready_db):
@@ -211,6 +246,7 @@ def test_grafana_role_can_read(ready_db, table):
     "INSERT INTO inspections (establishment_name) VALUES ('x')",
     "UPDATE inspections SET severity = 'x'",
     "DELETE FROM load_log",
+    "SELECT count(*) FROM establishment_search",
     "CREATE TABLE sneaky (id int)",
     # Postgres lets every role do these unless migrations/005 takes them away.
     "CREATE TEMP TABLE inspections (id int)",

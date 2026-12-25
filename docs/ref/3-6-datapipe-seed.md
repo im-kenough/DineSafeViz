@@ -58,7 +58,7 @@ The seed reads only from the raw zone, so the raw zone must be filled first.
 ## Flow
 
 At a high level, the seed streams both datasets through the transforms into
-`COPY`, in one transaction. Memory holds one batch of rows, not a file.
+`COPY`, in one transaction. Memory holds one CSV's rows, to sort them by date.
 
 ```mermaid
 flowchart LR
@@ -77,16 +77,18 @@ sets the cutoff for the historical rows:
    earliest `inspection_date` (2023-11-10 with the current feed), and the
    old-ID duplicates to drop.
 4. Delete every row in `inspections`. On a new volume, this deletes nothing.
-5. Load each historical CSV in file name order. Download it, stream its rows,
-   drop rows on or after the cutoff, `COPY` the rest, then delete the file.
+5. Load each historical CSV in file name order. Download it, drop
+   rows on or after the cutoff, `COPY` the rest in date order, then delete the file.
    `/tmp` holds one historical file at a time. If the recent CSV has fewer
    than half as many rows as were dropped, for the same days, stop: its
    earliest date is probably wrong. Also stop if more than 500 dropped rows are
    on days that the recent CSV doesn't cover.
-6. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` it.
+6. Read the recent CSV again, drop the old-ID duplicates, and `COPY` it in date
+   order.
 7. Compare the rows per year with those before the delete. If a year that had
    1,000 rows or more lost over half of them, stop.
-8. Insert a `load_log` row with `kind = 'seed'`, the rows deleted and
+8. Rebuild the search table, `establishment_search`.
+9. Insert a `load_log` row with `kind = 'seed'`, the rows deleted and
    inserted, and both `recent_path` and `historical_path`, then commit.
 
 `seed()` never commits. `pipeline.py` adds the `load_log` row and commits
@@ -139,7 +141,7 @@ The seed is the largest load. Measured with the October 15, 2026 data:
 | Rows inserted    | 508,618: 390,835 historical, 117,783 recent               |
 | Time             | About 24 seconds                                          |
 | `/tmp`           | The recent CSV and one historical CSV at a time           |
-| Memory peak      | 121 MiB, `/tmp` included, under the 256 MiB container limit |
+| Memory peak      | 133 MiB, `/tmp` included, under the 256 MiB container limit (December 25, 2026) |
 
 Before streaming (October 14, 2026), the same seed peaked at 573 MiB.
 

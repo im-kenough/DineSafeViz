@@ -146,8 +146,12 @@ find_port() {
 }
 
 # set_up_db has already created the roles, so the grants come back as they were.
+# A snapshot from before migration 007 has no establishment_search, so --clean
+# wouldn't drop it, and its indexes would stop --clean from dropping pg_trgm.
+# migrate creates and fills it again.
 load_snapshot() {
   info "loading the snapshot (this takes a minute)"
+  db_psql -q <<<"DROP TABLE IF EXISTS establishment_search" || die "clearing the search table failed"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
   e2e_compose exec -T dsv-db sh -c \
     'pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \

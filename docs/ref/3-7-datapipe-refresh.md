@@ -142,9 +142,10 @@ In detail, a refresh does the following inside one transaction:
    half as many for the same days (`check_history_is_replaced()`), or if more
    than 500 rows are on days that the CSV doesn't cover
    (`check_days_are_replaced()`).
-3. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` the
-   rows in batches of 10,000.
-4. Insert a `load_log` row with `kind = 'refresh'`, `rows_deleted`, and
+3. Read the recent CSV again, drop the old-ID duplicates, and `COPY` the
+   rows in date order, in batches of 10,000.
+4. Rebuild the search table, `establishment_search`.
+5. Insert a `load_log` row with `kind = 'refresh'`, `rows_deleted`, and
    `rows_inserted`, then commit.
 
 - Picks up Toronto's corrections, deletions, and backfill anywhere in the
@@ -203,7 +204,7 @@ The load reads Blob with a storage token and writes Postgres as
 | --------------------------- | --------------------------------------------- | ----------------------------- | ------------------------------------------- |
 | Pipeline → Blob (stg, prod) | VM managed identity `id-dsv-<env>01-vm`       | IMDS token, mode-600 file     | Storage Blob Data Contributor               |
 | Pipeline → Blob (dev)       | `dsv-ops-stg01`, through `sg-dsv-stg01-operators` | `az account get-access-token` | Storage Blob Data Reader on stg's container |
-| Pipeline → Postgres         | `dinesafe_migrator`                           | Key Vault secret → `.env`     | `SELECT`, `INSERT`, `DELETE` on both tables |
+| Pipeline → Postgres         | `dinesafe_migrator`                           | Key Vault secret → `.env`     | `SELECT`, `INSERT`, `DELETE` on its tables  |
 
 - `dinesafe_migrator` has no `UPDATE` grant, so the pipeline changes data
   only by delete and insert.
