@@ -32,7 +32,7 @@ decides whether a refresh happens.
 
 - Timer: `Mon..Fri 07:30 America/Toronto`, plus up to 10 minutes of random
   delay. `Persistent=true` runs a missed start at the next boot. systemd stops
-  a run after 30 minutes.
+  a run after 30 minutes, and `pipeline.sh` then removes the run's container.
 - `run --force` forces the download, not the load.
 - dev can only `load`, from stg's raw zone.
 

@@ -1,7 +1,10 @@
 """scripts/pipeline.sh with fake curl, az, and docker (tests/fakes)."""
+import re
+import signal
+
 import pytest
 
-from helpers import MIGRATE, calls, first, ran, run, write_settings
+from helpers import MIGRATE, calls, first, ran, run, stop_midway, write_settings
 
 
 def pipeline_sh(repo, env, *args):
@@ -88,6 +91,19 @@ def test_pipeline_failure_is_exit_1_and_still_removes_the_token(vm_repo, tmp_pat
     (tmp_path / "tmp").mkdir()
     assert pipeline_sh(repo, env, "stg", "run").returncode == 1
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+# systemd's 30-minute limit, a stopped deploy, Ctrl-C and a dropped SSH session.
+# Docker keeps the container running, so the script must remove it.
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_stopped_run_removes_its_own_container(vm_repo, tmp_path, sig):
+    repo, env, log = vm_repo
+    started = tmp_path / "pipeline-started"
+    exit_code = stop_midway([repo / "scripts" / "pipeline.sh", "stg", "run"],
+                            env | {"FAKE_PIPELINE_HANG": str(started)}, started, sig)
+    assert exit_code != 0
+    [name] = re.findall(r"--name (\S+)", run_calls(log)[0])
+    assert ran(calls(log), f"docker rm -f {name}")
 
 
 def test_imds_failure_runs_nothing(vm_repo):
