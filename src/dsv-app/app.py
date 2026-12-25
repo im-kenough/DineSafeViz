@@ -14,6 +14,7 @@ import re
 import threading
 import collections
 import itertools
+import math
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Tuple
@@ -364,15 +365,17 @@ ORDER BY page.rank
 
 # Every matching establishment's latest row, plus the coordinates from its
 # newest row that has them, for the map. Establishments with no coordinates on
-# any row are left out. BETWEEN also skips NaN and infinity, which Postgres can
-# store but the map can't read.
+# any row are left out, and so are NaN and infinity, which Postgres can store but
+# the map can't read. Not a range check: Postgres expects one to match few rows,
+# and then picks a plan that takes a minute.
 _SEARCH_MAP_QUERY = sql.SQL("""{latest},
 located AS (
     SELECT DISTINCT ON (i.establishment_id)
            i.establishment_id, i.latitude, i.longitude
     FROM inspections i JOIN ids USING (establishment_id)
     WHERE i.inspection_date IS NOT NULL
-      AND i.latitude BETWEEN -90 AND 90 AND i.longitude BETWEEN -180 AND 180
+      AND i.latitude <> ALL ('{{NaN,Infinity,-Infinity}}'::float8[])
+      AND i.longitude <> ALL ('{{NaN,Infinity,-Infinity}}'::float8[])
     ORDER BY i.establishment_id, i.inspection_date DESC, i.id DESC
 )
 SELECT latest.*, located.latitude, located.longitude
@@ -802,7 +805,7 @@ def has_position(row: Dict) -> bool:
     """True if a row's coordinates are a real position: not empty, NaN or
     infinity. The same rule as in _SEARCH_MAP_QUERY."""
     lat, lng = row.get("latitude"), row.get("longitude")
-    return lat is not None and lng is not None and -90 <= lat <= 90 and -180 <= lng <= 180
+    return lat is not None and lng is not None and math.isfinite(lat) and math.isfinite(lng)
 
 
 def establishment_pin(rows: List[Dict]) -> Optional[Dict]:
