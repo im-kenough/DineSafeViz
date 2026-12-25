@@ -1,9 +1,10 @@
 """The app's search SQL against the real Postgres image, migrated."""
+from contextlib import closing
 from datetime import date, timedelta
 
 import pytest
 
-from db_helpers import app_query, replace_inspections
+from db_helpers import APP_PW, app_query, connect, replace_inspections
 import app as app_module
 from loader import split_address
 
@@ -29,6 +30,7 @@ BIG_ZORBO = "001Vo000013QzYyIAS"
 NOVA_ERA = "001Vo000013QCF4IAO"
 NOVA_BAKERY = "001Vo000013QCF5IAO"
 NONESUCH = "001Vo000013QdN1IAK"
+RENAMED = "001Vo000013QgY0IAK"
 ROWS = [
     (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
     (PIZZA_PIZZA, "PIZZA PIZZA", None, "1641 Bayview Ave None M4G 3C1", "Pass", "2026-10-03"),
@@ -59,6 +61,10 @@ ROWS = [
     # The only name with "none" in it; the "None" placeholder in the other
     # addresses must not match.
     (NONESUCH, "NONESUCH CAFE", None, "2100 Danforth Ave None M4C 1K1", "Pass", "2026-06-10"),
+    # Renamed and moved. Its undated row must not count as an old name.
+    (RENAMED, "RODEO GRILL", None, "77 Wellesley St E None M4Y 1H4", "Closed", "2023-11-10"),
+    (RENAMED, "LUCKY DUMPLING", None, "300 Dundas St W None M5T 1G4", "Pass", "2026-04-21"),
+    (RENAMED, "UNDATED DINER", None, "300 Dundas St W None M5T 1G4", "Pass", None),
 ]
 
 # More prefix matches than a page holds: Zorbo 1-50 fill page 1, Zorbo 51-55
@@ -119,6 +125,49 @@ def test_pizza_ranks_prefix_then_recent(search_db):
 def test_every_word_must_match_name_or_address(search_db):
     assert [r["establishment_id"] for r in search(search_db, ["sushi", "queen"])] == [SUSHI_POKE]
     assert [r["establishment_id"] for r in search(search_db, ["pizza", "king"])] == [DOMINOS]
+
+
+# An old name or address still finds the place, shown as it is now.
+@pytest.mark.parametrize("terms", [["rodeo"], ["wellesley"], ["rodeo", "wellesley"], ["lucky", "dundas"]])
+def test_old_name_or_address_finds_the_latest(search_db, terms):
+    [result] = search(search_db, terms)
+    assert result["establishment_id"] == RENAMED
+    assert result["establishment_name"] == "LUCKY DUMPLING"
+    assert result["street"] == "300 Dundas St W"
+    assert result["establishment_status"] == "Pass"
+    assert result["inspection_count"] == 2
+    assert result["total"] == count(search_db, terms) == 1
+
+
+@pytest.mark.parametrize("terms", [["rodeo", "dundas"], ["lucky", "wellesley"], ["rodeo", "lucky"], ["undated"]])
+def test_words_from_different_rows_do_not_match(search_db, terms):
+    assert search(search_db, terms) == []
+    assert count(search_db, terms) == 0
+
+
+def explain(name, query):
+    """The plan of one (sql, params) pair as dinesafe_app, with sequential
+    scans off: the test table is tiny, so Postgres would always pick one."""
+    text, params = query
+    with closing(connect(name, "dinesafe_app", APP_PW)) as conn, conn.cursor() as cur:
+        cur.execute("SET enable_seqscan = off")
+        cur.execute("EXPLAIN " + text.as_string(conn), params)
+        return "\n".join(row[0] for row in cur.fetchall())
+
+
+@pytest.mark.parametrize("build", [
+    app_module.search_query, app_module.search_count_query, app_module.search_map_query,
+])
+def test_queries_read_only_the_search_table(search_db, build):
+    plan = explain(search_db, build(["pizza", "queen"]))
+    assert "establishment_search" in plan
+    assert "inspections" not in plan
+
+
+def test_page_query_uses_the_trigram_indexes(search_db):
+    plan = explain(search_db, app_module.search_query(["pizza"]))
+    assert "establishment_search_name_trgm_idx" in plan
+    assert "establishment_search_address_trgm_idx" in plan
 
 
 def test_percent_matches_literally(search_db):

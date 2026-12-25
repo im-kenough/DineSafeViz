@@ -141,7 +141,8 @@ def app_query(name, query):
 
 
 def replace_inspections(name, columns, rows):
-    """Empty inspections, then insert rows (tuples in columns' order), as the superuser."""
+    """Empty inspections, insert rows (tuples in columns' order), then rebuild
+    the search table like a load does, as the superuser."""
     conn = connect(name, "test_superuser", "superpw")
     with closing(conn), conn, conn.cursor() as cur:
         cur.execute("DELETE FROM inspections")
@@ -149,3 +150,4 @@ def replace_inspections(name, columns, rows):
             f"INSERT INTO inspections ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})",
             rows,
         )
+        cur.execute("SELECT rebuild_establishment_search()")

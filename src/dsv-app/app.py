@@ -306,26 +306,23 @@ _SEARCH_MATCH = sql.SQL(
 # How many establishments match, for the heading, when the page query returns
 # no rows to read the total from (a page past the end).
 _SEARCH_COUNT_QUERY = sql.SQL(
-    "SELECT COUNT(DISTINCT establishment_id) AS total FROM inspections"
-    " WHERE inspection_date IS NOT NULL AND {match}"
+    "SELECT COUNT(DISTINCT establishment_id) AS total FROM establishment_search WHERE {match}"
 )
 
-# The matching establishment IDs, and each one's latest row. The page and map
-# queries both start with these, so they see the same matches. Search skips
-# rows with no inspection_date (the pipeline keeps them): they can't be the
-# latest inspection, and the results can't show a missing date.
-_SEARCH_LATEST = sql.SQL("""
-WITH ids AS (
-    SELECT DISTINCT establishment_id FROM inspections
-    WHERE inspection_date IS NOT NULL AND {match}
-),
-latest AS (
-    SELECT DISTINCT ON (i.establishment_id)
-           i.establishment_id, i.establishment_name, i.street, i.unit,
-           i.establishment_status, i.inspection_date AS last_inspected
-    FROM inspections i JOIN ids USING (establishment_id)
-    WHERE i.inspection_date IS NOT NULL
-    ORDER BY i.establishment_id, i.inspection_date DESC, i.id DESC
+# The matching establishments. The page and map queries both start with this,
+# so they see the same matches. establishment_search (migrations/007) has one
+# row for each name and address an establishment has had, and the latest_*
+# columns are the same on all of them, so any of its matching rows will do.
+_SEARCH_MATCHES = sql.SQL("""
+WITH matches AS (
+    SELECT DISTINCT ON (establishment_id)
+           establishment_id, latest_name AS establishment_name,
+           latest_street AS street, latest_unit AS unit,
+           latest_status AS establishment_status, last_inspected,
+           inspection_count, first_inspected, establishment_type,
+           latitude, longitude
+    FROM establishment_search
+    WHERE {match}
 )""")
 
 # Results order, for the list and the map: names starting with the first word
@@ -336,50 +333,24 @@ _SEARCH_RANK = sql.SQL(
     " last_inspected DESC, establishment_name, establishment_id"
 )
 
-# One page of results, summarizing all of each one's rows: a match on one row
-# (say, before a rename) still counts every inspection. Ranking and
-# LIMIT/OFFSET need only each one's latest row, so the totals are counted for
-# the page alone. Each row also carries total, every match counted before
+# One page of results. Each row also carries total, every match counted before
 # LIMIT, so the heading needs no separate count query.
-_SEARCH_QUERY = sql.SQL("""{latest},
-page AS (
-    SELECT latest.*, ROW_NUMBER() OVER (ORDER BY {rank}) AS rank,
-           COUNT(*) OVER () AS total
-    FROM latest
-    ORDER BY rank
-    LIMIT %s OFFSET %s
-)
-SELECT page.establishment_id, page.establishment_name, page.street, page.unit,
-       page.establishment_status, page.last_inspected,
-       totals.inspection_count, totals.first_inspected, totals.establishment_type,
-       page.total
-FROM page CROSS JOIN LATERAL (
-    SELECT COUNT(DISTINCT inspection_date) AS inspection_count,
-           MIN(inspection_date) AS first_inspected,
-           MAX(establishment_type) AS establishment_type
-    FROM inspections WHERE establishment_id = page.establishment_id
-) totals
-ORDER BY page.rank
+_SEARCH_QUERY = sql.SQL("""{matches}
+SELECT establishment_id, establishment_name, street, unit, establishment_status,
+       last_inspected, inspection_count, first_inspected, establishment_type,
+       COUNT(*) OVER () AS total
+FROM matches
+ORDER BY {rank}
+LIMIT %s OFFSET %s
 """)
 
 
-# Every matching establishment's latest row, plus the coordinates from its
-# newest row that has them, for the map. Establishments with no coordinates on
-# any row are left out, and so are NaN and infinity, which Postgres can store but
-# the map can't read. Not a range check: Postgres expects one to match few rows,
-# and then picks a plan that takes a minute.
-_SEARCH_MAP_QUERY = sql.SQL("""{latest},
-located AS (
-    SELECT DISTINCT ON (i.establishment_id)
-           i.establishment_id, i.latitude, i.longitude
-    FROM inspections i JOIN ids USING (establishment_id)
-    WHERE i.inspection_date IS NOT NULL
-      AND i.latitude <> ALL ('{{NaN,Infinity,-Infinity}}'::float8[])
-      AND i.longitude <> ALL ('{{NaN,Infinity,-Infinity}}'::float8[])
-    ORDER BY i.establishment_id, i.inspection_date DESC, i.id DESC
-)
-SELECT latest.*, located.latitude, located.longitude
-FROM latest JOIN located USING (establishment_id)
+# Every matching establishment with coordinates, for the map.
+_SEARCH_MAP_QUERY = sql.SQL("""{matches}
+SELECT establishment_id, establishment_name, street, unit, establishment_status,
+       last_inspected, latitude, longitude
+FROM matches
+WHERE latitude IS NOT NULL
 ORDER BY {rank}
 LIMIT %s
 """)
@@ -432,14 +403,14 @@ def search_count_query(terms: List[str]) -> Tuple[sql.Composed, List]:
 
 
 def _ranked_search(template: sql.Composable, terms: List[str], *tail) -> Tuple[sql.Composed, List]:
-    """Fill template's {latest} and {rank}; return it with params for terms, rank and tail.
+    """Fill template's {matches} and {rank}; return it with params for terms, rank and tail.
 
     The rank parameter (the first term as a prefix) comes right after the
     match parameters, so the page and map queries stay on the same rows.
     """
     match, params = _search_match(terms)
     params += [like_pattern(terms[0], prefix=True), *tail]
-    return template.format(latest=_SEARCH_LATEST.format(match=match), rank=_SEARCH_RANK), params
+    return template.format(matches=_SEARCH_MATCHES.format(match=match), rank=_SEARCH_RANK), params
 
 
 def search_query(terms: List[str], page: int = 1) -> Tuple[sql.Composed, List]:
@@ -803,7 +774,7 @@ def build_history(rows: List[Dict]) -> List[Tuple[date, List[Dict]]]:
 
 def has_position(row: Dict) -> bool:
     """True if a row's coordinates are a real position: not empty, NaN or
-    infinity. The same rule as in _SEARCH_MAP_QUERY."""
+    infinity. The same rule as in migrations/007."""
     lat, lng = row.get("latitude"), row.get("longitude")
     return lat is not None and lng is not None and math.isfinite(lat) and math.isfinite(lng)
 

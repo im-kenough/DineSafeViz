@@ -442,6 +442,22 @@ class TestBulkInsert:
         assert bulk_insert(conn, rows) == COPY_BATCH + 1
         assert conn.batches == [COPY_BATCH, 1]
 
+    def test_sends_rows_in_date_order(self):
+        # Rows with the same date keep the CSV's order, and undated rows go last.
+        rows = [("a", "2026-04-21"), ("b", None), ("c", "2023-11-10"), ("d", "2026-04-21"), ("e", "2023-11-10")]
+        conn = FakeConn()
+        blank = {col: None for col in INSPECTIONS_COLUMNS}
+        assert bulk_insert(conn, ({**blank, "establishment_id": i, "inspection_date": d} for i, d in rows)) == 5
+        assert [line.split("\t")[0] for line in conn.lines] == ["c", "e", "a", "d", "b"]
+
+    def test_date_order_spans_batches(self):
+        blank = {col: None for col in INSPECTIONS_COLUMNS}
+        rows = [{**blank, "inspection_date": "2026-04-21"}] * COPY_BATCH + [{**blank, "inspection_date": "2023-11-10"}]
+        conn = FakeConn()
+        assert bulk_insert(conn, rows) == COPY_BATCH + 1
+        assert conn.batches == [COPY_BATCH, 1]
+        assert "2023-11-10" in conn.lines[0]
+
     def test_no_rows_copies_nothing(self):
         conn = FakeConn()
         assert bulk_insert(conn, iter([])) == 0

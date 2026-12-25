@@ -1,7 +1,7 @@
 ## Database schema
 
 `src/dsv-db/init.sql` and the migrations in `src/dsv-db/migrations/` define
-two tables in the `public` schema of the `dinesafe` database. No foreign key
+three tables in the `public` schema of the `dinesafe` database. No foreign key
 links them.
 
 ```mermaid
@@ -39,6 +39,24 @@ erDiagram
         INTEGER rows_deleted
         INTEGER rows_inserted
     }
+    establishment_search {
+        TEXT establishment_id
+        TEXT establishment_name "indexed"
+        TEXT establishment_address "indexed"
+        TEXT street
+        TEXT unit
+        TEXT postal_code
+        TEXT latest_name
+        TEXT latest_street
+        TEXT latest_unit
+        TEXT latest_status
+        DATE last_inspected
+        DATE first_inspected
+        INTEGER inspection_count
+        TEXT establishment_type
+        DOUBLE_PRECISION latitude
+        DOUBLE_PRECISION longitude
+    }
 ```
 
 ### `inspections`
@@ -56,9 +74,9 @@ In the **Read by** column, *dashboard* means the inspections dashboard
 | `id`                       | SERIAL PK        | Never                              | —                           |
 | `establishment_id`         | TEXT             | Never                              | App, stats, dashboard       |
 | `inspection_id`            | TEXT             | Recent rows                        | —                           |
-| `establishment_name`       | TEXT             | Never                              | App, search                 |
+| `establishment_name`       | TEXT             | Never                              | App                         |
 | `establishment_type`       | TEXT             | Recent rows                        | App, dashboard              |
-| `establishment_address`    | TEXT             | Never                              | App (sort tiebreak, search) |
+| `establishment_address`    | TEXT             | Never                              | App (sort tiebreak)         |
 | `infraction_details`       | TEXT             | Clean inspection                   | App, dashboard              |
 | `infraction_category`      | TEXT             | Historical rows, clean inspection  | App, dashboard              |
 | `inspection_date`          | DATE             | Never                              | App, stats, dashboard       |
@@ -80,6 +98,28 @@ In the **Read by** column, *dashboard* means the inspections dashboard
 - App = `_fetch_inspections()`. Stats = `_get_home_stats()`.
 - `unique_id` is `NULL` for every historical row, so `unique_id IS NULL`
   selects the historical era.
+- Loads insert each CSV's rows in `inspection_date` order (`bulk_insert()`), so
+  one month's rows sit close together on disk and `/inspections` reads few
+  pages. Rows loaded before December 2026 keep their old order until a refresh
+  or a seed loads them again.
+
+### `establishment_search`
+
+A small copy of what search needs, about 38,000 rows for 36,000
+establishments. Migration `007_establishment_search.sql` creates it. Only
+`/search` reads it.
+
+- One row for each name and address an establishment has had, from its dated
+  rows in `inspections`:
+  - `establishment_name` to `postal_code`: what search matches
+  - the columns after them: the establishment's latest details and totals, the
+    same on each of its rows
+- `latitude` and `longitude` come from the newest row that has usable ones.
+  They're `NULL` if there is none.
+- `rebuild_establishment_search()` empties and refills the table, in about 3
+  seconds. Two things call it:
+  - every seed and refresh, in the load's own transaction
+  - migration 007, only when the table is empty
 
 ### `load_log`
 
@@ -104,7 +144,8 @@ One row per successful seed or refresh. The newest row records what's loaded.
 The schema has five secondary indexes and no data constraints on
 `inspections`. Migration `002_search_indexes.sql` adds three of them and
 the `pg_trgm` extension they use. Migration `006_dashboard_index.sql` adds
-one.
+one. Migration `007_establishment_search.sql` adds two on
+`establishment_search`.
 
 - `inspections_inspection_date_idx` on `inspection_date`. Every app,
   refresh, and inspections dashboard (Grafana) query filters on it.
@@ -114,15 +155,17 @@ one.
   and not the table. Without it they hit the 10-second limit.
   - It depends on vacuuming: until autovacuum runs after a refresh, Postgres
     checks the table for the new rows.
-- `inspections_establishment_name_trgm_idx` and
-  `inspections_establishment_address_trgm_idx`: GIN trigram indexes on
+- `establishment_search_name_trgm_idx` and
+  `establishment_search_address_trgm_idx`: GIN trigram indexes on
   `establishment_name` and `establishment_address`. They let search's
   `ILIKE '%word%'` skip the full-table scan. Words shorter than 3
   characters can't use them, so search ignores those words.
-- `inspections_establishment_id_idx` on `establishment_id`. Search and the
-  restaurant page (`/establishment/<id>`) read all of a restaurant's rows
-  by ID.
-- Primary keys on both `id` columns. No unique, `NOT NULL`, or `CHECK`
+- `inspections_establishment_name_trgm_idx` and
+  `inspections_establishment_address_trgm_idx`: the same on `inspections`. The
+  app no longer uses them. A rollback to an older version does.
+- `inspections_establishment_id_idx` on `establishment_id`. The restaurant page
+  (`/establishment/<id>`) reads all of a restaurant's rows by ID.
+- Primary keys on both `id` columns. `establishment_search` has none. No unique, `NOT NULL`, or `CHECK`
   constraints on `inspections`.
 
 For how search uses these indexes, see [Restaurant search](3-11-search.md).
@@ -138,13 +181,15 @@ Four roles. The pipeline and readers never use the superuser.
 | `dinesafe_app`                         | `SELECT`                     | `statement_timeout = 10s`. Default privileges grant it `SELECT` on future tables. |
 | `dinesafe_grafana`                     | `SELECT`, through `PUBLIC`   | Grafana's role. `statement_timeout = 10s`, 10 connections. Can't see the app's query text. |
 
+- `establishment_search`: `dinesafe_migrator` and `dinesafe_app` have the same
+  rights as on the other two tables. `dinesafe_grafana` can't read it.
 - `migrations/005` takes away rights Postgres gives every role by default:
   temporary tables, large objects, and advisory locks. Only
   `dinesafe_migrator` gets back the locks that loads use.
 - On the VMs, `src/dsv-db/pg_hba.conf` lets `dinesafe_grafana` in without a
   password, from Grafana's fixed address only. A role can change its own
   password, and this way that can't break the dashboard.
-- `PUBLIC` means every role. `migrations/004` lets it read both tables, and gives
+- `PUBLIC` means every role. `migrations/004` lets it read `inspections` and `load_log`, and gives
   `dinesafe_grafana` no rights of its own. So a change to that role's rights
   can't break the dashboard, or block a deploy or load.
 - Grafana holds 5 connections. The limit is 10 because it opens new ones before

@@ -1,8 +1,8 @@
 """DineSafe data loader: transforms and the seed and refresh SQL.
 
 pipeline.py downloads the raw-zone files into a temp directory, then calls
-seed() or refresh() with their paths. Rows stream from each CSV into COPY,
-so memory holds one batch, not a file. Neither commits: pipeline.py records
+seed() or refresh() with their paths. bulk_insert() sorts each CSV by date, so
+memory holds one file's finished COPY lines. Neither commits: pipeline.py records
 the load in load_log and commits once, so the data and its log row land
 together.
 """
@@ -207,27 +207,29 @@ def _copy_escape(value):
 
 
 def bulk_insert(conn, rows):
-    """Insert mapped row dicts into inspections via COPY, COPY_BATCH at a time.
+    """Insert mapped row dicts into inspections via COPY, COPY_BATCH at a time,
+    in inspection_date order.
 
-    Takes any iterable, so rows can stream from a CSV. Each batch is a
-    tab-separated StringIO buffer in COPY's text format. None values become
-    \\N (the null marker), and the rest go through _copy_escape. Returns the
-    row count.
+    The order puts each month's rows next to each other on disk, so
+    /inspections reads few pages. Takes any iterable, and turns each row into
+    a tab-separated line in COPY's text format as it arrives: sorting lines
+    takes far less memory than sorting dicts. None values become \\N (the null
+    marker), and the rest go through _copy_escape. Returns the row count.
     """
-    inserted = 0
+    lines = [
+        "\t".join(
+            "\\N" if row[col] is None else _copy_escape(str(row[col]))
+            for col in INSPECTIONS_COLUMNS
+        ) + "\n"
+        for row in rows
+    ]
+    # Rows with the same date keep the CSV's order. \N sorts after every date.
+    date_field = INSPECTIONS_COLUMNS.index("inspection_date")
+    lines.sort(key=lambda line: line.split("\t", date_field + 1)[date_field])
     with conn.cursor() as cur:
-        for batch in itertools.batched(rows, COPY_BATCH, strict=False):
-            buf = io.StringIO()
-            for row in batch:
-                line = "\t".join(
-                    "\\N" if row[col] is None else _copy_escape(str(row[col]))
-                    for col in INSPECTIONS_COLUMNS
-                )
-                buf.write(line + "\n")
-            buf.seek(0)
-            cur.copy_from(buf, "inspections", columns=INSPECTIONS_COLUMNS)
-            inserted += len(batch)
-    return inserted
+        for batch in itertools.batched(lines, COPY_BATCH, strict=False):
+            cur.copy_from(io.StringIO("".join(batch)), "inspections", columns=INSPECTIONS_COLUMNS)
+    return len(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -431,8 +433,14 @@ def refresh(conn, recent_csv, recent_encoding=None):
 
 
 # ---------------------------------------------------------------------------
-# load_log: which raw-zone files are loaded
+# After the rows: the search table, and which raw-zone files are loaded
 # ---------------------------------------------------------------------------
+
+
+def rebuild_search(conn):
+    """Refill establishment_search from inspections (migrations/007). Doesn't commit."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT rebuild_establishment_search()")
 
 
 def last_load(conn):
