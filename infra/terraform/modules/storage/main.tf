@@ -27,8 +27,11 @@ resource "azurerm_storage_account" "this" {
     versioning_enabled = true
 
     # The raw zone is the only backup of the data, so a deleted blob can be
-    # restored for a week.
+    # restored for a week. So can the whole container.
     delete_retention_policy {
+      days = 7
+    }
+    container_delete_retention_policy {
       days = 7
     }
   }
