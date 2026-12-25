@@ -28,10 +28,17 @@ ROLE_PASSWORDS = {
 }
 
 
+# In memory: initdb and the first checkpoint sync to disk, which took most of a
+# minute per container on a slow disk. UID 70 is the image's postgres user.
+PGDATA = "/var/lib/postgresql/18/data"
+PGDATA_TMPFS = f"{PGDATA}:uid=70,gid=70,mode=0700"
+
+
 def start_db(env):
     name = f"dsv-dbtest-{uuid.uuid4().hex[:8]}"
     args = [
         "run", "-d", "--name", name,
+        "--tmpfs", PGDATA_TMPFS, "-e", f"PGDATA={PGDATA}",
         "-e", "POSTGRES_USER=test_superuser",
         "-e", "POSTGRES_PASSWORD=superpw",
         "-e", "POSTGRES_DB=dinesafe",

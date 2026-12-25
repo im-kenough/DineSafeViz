@@ -225,6 +225,8 @@ def test_count_is_every_matching_establishment(search_db):
     assert count(search_db, ["pizza"]) == 4
     assert count(search_db, ["sushi", "queen"]) == 1
     assert count(search_db, ["nomatch"]) == 0
+    # RENAMED matches on both its addresses but counts once.
+    assert count(search_db, ["st"]) == search(search_db, ["st"])[0]["total"]
 
 
 @pytest.mark.parametrize("terms, page", [(["pizza"], 1), (["sushi", "queen"], 1), (["zorbo"], 1), (["zorbo"], 2)])
