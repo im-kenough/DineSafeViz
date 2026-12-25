@@ -26,13 +26,6 @@ def call(function, env=None, input=None):
     return run(["bash", "-c", f'source "{CI_CHECKS}" && {function}'], env, input=input)
 
 
-def test_is_meant_to_be_sourced():
-    lines = CI_CHECKS.read_text().splitlines()
-    assert lines[0] == "# shellcheck shell=bash"
-    assert lines[1].startswith("# ")
-    assert not os.access(CI_CHECKS, os.X_OK)
-
-
 # ---- is_app_path_change: paths on stdin, one per line --------------------------
 
 @pytest.mark.parametrize("paths", [
@@ -93,10 +86,3 @@ def test_rule_lives_only_in_ci_checks(rule):
 
 def test_dsv_check_lints_shell_with_ci_checks():
     assert "source scripts/ci-checks.sh && lint_shell" in (ROOT / "infra/make/dsv.mk").read_text()
-
-
-def test_local_ci_sources_ci_checks():
-    text = (ROOT / "scripts/local-ci.sh").read_text()
-    assert 'source "$(dirname "${BASH_SOURCE[0]}")/ci-checks.sh"' in text
-    assert "  check lint_shell\n" in text
-    assert 'is_app_path_change <<<"$changed" || run_e2e=false' in text

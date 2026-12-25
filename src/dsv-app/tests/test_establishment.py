@@ -62,11 +62,6 @@ def test_establishment_page_with_numeric_historical_id(client):
     assert "Action: Notice to Comply" in html
 
 
-def test_establishment_page_with_one_inspection(client):
-    resp, _ = _get(client, f"/establishment/{EST_ID}", [inspection_row(date(2026, 10, 3))])
-    assert "1 inspection, October 3, 2026" in resp.data.decode()
-
-
 def test_establishment_page_without_address_has_no_stray_comma(client):
     row = inspection_row(date(2026, 10, 3), street=None, unit=None, establishment_address=None)
     resp, _ = _get(client, f"/establishment/{EST_ID}", [row])

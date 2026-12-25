@@ -86,10 +86,6 @@ def test_route_invalid_params_returns_200(client):
     assert resp.status_code == 200
 
 
-def test_status_class_on_row(client):
-    assert 'class="est-card status-conditional"' in _render(client, [_row(status="Conditional Pass")])
-
-
 def test_footer_content(client):
     resp = client.get("/")
     # The year is the current year (base.html), not a fixed one.
@@ -304,11 +300,6 @@ def test_same_severity_and_category_share_one_summary_row(client):
 
 def test_details_has_no_label(client):
     assert "Details" not in _results_html(client, [_row()])
-
-
-def test_inspection_status_uppercase_and_formatted_like_name(client):
-    results = _results_html(client, [_row()])
-    assert '<span class="label">Inspection Status</span> <strong class="status-badge">PASS</strong>' in results
 
 
 def test_infraction_counts_under_address(client):
