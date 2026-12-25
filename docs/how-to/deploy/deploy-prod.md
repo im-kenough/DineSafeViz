@@ -15,6 +15,7 @@
      - Review deployments, tick `prod01`, click Approve and deploy
      - wait for it to finish
 3. Review and test prod deployment
+   - if the release changed `deploy/systemd/` or `infra/ansible/`: run `make dsv-vms env=prod01`. A deploy doesn't install those
    - run `scripts/piv.sh prod01`
    - continue only after `result: PASS`
 
@@ -89,8 +90,12 @@ gh run watch <run-id>        # wait for it to finish
 From your workstation, on an up-to-date `main`:
 
 ```bash
+make dsv-vms env=prod01    # only if deploy/systemd/ or infra/ansible/ changed
 scripts/piv.sh prod01
 ```
+
+- A deploy updates the app, not the VM's systemd units. `piv.sh` fails with
+  `unit files: not the ones in this checkout` when they're old.
 
 - Publish only after it ends with `result: PASS`.
 - If a check fails, see [Verify an environment](../test/verify-an-environment.md#fix-common-fails).

@@ -30,6 +30,7 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 ## Check stg after a deploy
 
 - Wait until `deploy-stg` finishes, with the VM on
+- If `deploy/systemd/` or `infra/ansible/` changed, run `make dsv-vms env=<env>`. A deploy doesn't install those
 - From your workstation, run it for the env in `CD_TARGET_ENV`:
 
   ```bash

@@ -91,6 +91,7 @@ The full logs can hold IDs and IP addresses. Share only `summary.txt`, and read 
 | `version: ..., but dsv_ref is ...` (prod) | Run `git pull` on `main`, then rerun. If it still fails, the deploy didn't finish: check the **Release deploy** run. After a rollback it fails until `dsv_ref` in `infra/ansible/dsv/inventories/prod01/group_vars/all.yml` matches the version you rolled back to |
 | `version: ... isn't a commit on origin/main` (stg) | Deploy `main` again. A commit that's only behind `main` still passes |
 | `last pipeline run: exit-code, started ...` | On the VM: `journalctl -u dsv-pipeline.service -n 50` |
+| `unit files: not the ones in this checkout: ...` | The VM has old systemd units: a deploy doesn't install them. Run `make dsv-vms env=<env>`. If `dsv-imds-block.service` is listed, it restarts Docker, so the site goes down briefly |
 | `IMDS from a container: reachable. ...` | A container can get the VM's Azure tokens. On the VM: `sudo systemctl restart dsv-imds-block`. It restarts Docker too, so the site goes down briefly. Then rerun |
 | `/healthz: expected 200, got ...` | Fix any `app` FAIL first. If there are none, check the `dsv-tunnel` logs on the VM |
 | `test_<name>: <failed tests>` | Open `test_<name>.log` and the screenshots in `browser/test_<name>/`. The tests come from your checkout, so on prod a test for an unreleased change can fail |
