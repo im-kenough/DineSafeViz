@@ -134,6 +134,7 @@ def test_verify_step_checks_the_commit_tag(fake_env, tmp_path, unsigned):
             "FAKE_GH_UNSIGNED": unsigned}
     result = run(["bash", "-c", step_script("verify-images.sh")], env, cwd=ROOT)
     assert "dsv-app:sha-e2aff13\n" in log.read_text()
+    assert f"--source-digest {env['COMMIT_SHA']}" in log.read_text()
     assert (result.returncode == 0) == (not unsigned)
     assert ("app_digest=" in output.read_text()) == (not unsigned)
 
@@ -167,8 +168,34 @@ def test_deploy_step_passes_only_on_exit_zero(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "exit 0" in summary
     assert "vm run-command invoke --name vm-test --resource-group rg-test --command-id RunShellScript" in args
-    assert ("runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_VERIFIED_APP_DIGEST=sha256:aaa"
+    assert "runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && " in args
+    assert ("DSV_VERIFIED_APP_DIGEST=sha256:aaa"
             " DSV_VERIFIED_PIPELINE_DIGEST=sha256:bbb DSV_DEPLOY_LOGS=off scripts/deploy.sh stg01 main'") in args
+
+
+# Runs the inner command as the VM would, on a VM that has an old or a new deploy.sh.
+@pytest.mark.parametrize("on_vm", ["old", "new"])
+def test_only_a_deploy_script_that_checks_the_digests_runs(tmp_path, on_vm):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    env = {**os.environ, "HOME": str(tmp_path)}
+    origin, vm = tmp_path / "origin", tmp_path / "DineSafeViz"
+    (origin / "scripts").mkdir(parents=True)
+    deploy = origin / "scripts" / "deploy.sh"
+    run([*git, "init", "-q", "-b", "main"], env, cwd=origin)
+    commits = {}
+    for name, line in [("old", "echo old ran"), ("new", "echo new ran $* $DSV_VERIFIED_APP_DIGEST")]:
+        deploy.write_text(f"#!/usr/bin/env bash\n{line}\n")
+        deploy.chmod(0o755)
+        run([*git, "add", "."], env, cwd=origin)
+        run([*git, "commit", "-q", "-m", name], env, cwd=origin)
+        commits[name] = run([*git, "rev-parse", "HEAD"], env, cwd=origin).stdout.strip()
+    run([*git, "clone", "-q", str(origin), str(vm)], env)
+    run([*git, "checkout", "-q", commits[on_vm]], env, cwd=vm)
+
+    command = re.search(r"-c '(.*?)'; echo", step_script("run-command invoke"))[1]
+    env |= {"COMMIT_SHA": commits["new"], "APP_DIGEST": "sha256:aaa", "PIPELINE_DIGEST": "sha256:bbb", "DSV_ENV": "stg01"}
+    result = run(["bash", "-c", command], env)
+    assert result.stdout == "new ran stg01 main sha256:aaa\n", result.stderr
 
 
 # Text from the VM must not decide the result, whichever stream comes first.

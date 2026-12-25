@@ -33,8 +33,8 @@ Prod only runs `v*` tags. Release a `main` commit only after it works on stg.
 
 ## Scripts
 
-- `scripts/deploy.sh`: checks out the tag, confirms its images are in GHCR
-  and are the ones `rel-deploy.yml` verified, writes `.env` from Key Vault, starts the stack, migrates and loads data,
+- `scripts/deploy.sh`: confirms the tag is on the approved commit and its images are in GHCR
+  and are the ones `rel-deploy.yml` verified, checks out the tag, writes `.env` from Key Vault, starts the stack, migrates and loads data,
   then smoke-tests it. `rel-deploy.yml` runs it on the VM.
 
 ## Prerequisites
@@ -66,9 +66,12 @@ gh run watch <run-id>        # wait for it to finish
 
 ## 2. Approve the deploy
 
+- Open the run's **Summary**: it links the commit you're about to deploy. Check
+  it's the one you released. If the tag moves to another commit after that, the
+  deploy stops. A commit that isn't on `main` never gets to the approval.
 - **Actions** > **Release deploy** > the waiting run > **Review deployments** >
   tick `prod01` > **Approve and deploy**
-- First it verifies that `ci.yml` signed both images. If that fails, nothing is
+- First it verifies that `ci.yml` built and signed both images from that commit. If that fails, nothing is
   deployed. Versions up to 0.9.0 aren't signed, so they only get a warning.
 - Then it snapshots the OS disk, as
   `snap-dsv-prod01-cac-001-v0.5.0-<date>-<time>` in `rg-dsv-prod01-cac-001`.

@@ -224,6 +224,9 @@ $dirty"
       || die "tag $ref doesn't exist"
     tag=${ref#v}
   fi
+  # Set by rel-deploy.yml to the commit you approved. Empty for a deploy by hand.
+  [[ -z ${DSV_VERIFIED_COMMIT:-} || $commit == "$DSV_VERIFIED_COMMIT" ]] \
+    || die "$ref is commit $commit, but the approved commit is $DSV_VERIFIED_COMMIT. Check who moved the tag before you deploy again."
 
   # 2. Stop before changing anything if the images aren't published yet.
   # Read each image's digest now, so the deploy runs exactly the image checked

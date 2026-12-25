@@ -34,7 +34,7 @@ workflow's uploads.
 | `.github/workflows/release-drafter.yml` | Release drafter | Push to `main`                     | Rebuilds the draft release notes                      |
 | `.github/workflows/rel-notes-summary.yml` | Release notes summary | Manual, called by the release flow | Has Claude write a short grouped summary of the changes since the last `v*` tag |
 | `.github/workflows/rel-promote.yml`     | Release promote | Manual (`release_version`)         | Checks the version against `VERSION.txt` on `main`, tags `main` as `vX.Y.Z`, starts `ci.yml` on the tag, and starts `rel-deploy.yml` once CI passes |
-| `.github/workflows/rel-deploy.yml`      | Release deploy  | Started by `rel-promote.yml`, manual (`release_version`) | Waits for your approval, snapshots the prod01 VM's OS disk, then deploys that version to it |
+| `.github/workflows/rel-deploy.yml`      | Release deploy  | Started by `rel-promote.yml`, manual (`release_version`) | Shows the tag's commit, waits for your approval, snapshots the prod01 VM's OS disk, then deploys that version to it |
 | `.github/workflows/rel-prod.yml`        | Release prod    | Manual (`release_version`)         | Checks the tag, draft and images exist, adds the summary, and publishes the draft release |
 | `.github/dependabot.yml`                | n/a             | Weekly                             | Opens PRs for outdated dependencies                   |
 
@@ -210,10 +210,12 @@ How it works:
 
 `deploy-stg` and `rel-deploy.yml` run `scripts/verify-images.sh` on the GitHub
 runner before they touch the VM. It stops the deploy unless `ci.yml` signed the
-provenance of both images.
+provenance of both images, and built them from the commit being deployed.
 
 - The verified digests go to `deploy.sh` on the VM. It stops if GHCR now
   returns different ones.
+- For prod, the commit you approved goes there too. `deploy.sh` stops if the tag
+  names another one.
 - Versions up to 0.9.0 are from before signing. `rel-deploy.yml` deploys them
   with a warning, so a rollback still works.
 - Running `deploy.sh` by hand on a VM skips verification.

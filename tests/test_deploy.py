@@ -139,6 +139,19 @@ def test_an_image_other_than_the_verified_one_stops_before_changing_anything(vm_
     assert not (repo / ".env").exists()
 
 
+# rel-deploy.yml passes the commit that was approved.
+@pytest.mark.parametrize("approved, ok", [(SHA, True), ("", True), (SECOND_SHA, False)])
+def test_a_tag_on_another_commit_than_the_approved_one_changes_nothing(vm_repo, approved, ok):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"DSV_VERIFIED_COMMIT": approved}, "prod", "v1.2.3")
+    assert (result.returncode == 0) == ok, result.stderr
+    if not ok:
+        assert f"the approved commit is {SECOND_SHA}" in result.stderr
+        assert not ran(calls(log), "git checkout")
+        assert not ran(calls(log), "docker")
+        assert not (repo / ".env").exists()
+
+
 @pytest.mark.parametrize("app, pipeline", [(APP_DIGEST, PIPELINE_DIGEST), ("", "")])
 def test_verified_or_empty_digests_deploy(vm_repo, app, pipeline):
     repo, env, _ = vm_repo
