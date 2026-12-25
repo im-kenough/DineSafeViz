@@ -211,6 +211,15 @@ def test_vm_grafana_settings(vm):
     assert env["GF_ANALYTICS_REPORTING_ENABLED"] == "false"
     assert env["GF_ANALYTICS_CHECK_FOR_UPDATES"] == "false"
     assert env["GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES"] == "false"
+    # Short admin sessions, so a rotated password locks the old ones out.
+    assert env["GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION"] == "1d"
+    assert env["GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION"] == "1h"
+
+
+def test_grafana_replaces_its_database_connections_quickly():
+    # A setting left on a connection must not stay for the next visitor.
+    datasource = (ROOT / "src/dsv-analytics/provisioning/datasources/datasource.yml").read_text()
+    assert re.search(r"^      connMaxLifetime: 1$", datasource, re.M)
 
 
 def test_vm_nginx_mounts_the_snippets(vm):

@@ -11,7 +11,10 @@ it as anonymous Viewers.
 
 - Source: `dinesafe.json`, provisioned from files. UI edits are ephemeral:
   export and commit them to `dinesafe.json`.
-- 16 queries per dashboard load, each capped at 10 seconds.
+- 16 queries per dashboard load. Each stops after 10 seconds by default, and
+  after 30 seconds at most (nginx).
+- Grafana replaces its 5 database connections about every second, so a setting
+  changed on one doesn't affect other visitors.
   - Hidden `status` and `severity` variables drive repeats: one
     establishment-type chart repeats per status, and one infraction row
     repeats per status with a chart per severity.

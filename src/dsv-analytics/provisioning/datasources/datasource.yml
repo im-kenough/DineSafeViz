@@ -19,5 +19,9 @@ datasources:
       # Cap Grafana's DB connections so anonymous dashboard traffic can't use
       # up the connections the Flask app needs.
       maxOpenConns: 5
+      # Seconds. Visitors share these connections, so replace them quickly: a
+      # setting changed on one doesn't stay for the next visitor. Grafana's
+      # default is 4 hours.
+      connMaxLifetime: 1
     isDefault: true
     editable: false
