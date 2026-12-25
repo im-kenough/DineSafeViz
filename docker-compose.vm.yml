@@ -63,8 +63,11 @@ services:
     # The base check waits for Grafana. Its first start on a new VM runs schema
     # migrations while the data pipeline seeds the database, and took over 100s
     # on stg (October 6, 2026). Later starts are healthy within seconds.
+    # That grace is only for a new nginx. When a deploy replaces Grafana alone,
+    # nginx keeps running, so the retries (5 s apart) give Grafana 3 minutes.
     healthcheck:
       start_period: 300s
+      retries: 36
     read_only: true
     # The PID file goes in /run/nginx. The image runs as nonroot (UID 65532).
     tmpfs: [/tmp, "/run/nginx:uid=65532,gid=65532"]

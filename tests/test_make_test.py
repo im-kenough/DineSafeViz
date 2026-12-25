@@ -28,7 +28,7 @@ def test_target_installs_the_browser_venv_first(tmp_path, target, command):
     out = make("-n", target, home=tmp_path)
     venv = f"{tmp_path}/.cache/dsv-e2e/venv"
     assert (at(out, f"python3 -m venv {venv}")
-            < at(out, f"{venv}/bin/pip install -q -r tests/e2e/requirements.txt")
+            < at(out, f"{venv}/bin/pip install -q --require-hashes -r tests/e2e/requirements.txt")
             < at(out, f"{venv}/bin/python -m playwright install chromium")
             < at(out, f"touch {venv}/.installed")
             < at(out, command))

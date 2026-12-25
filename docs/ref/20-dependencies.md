@@ -22,6 +22,22 @@ within these lines:
   shellcheck-py, yamllint
 - Pre-commit hooks in `.pre-commit-config.yaml`: gitleaks, pre-commit-hooks
 
+## Python packages
+
+Each `requirements*.in` file lists the packages we chose. The `.txt` file
+next to it is the lock: every package they need, with its version and hashes.
+Installs use the lock, so a new release can't get in without a pull request.
+
+To change a package, edit the `.in` file, then rebuild its lock from the same
+folder. This needs Python 3.14 and `pip-tools` in a throwaway venv:
+
+```bash
+PIP_UPLOADED_PRIOR_TO=P7D pip-compile --generate-hashes --strip-extras \
+  --output-file=requirements.txt requirements.in
+```
+
+`P7D` skips releases from the last 7 days, the same wait as Dependabot.
+
 ## Container images
 
 Four images are [Docker Hardened Images](https://docs.docker.com/dhi/) (DHI):

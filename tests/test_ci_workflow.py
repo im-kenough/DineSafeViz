@@ -32,7 +32,7 @@ def test_lint_job_runs_the_linters_in_order():
     assert step_uses_and_runs(LINT) == [
         CHECKOUT,
         SETUP_PYTHON,
-        "pip install -r requirements-ci.txt",
+        "pip install --require-hashes -r requirements-ci.txt",
         "ruff check --output-format github .",
         "|",  # shellcheck: source scripts/ci-checks.sh, then lint_shell
         "yamllint --format github .",
@@ -120,6 +120,7 @@ def test_test_job_installs_then_runs_one_pytest():
     assert has_line(TEST, r"^        if: matrix\.name == 'repo'$")
     assert runs[4:] == ['pytest "$SUITE_PATH"']
     assert has_line(TEST, r"^          SUITE_PATH: \$\{\{ matrix\.path \}\}$")
+    assert "pip install --require-hashes\n" in TEST
     assert "-r src/dsv-app/requirements-dev.txt" in TEST
 
 

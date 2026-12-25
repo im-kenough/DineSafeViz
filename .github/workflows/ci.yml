@@ -44,7 +44,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install lint tools
-        run: pip install -r requirements-ci.txt
+        run: pip install --require-hashes -r requirements-ci.txt
       - name: Lint Python (Ruff, with Bandit security rules)
         run: ruff check --output-format github .
       - name: Lint shell scripts (shellcheck)
@@ -154,7 +154,7 @@ jobs:
           python-version: "3.14"
       - name: Install app, pipeline, and test dependencies
         run: >-
-          pip install
+          pip install --require-hashes
           -r src/dsv-app/requirements.txt
           -r src/dsv-app/requirements-dev.txt
           -r src/dsv-pipeline/requirements.txt
@@ -235,7 +235,7 @@ jobs:
         run: |
           python -m venv "$E2E_VENV"
           source "$E2E_VENV/bin/activate"
-          pip install -r tests/e2e/requirements.txt
+          pip install --require-hashes -r tests/e2e/requirements.txt
           python -m playwright install --with-deps chromium
       # dhi.io (Docker Hardened Images) refuses anonymous pulls.
       - name: Log in to dhi.io

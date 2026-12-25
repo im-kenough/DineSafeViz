@@ -277,7 +277,7 @@ ecosystem. Each PR goes through `ci.yml` like any other PR.
 
 | Ecosystem        | Location                          | Updates                                       |
 | ---------------- | --------------------------------- | --------------------------------------------- |
-| `pip`            | Root, `src/dsv-app`, `src/dsv-pipeline` | `requirements*.txt` packages, including CI lint tools |
+| `pip`            | Root, `src/dsv-app`, `src/dsv-pipeline` | `requirements*.in` packages and their `.txt` locks, including CI lint tools |
 | `docker`         | `src/dsv-app`, `src/dsv-pipeline` | Dockerfile base images                        |
 | `docker-compose` | Repository root                   | Pinned upstream images in both Compose files  |
 | `github-actions` | `.github/workflows`               | Action SHA pins and their version comments    |

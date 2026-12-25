@@ -248,23 +248,28 @@ check_stg_version() {
 }
 
 check_version() {
-  local wanted
+  local wanted version
   if skip_on_dev app version; then
     return
-  # Only this line: .env holds secrets.
-  elif ! on_host version "sed -n 's/^DSV_VERSION=//p' .env | tail -n 1"; then
+  # The running container's image, not .env: a deploy that fails to pull has
+  # already written the new version to .env.
+  elif ! on_host version "docker inspect -f '{{.Config.Image}}' \"\$(docker compose ps -q dsv-app)\""; then
     row app FAIL "version: $HOST_ERROR"
     return
-  elif [[ $ENV_NAME == stg* ]]; then
-    check_stg_version "$HOST_OUT"
+  fi
+  # <registry>/dsv-app:<version>@sha256:<digest>
+  version=${HOST_OUT%@*}
+  version=${version##*:}
+  if [[ $ENV_NAME == stg* ]]; then
+    check_stg_version "$version"
     return
   fi
   # Image tags have no v (scripts/deploy.sh).
   wanted=$(sed -n 's/^dsv_ref: *//p' "infra/ansible/dsv/inventories/$ENV_NAME/group_vars/all.yml")
-  if [[ v$HOST_OUT == "$wanted" ]]; then
-    row app PASS "version: $HOST_OUT, matches dsv_ref $wanted"
+  if [[ v$version == "$wanted" ]]; then
+    row app PASS "version: $version, matches dsv_ref $wanted"
   else
-    row app FAIL "version: ${HOST_OUT:-none}, but dsv_ref is $wanted"
+    row app FAIL "version: ${version:-none}, but dsv_ref is $wanted"
   fi
 }
 
