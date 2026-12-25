@@ -1,6 +1,6 @@
 """infra/ansible/dsv/playbooks/destroy-dsv-app.yml: ask first, then purge in order.
 
-Plain text checks: the CI test env has no PyYAML.
+Reads the playbook as plain text.
 """
 import os
 

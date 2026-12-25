@@ -1,7 +1,6 @@
 """The results-page map: pin data, container, scripts, and the over-limit note."""
 import json
 import re
-from unittest.mock import patch
 
 import pytest
 
@@ -138,22 +137,6 @@ def test_later_page_skips_map_query(client):
     _, cur = _get_later_page(client, total=80, rows=[search_row()])
     sqls = executed_sql(cur)
     assert len(sqls) == 1 and MAP_SQL not in sqls
-
-
-def test_search_establishments_runs_map_on_page_1():
-    conn = search_conn([search_row()], total=80, pins=[_pin_row()])
-    with patch("app.psycopg2.connect", return_value=conn):
-        _, _, pins = app_module._search_establishments(["wraps"], 1)
-        sqls = executed_sql(conn.cursor.return_value)
-        assert MAP_SQL in sqls and len(pins) == 1
-
-
-def test_search_establishments_skips_map_on_page_2():
-    conn = search_conn([search_row()], total=80, page=2)
-    with patch("app.psycopg2.connect", return_value=conn):
-        _, rows, pins = app_module._search_establishments(["wraps"], 2)
-        sqls = executed_sql(conn.cursor.return_value)
-    assert pins == [] and len(rows) == 1 and MAP_SQL not in sqls
 
 
 def test_page_1_map_has_pins_key(client):

@@ -1,24 +1,17 @@
-"""Structural checks of the manual release-tag workflow (rel-promote.yml) and
-the ci.yml changes it relies on (manual runs on a v* tag publish images).
-The start-deploy job's wait for CI runs for real, with a fake gh.
-
-Reads the files as plain text (no YAML library in CI), matching lines by regex.
+"""The manual release-tag workflow (rel-promote.yml) and the ci.yml changes it
+relies on (manual runs on a v* tag publish images). Its steps run for real in
+bash, with the fake gh and git. The rest (trigger, permissions, job order) is
+read as plain text, matching lines by regex.
 """
 import os
 import re
 
 import pytest
 
-from helpers import ROOT, has_line, run, run_scripts
+from helpers import ROOT, calls, has_line, run, run_scripts, run_step
 
 TEXT = (ROOT / ".github/workflows/rel-promote.yml").read_text()
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
-
-
-def step_index(pattern):
-    m = re.search(pattern, TEXT, re.MULTILINE)
-    assert m, pattern
-    return m.start()
 
 
 # --- Trigger, permissions ------------------------------------------------------
@@ -59,46 +52,77 @@ def test_inputs_reach_scripts_only_via_env():
         assert script.lstrip().startswith("set -euo pipefail")
 
 
-def test_validate_version_format():
-    assert "^[0-9]+\\.[0-9]+\\.[0-9]+$" in TEXT
-    assert any("::error::" in s and "[0-9]+" in s for s in run_scripts(TEXT))
+@pytest.fixture
+def release_env(fake_env):
+    """fake_env with what the workflow sets for release 1.2.3. Returns (env, log)."""
+    env, log = fake_env
+    return env | {"RELEASE_VERSION": "1.2.3", "SHA": "abc123", "GITHUB_SERVER_URL": "https://example.test",
+                  "GITHUB_REPOSITORY": "owner/repo"}, log
 
 
-def test_version_matches_version_txt_and_records_sha():
-    script = next(s for s in run_scripts(TEXT) if "VERSION.txt" in s)
-    assert "src/dsv-app/VERSION.txt" in script
-    assert "::error::" in script
-    assert "merge the release PR first" in script
-    assert 'echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"' in script
+@pytest.mark.parametrize("version, ok", [
+    ("1.2.3", True), ("10.20.30", True), ("", False), ("1.2", False), ("v1.2.3", False),
+    ("1.2.3-rc1", False), ("1.2.3; id", False), ("1.2.3\n4.5.6", False),
+])
+def test_only_x_y_z_versions_are_accepted(release_env, version, ok):
+    env, _ = release_env
+    result, _, _ = run_step(TEXT, "Validate the version format", env | {"RELEASE_VERSION": version})
+    assert (result.returncode == 0) == ok
+    assert ("::error::" in result.stdout) == (not ok)
 
 
-def test_existing_tag_fails_and_never_moves():
-    script = next(s for s in run_scripts(TEXT) if "ls-remote" in s)
-    assert "::error::" in script
-    assert "already exists" in script
+@pytest.mark.parametrize("on_main, ok", [("1.2.3\n", True), ("1.2.2\n", False)])
+def test_version_must_match_version_txt_and_its_commit_is_recorded(release_env, tmp_path, on_main, ok):
+    env, _ = release_env
+    version_txt = tmp_path / "src/dsv-app/VERSION.txt"
+    version_txt.parent.mkdir(parents=True)
+    version_txt.write_text(on_main)
+    result, outputs, _ = run_step(TEXT, "Check VERSION.txt on main matches", env | {"FAKE_GIT_SHA": "abc123"},
+                                  cwd=tmp_path)
+    assert (result.returncode == 0) == ok
+    assert outputs == ("sha=abc123\n" if ok else "")
+    if not ok:
+        assert "merge the release PR first" in result.stdout
+
+
+@pytest.mark.parametrize("remote_tag, ok", [("", True), ("def456", False)])
+def test_an_existing_tag_stops_the_release(release_env, remote_tag, ok):
+    env, log = release_env
+    result, _, _ = run_step(TEXT, "Check the tag doesn't exist yet", env | {"FAKE_GIT_REMOTE_TAG": remote_tag})
+    assert (result.returncode == 0) == ok
+    assert calls(log) == ["git ls-remote --tags origin refs/tags/v1.2.3"]
+    if not ok:
+        assert "already exists" in result.stdout
+
+
+def test_no_step_moves_or_deletes_a_tag():
     assert "--force" not in TEXT
     assert "-X DELETE" not in TEXT and "--method DELETE" not in TEXT
     assert "git push" not in TEXT
 
 
-def test_tag_created_on_checked_sha_after_checks():
-    assert has_line(TEXT, r"^          SHA: \$\{\{ steps\.check\.outputs\.sha \}\}$")
-    script = next(s for s in run_scripts(TEXT) if "git/refs" in s)
-    assert 'gh api "repos/{owner}/{repo}/git/refs"' in script
-    assert '-f ref="refs/tags/v${RELEASE_VERSION}"' in script
-    assert '-f sha="${SHA}"' in script
-    create = step_index(r"gh api \"repos/\{owner\}/\{repo\}/git/refs\"")
-    for check in [r"::error::.*X\.Y\.Z", r"merge the release PR first", r"git ls-remote"]:
-        assert step_index(check) < create, check
+def test_tag_is_created_on_the_checked_commit(release_env):
+    env, log = release_env
+    result, _, _ = run_step(TEXT, "Create the tag", env)
+    assert result.returncode == 0, result.stderr
+    assert calls(log) == ["gh api repos/{owner}/{repo}/git/refs -f ref=refs/tags/v1.2.3 -f sha=abc123"]
 
 
-def test_starts_ci_on_tag_and_writes_summary():
-    script = next(s for s in run_scripts(TEXT) if "gh workflow run" in s)
-    assert 'gh workflow run ci.yml --ref "v${RELEASE_VERSION}"' in script
-    assert "$GITHUB_STEP_SUMMARY" in script
-    assert "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions" in script
-    assert "${SHA}" in script
-    assert step_index(r"gh api \"repos/\{owner\}/\{repo\}/git/refs\"") < step_index(r"gh workflow run")
+def test_ci_starts_on_the_tag(release_env):
+    env, log = release_env
+    result, _, summary = run_step(TEXT, "Start CI on the tag", env)
+    assert result.returncode == 0, result.stderr
+    assert calls(log) == ["gh workflow run ci.yml --ref v1.2.3"]
+    assert "abc123" in summary and "https://example.test/owner/repo/actions" in summary
+
+
+def test_every_check_runs_before_the_tag_is_made():
+    # The tag and the summary use the commit that the VERSION.txt check saw.
+    assert len(re.findall(r"^          SHA: \$\{\{ steps\.check\.outputs\.sha \}\}$", TEXT, re.MULTILINE)) == 2
+    names = ["Validate the version format", "Check VERSION.txt on main matches", "Check the tag doesn't exist yet",
+             "Create the tag", "Start CI on the tag"]
+    order = [TEXT.index(f"- name: {name}\n") for name in names]
+    assert order == sorted(order)
 
 
 # --- start-deploy job -----------------------------------------------------------
@@ -122,17 +146,24 @@ def test_deploy_starts_only_after_ci_passes(tmp_path, conclusion, ok):
            "FAKE_LOG": str(tmp_path / "log"), "FAKE_RESULTS": str(tmp_path / "results")}
     result = run(["bash", "-c", script], env)
     assert (result.returncode == 0) == ok, result.stdout
-    calls = (tmp_path / "log").read_text().splitlines()
-    assert len(calls) == 3
-    assert "ci.yml/runs?branch=v1.2.3&event=workflow_dispatch&head_sha=abc123&" in calls[0]
+    lines = calls(tmp_path / "log")
+    assert len(lines) == 3
+    assert "ci.yml/runs?branch=v1.2.3&event=workflow_dispatch&head_sha=abc123&" in lines[0]
 
 
 def test_deploy_job_waits_for_tag_and_passes_version():
     assert has_line(TEXT, r"^    outputs:\n      sha: \$\{\{ steps\.check\.outputs\.sha \}\}$")
     assert has_line(TEXT, r"^          SHA: \$\{\{ needs\.rel-promote\.outputs\.sha \}\}$")
     assert has_line(TEXT, r"^  start-deploy:\n    name: .*\n    needs: rel-promote$")
-    assert 'gh workflow run rel-deploy.yml --ref main -f release_version="${RELEASE_VERSION}"' in TEXT
-    assert step_index(r"workflow_runs\[0\]") < step_index(r"gh workflow run rel-deploy\.yml")
+    assert TEXT.index("- name: Wait for CI on the tag to pass") < TEXT.index("- name: Start the prod deploy")
+
+
+def test_deploy_step_starts_rel_deploy_from_main(release_env):
+    env, log = release_env
+    result, _, summary = run_step(TEXT, "Start the prod deploy", env)
+    assert result.returncode == 0, result.stderr
+    assert calls(log) == ["gh workflow run rel-deploy.yml --ref main -f release_version=1.2.3"]
+    assert "rel-deploy.yml" in summary
 
 
 # --- ci.yml --------------------------------------------------------------------

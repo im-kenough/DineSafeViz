@@ -1,6 +1,6 @@
 """Checks that apply to every workflow in .github/workflows.
 
-Reads the files as plain text (no YAML library in CI), matching lines by regex.
+Reads the files as plain text, matching lines by regex.
 """
 import re
 

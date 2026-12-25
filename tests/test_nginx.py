@@ -113,8 +113,11 @@ def test_server_header_has_no_version(local_nginx):
 def test_access_log_records_cloudflare_visitor_ip(local_nginx):
     name, url = local_nginx
     get(url + "/", headers={"CF-Connecting-IP": "203.0.113.7"})
-    time.sleep(0.5)
-    assert "cf=203.0.113.7" in docker("logs", name).stdout
+    # The log line can arrive a moment after the response.
+    deadline = time.monotonic() + 10
+    while "cf=203.0.113.7" not in docker("logs", name).stdout:
+        assert time.monotonic() < deadline, "the visitor's IP never showed up in the access log"
+        time.sleep(0.05)
 
 
 # /search is rate-limited per visitor (#348). The fixtures are module-scoped,

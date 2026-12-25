@@ -1,24 +1,16 @@
 """Search bar border and clearer home page buttons (#362): a visible input
 border, a filled hero Search button, Explore cards that look clickable."""
 import re
-from pathlib import Path
 
 import pytest
 
 from db_fakes import get_page, search_conn
-
-_APP = Path(__file__).resolve().parent.parent
 
 
 def _home_explore(client):
     html = client.get("/").data.decode()
     section = html[html.index('<section class="day-box explore"'):]
     return section[:section.index("</section>")]
-
-
-def test_search_macro_button_stays_nav_btn():
-    macro = (_APP / "templates" / "_search.html").read_text()
-    assert '<button type="submit" class="nav-btn">Search</button>' in macro
 
 
 def test_explore_cards_have_call_to_action(client):

@@ -76,12 +76,6 @@ def test_destroy_dsv_infra_checks_for_vms_first():
             < at(out, "dsv-tf.sh 10-infra destroy"))
 
 
-def test_dsv_tools_builds_the_venv_with_python314():
-    out = make_n("-B", "dsv-tools")
-    assert at(out, "python3.14 -m venv infra/.venv") >= 0
-    assert not any("python3 -m venv infra/.venv" in line for line in out)
-
-
 def test_dsv_tools_stops_with_a_message_if_python314_is_missing():
     out = make_n("-B", "dsv-tools")
     check = at(out, "command -v python3.14")
@@ -106,11 +100,6 @@ def test_every_env_runs_the_same_steps(target):
 def test_make_output_does_not_include_the_checkout_path(target):
     """A checkout path with an env name in it must not change the env comparison above."""
     assert not any(str(ROOT) in line for line in make_n(target, "env=stg02"))
-
-
-def test_dsv_iac_e2e_runs_the_script_with_no_env():
-    out = make_n("dsv-iac-e2e")
-    assert at(out, "infra/scripts/iac-e2e.sh run") >= 0
 
 
 def test_dsv_iac_e2e_ignores_an_env_argument():

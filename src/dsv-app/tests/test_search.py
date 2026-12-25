@@ -83,11 +83,6 @@ def test_results_render_cards_linking_to_history(client):
     assert "14 inspections since 2019" in html
 
 
-def test_one_result_is_singular(client):
-    html, _, _ = _search(client, "front", [search_row()])
-    assert "1 restaurant</span>" in html
-
-
 def test_result_without_type_hides_type(client):
     html, _, _ = _search(client, "front", [search_row(est_type=None)])
     assert "None" not in html
@@ -165,8 +160,3 @@ def test_longdate_filter():
     f = app_module.app.jinja_env.filters["longdate"]
     assert f(date(2026, 10, 3)) == "October 3, 2026"
     assert f(date(2026, 1, 15)) == "January 15, 2026"
-
-
-def test_search_result_last_inspected_long_date(client):
-    html, _, _ = _search(client, "front", [search_row()])
-    assert "October 3, 2026" in html

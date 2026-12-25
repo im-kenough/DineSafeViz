@@ -1,17 +1,16 @@
-"""Structural checks of the manual release-publish workflow (rel-prod.yml) and
-the ci.yml / release-drafter.yml changes it relies on (a tag no longer
-publishes the release).
-
-Reads the files as plain text (no YAML library in CI), matching lines by regex.
+"""The manual release-publish workflow (rel-prod.yml). Its steps run for real in
+bash, with the fake gh and docker. The rest (trigger, permissions, job order)
+is read as plain text, matching lines by regex.
 """
 import re
 
-from helpers import ROOT, has_line, run_scripts
+import pytest
+
+from helpers import ROOT, calls, has_line, run_scripts, run_step
 
 WORKFLOWS = ROOT / ".github/workflows"
 PROD = WORKFLOWS / "rel-prod.yml"
 TEXT = PROD.read_text()
-CI = (WORKFLOWS / "ci.yml").read_text()
 
 
 def job(name):
@@ -47,21 +46,39 @@ def test_permissions_are_least_privilege():
 
 # --- check job -----------------------------------------------------------------
 
-def test_check_validates_version_tag_draft_and_images():
-    body = job("check")
-    scripts = run_scripts(body)
-    assert scripts
-    assert "^[0-9]+\\.[0-9]+\\.[0-9]+$" in body
-    first = scripts[0]
-    assert "[0-9]+" in first and "::error::" in first
-    assert re.search(r"git/ref/tags/v\$\{RELEASE_VERSION\}", body)
-    assert 'gh release view "v${RELEASE_VERSION}" --json isDraft -q .isDraft' in body
-    assert "docker manifest inspect" in body
-    for image in ["dsv-app", "dsv-pipeline"]:
-        assert image in body
-    assert ":${RELEASE_VERSION}" in body
-    # Each check fails with its own ::error:: (version, tag, draft, images).
-    assert body.count("::error::") >= 4
+@pytest.fixture
+def release_env(fake_env):
+    """fake_env with what the workflow sets for release 1.2.3. Returns (env, log)."""
+    env, log = fake_env
+    return env | {"RELEASE_VERSION": "1.2.3", "TAG": "v1.2.3", "REGISTRY": "ghcr.io/example",
+                  "SUMMARY": "## Summary", "SUMMARY_RESULT": "success"}, log
+
+
+@pytest.mark.parametrize("version, ok", [
+    ("1.2.3", True), ("10.20.30", True), ("", False), ("1.2", False), ("v1.2.3", False),
+    ("1.2.3-rc1", False), ("1.2.3; id", False), ("1.2.3\n4.5.6", False),
+])
+def test_check_accepts_only_x_y_z(release_env, version, ok):
+    env, _ = release_env
+    result, _, _ = run_step(TEXT, "Validate the version format", env | {"RELEASE_VERSION": version})
+    assert (result.returncode == 0) == ok
+    assert ("::error::" in result.stdout) == (not ok)
+
+
+@pytest.mark.parametrize("step, problem, message", [
+    ("Check the tag exists", {"FAKE_GH_NO_TAG": "1"}, "Tag v1.2.3 doesn't exist"),
+    ("Check the draft release exists", {"FAKE_GH_DRAFT": "false"}, "No draft release v1.2.3"),
+    ("Check the draft release exists", {"FAKE_GH_DRAFT": "missing"}, "No draft release v1.2.3"),
+    ("Check both images are in GHCR", {"FAKE_MISSING_IMAGES": "dsv-app:1.2.3"}, "dsv-app:1.2.3 not found"),
+    ("Check both images are in GHCR", {"FAKE_MISSING_IMAGES": "dsv-pipeline:1.2.3"}, "dsv-pipeline:1.2.3 not found"),
+])
+def test_check_stops_when_something_is_missing(release_env, step, problem, message):
+    env, _ = release_env
+    result, _, _ = run_step(TEXT, step, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    result, _, _ = run_step(TEXT, step, env | problem)
+    assert result.returncode == 1
+    assert "::error::" in result.stdout and message in result.stdout
 
 
 def test_version_checked_before_any_gh_or_docker_call():
@@ -92,21 +109,38 @@ def test_publish_runs_after_check_even_if_summary_fails():
     assert re.search(r"^    if: \$\{\{ !cancelled\(\) && needs\.check\.result == 'success' \}\}$", body, re.MULTILINE)
 
 
-def test_publish_prepends_summary_then_publishes():
+def test_publish_gets_the_summary_and_the_tag():
     body = job("publish")
-    assert re.search(r"SUMMARY: \$\{\{ needs\.summary\.outputs\.summary \}\}", body)
-    assert re.search(r"SUMMARY_RESULT: \$\{\{ needs\.summary\.result \}\}", body)
-    script = "\n".join(run_scripts(body))
-    assert '"${SUMMARY_RESULT}" == "success"' in script
-    assert "printf '%s\\n\\n' \"${SUMMARY}\" > notes.md" in script
-    assert 'gh release view "${TAG}" --json body -q .body >> notes.md' in script
-    assert 'gh release edit "${TAG}" --notes-file notes.md' in script
-    assert "::warning::" in script
     assert re.search(r"^      TAG: v\$\{\{ inputs\.release_version \}\}$", body, re.MULTILINE)
-    assert 'gh release edit "${TAG}" --draft=false' in script
-    assert "$GITHUB_STEP_SUMMARY" in script
-    # Body edit happens before the release is published.
-    assert script.index("--notes-file") < script.index("--draft=false")
+    assert re.search(r"^      SUMMARY: \$\{\{ needs\.summary\.outputs\.summary \}\}$", body, re.MULTILINE)
+    assert re.search(r"^      SUMMARY_RESULT: \$\{\{ needs\.summary\.result \}\}$", body, re.MULTILINE)
+    # The notes are edited before the release goes public.
+    assert body.index("- name: Put the summary at the top of the notes") < body.index("- name: Publish the release")
+
+
+def test_summary_goes_above_the_drafted_notes(release_env, tmp_path):
+    env, log = release_env
+    result, _, _ = run_step(TEXT, "Put the summary at the top of the notes", env, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "notes.md").read_text() == "## Summary\n\nthe drafted notes\n"
+    assert calls(log)[-1] == "gh release edit v1.2.3 --notes-file notes.md"
+
+
+def test_notes_stay_as_they_are_when_the_summary_failed(release_env, tmp_path):
+    env, log = release_env
+    result, _, _ = run_step(TEXT, "Put the summary at the top of the notes",
+                            env | {"SUMMARY": "", "SUMMARY_RESULT": "failure"}, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "::warning::" in result.stdout
+    assert calls(log) == []
+
+
+def test_publish_step_publishes_the_draft_and_links_it(release_env):
+    env, log = release_env
+    result, _, summary = run_step(TEXT, "Publish the release", env)
+    assert result.returncode == 0, result.stderr
+    assert calls(log)[0] == "gh release edit v1.2.3 --draft=false"
+    assert "https://example.test/releases/v1.2.3" in summary
 
 
 # --- Injection, checkout --------------------------------------------------------
@@ -121,7 +155,8 @@ def test_checkout_does_not_keep_credentials():
     assert len(re.findall(r"persist-credentials: false", TEXT)) == checkouts
 
 
-# --- ci.yml and release-drafter.yml --------------------------------------------
+# --- Other workflows ------------------------------------------------------------
 
-def test_tag_no_longer_publishes_release():
-    assert not has_line(CI, r"^  publish-release:")
+def test_no_other_workflow_publishes_a_release():
+    publishers = [path.name for path in WORKFLOWS.glob("*.yml") if "--draft=false" in path.read_text()]
+    assert publishers == ["rel-prod.yml"]

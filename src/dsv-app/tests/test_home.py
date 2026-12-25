@@ -131,7 +131,6 @@ def test_home_renders_about_card(client):
     assert 'href="https://www.linkedin.com/in/kenneth-yyz" target="_blank" rel="noopener"' in card
     assert '<use href="#icon-linkedin"/>' in card
     assert card.count("(opens in new tab)") == 3
-    assert "(opens in new tab)" in card
     assert "Not affiliated with the City of Toronto." in card
     # sits under Search and Explore
     assert (

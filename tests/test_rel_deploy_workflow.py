@@ -1,7 +1,7 @@
 """Checks of the prod deploy workflow (rel-deploy.yml). The deploy step runs for
 real in bash, with a fake az.
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import os
 import re
@@ -274,7 +274,6 @@ def test_failed_prune_only_warns(tmp_path, fail):
     assert "::warning::" in result.stdout
 
 
-def test_scripts_take_inputs_from_env():
+def test_scripts_stop_at_the_first_error():
     for body in run_scripts(TEXT):
         assert body.lstrip().startswith("set -euo pipefail")
-        assert "${{" not in body

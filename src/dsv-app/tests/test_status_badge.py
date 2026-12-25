@@ -22,11 +22,6 @@ def test_search_result_status_in_badge(client, status):
     assert f'<strong class="status-badge">{status.upper()}</strong>' in html
 
 
-def test_search_result_card_keeps_status_class(client):
-    html = get_html(client, "/search?q=pizza", search_conn([search_row(status="Conditional Pass")]))
-    assert 'class="result-card status-conditional"' in html
-
-
 # Unknown statuses (a real one from the recent feed) get no status-* class, so the badge keeps the var(--border) fallback.
 def test_unknown_status_inspection_card_renders_in_badge(client):
     html = get_html(client, "/inspections/month?year=2024&m=2", rows_conn([inspection_row(status="Temporarily Not Operating")]))

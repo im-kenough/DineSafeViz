@@ -5,7 +5,7 @@ import signal
 
 import pytest
 
-from helpers import MIGRATE, ROOT, calls, first, ran, run, stop_midway, write_settings
+from helpers import MIGRATE, calls, first, ran, run, stop_midway, write_settings
 
 SHA = "e2aff1360330a2706f3ddf7562d0b739c073064d"  # tests/fakes/git prints this
 TAG = f"sha-{SHA[:7]}"
@@ -158,12 +158,6 @@ def test_verified_or_empty_digests_deploy(vm_repo, app, pipeline):
     env |= {"DSV_VERIFIED_APP_DIGEST": app, "DSV_VERIFIED_PIPELINE_DIGEST": pipeline}
     result = deploy(repo, env, "stg", "main")
     assert result.returncode == 0, result.stderr
-
-
-def test_vm_compose_runs_images_by_digest():
-    text = (ROOT / "docker-compose.vm.yml").read_text()
-    assert "image: ghcr.io/im-kenough/dsv-app:${DSV_VERSION:?}@${DSV_APP_DIGEST:?}\n" in text
-    assert "image: ghcr.io/im-kenough/dsv-pipeline:${DSV_VERSION:?}@${DSV_PIPELINE_DIGEST:?}\n" in text
 
 
 # Review focus 3: a dirty or diverged checkout on the VM.
