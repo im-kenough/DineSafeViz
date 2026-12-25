@@ -10,6 +10,8 @@ from loader import split_address
 # PIZZA_PIZZA moved: its newest coordinates win. DOMINOS' newest row has no
 # coordinates, so its pin uses the older row's, but its status and date are
 # the newest row's. REGINOS never has coordinates, so it gets no pin.
+# SUSHI_POKE's newest rows hold values that Postgres can store but no map can
+# show, so its pin uses the oldest row's.
 PIZZA_PIZZA = "001Vo000013QCELIA4"
 DOMINOS = "001Vo000013QltRIAS"
 SUSHI_POKE = "001Vo000013Q25TIAS"
@@ -20,6 +22,8 @@ ROWS = [
     (DOMINOS, "DOMINO'S PIZZA", "1313 King St W None M6K 1G9", "Closed", "2026-01-05", 43.638042, -79.43178),
     (DOMINOS, "DOMINO'S PIZZA", "1313 King St W None M6K 1G9", "Pass", "2026-06-01", None, None),
     (SUSHI_POKE, "SUSHI POKE", "1405 Queen St W None M6K 1M3", "Pass", "2026-09-01", 43.6406, -79.43658),
+    (SUSHI_POKE, "SUSHI POKE", "1405 Queen St W None M6K 1M3", "Pass", "2026-09-02", float("nan"), -79.43658),
+    (SUSHI_POKE, "SUSHI POKE", "1405 Queen St W None M6K 1M3", "Pass", "2026-09-03", 43.6406, float("-inf")),
     (REGINOS, "REGINO'S PIZZA", "1300 Finch Ave W None M3J 3K2", "Pass", "2026-02-02", None, None),
 ]
 
@@ -52,6 +56,11 @@ def test_pin_uses_newest_located_row(map_db):
     assert (by_id[DOMINOS]["latitude"], by_id[DOMINOS]["longitude"]) == (43.638042, -79.43178)
     assert by_id[DOMINOS]["establishment_status"] == "Pass"
     assert str(by_id[DOMINOS]["last_inspected"]) == "2026-06-01"
+
+
+def test_pin_skips_coordinates_that_are_no_position(map_db):
+    [pin] = pins(map_db, ["sushi"])
+    assert (pin["latitude"], pin["longitude"]) == (43.6406, -79.43658)
 
 
 def test_pins_respect_the_limit(map_db, monkeypatch):
