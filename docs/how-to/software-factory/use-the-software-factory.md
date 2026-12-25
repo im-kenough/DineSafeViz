@@ -1,72 +1,65 @@
 # Use the software factory
 
-Turn GitHub issues into merged PRs. The factory specs, builds, reviews and merges each issue. You open the issues and step in when it asks.
+Turn GitHub issues into merged PRs with `/factory` in Claude Code. You write the issues and step in when it asks. For how it works, see [Software factory](../../ref/8-software-factory.md).
 
-## Once per workstation
+## Set up your workstation
 
-- Tools: Docker, `gh auth login`, the repo venv.
-- Reviewer browser tools: `.claude/skills/factory/preview.sh setup`
-- Real data for the browser tests (needs the dev DB: `scripts/deploy.sh dev`):
-  - `make dsv-snapshot`
-  - Saves `~/.cache/dsv-e2e/dinesafe.dump`. The factory won't start jobs without it.
+1. [Set up local testing](../test/local-testing.md#set-up-your-workstation), including the snapshot. The factory doesn't start without it.
+1. Sign in to GitHub: `gh auth login`.
+1. Install the reviewers' browser tools:
 
-## The workflow
+   ```bash
+   .claude/skills/factory/preview.sh setup
+   ```
 
-- **1. You: write the issue**
-  - Open a GitHub issue with the `factory` label.
-  - Put everything the builder needs in the body. See `.claude/rules/github-issues.md`.
-  - Chunks that must go in order: mark "blocked by". The factory honours it.
-  - Titles with `[manual]` or `(tracking)` are skipped. A human does those.
-- **2. You: refresh the backlog**
-  - `python3 .claude/skills/factory/update_backlog.py`
-  - Details: [ref/8-software-factory.md](../../ref/8-software-factory.md#refresh-the-backlog)
-- **3. You: start jobs**
-  - In Claude Code: `/factory next` (one job) or `/factory next 3` (up to 3).
-  - 3 jobs run at once at most. The rest wait.
-  - Or pick issues: `/factory 463 470 471`. They start in that order as slots free up. "Blocked by" still applies.
-  - Every job needs an issue. The job is named after it, like `463-give-grafana-own`.
-- **4. You: watch (optional)**
-  - Start the dashboard: [ref/8-software-factory.md](../../ref/8-software-factory.md#dashboard)
-  - Or ask: `/factory resume`
-  - Both show each job's API cost so far.
-- **5. Factory: does the work (no action)**
-  - Spec, build, four reviews (security, UX, UI, code), then the approver.
-  - A review that asks for changes sends the job back to the builder. Max 2 rounds.
-- **6. Factory: opens the PR and merges (no action)**
-  - Waits for CI and for review threads to be resolved.
-  - Fixes new PR comments from the Claude review bot and you. Comments from anyone else go to `needs-human`.
-  - Squash merges into `main`.
-- **7. You: handle `needs-human`**
-  - See the table below.
+## Build an issue
 
-## When a job stops at `needs-human`
+1. Open an issue with the `factory` label. Put everything the builder needs in its body.
+   - One issue is one PR.
+   - If it has to wait for another issue, mark it as blocked by that one.
+1. In Claude Code, add it to the backlog:
 
-- The dashboard and `/factory resume` show the job id and the reason.
-- Common reasons: it touched gated paths (`.github/`, `infra/`, `deploy/`, `scripts/`, `src/dsv-db/`, Dockerfiles, `docker-compose*.yml`, `requirements*.txt`), the approver was unsure, or reviews still failed after 2 rounds.
+   ```text
+   /factory update
+   ```
 
-| What you decide | Run |
-|---|---|
-| The work is fine, merge it | `/factory approve <job-id>` |
-| It needs changes | `/factory rework <job-id> <what to change>` |
-| A fixable problem stopped it (for example the dev stack was down) | Fix it, then `/factory retry <job-id>`. The job picks up where it stopped |
+1. Start it. Use `next 3` for up to three at once, or name the issues: `/factory 463 470`.
 
-- `<job-id>` is the issue number, like `/factory approve 463`.
-- Before approving, read the PR and the job's files in `factory/jobs/<job-id>/` (`decision.md`, `review-*.md`).
-- Gated paths need your eyes. Review those PRs yourself.
+   ```text
+   /factory next
+   ```
 
-## After it merges
+The factory then writes a spec, builds it, reviews it, opens a PR and merges it. When it's done, it prints the PR and the cost.
 
-- The issue closes through `Closes #N` in the PR.
-- API cost: the done line shows the job's total, like `(API cost $6.50)`.
-  - Breakdown per run and per agent: `factory/jobs/<job-id>/cost.md`
-  - It's an estimate at Claude API prices. Details: [ref/8-software-factory.md](../../ref/8-software-factory.md#job-api-cost)
-- Pull `main` to get the change.
-- A merged job can't be reworked. Open a new issue instead.
+## Watch the jobs
+
+Type `/factory resume`, or open the dashboard:
+
+```bash
+cd factory && python3 -m http.server 8765 -b 127.0.0.1
+```
+
+Then go to `http://127.0.0.1:8765/dashboard.html`. Keep `-b 127.0.0.1`, so that only your machine can reach it.
+
+## Handle a job at needs-human
+
+A job stops there when it changes a [gated path](../../ref/8-software-factory.md#gated-paths), or when the approver is unsure or a step keeps failing. It's then assigned to you on GitHub.
+
+1. Read the PR, and `decision.md` and the reviews in `factory/jobs/<job-id>/`.
+1. Decide:
+
+   | If | Run |
+   | --- | --- |
+   | The work is good | `/factory approve <id>` |
+   | It needs changes | `/factory rework <id> <what to change>` |
+   | Something else stopped it, like Docker being off | Fix that, then `/factory retry <id>` |
+
+You can't rework a merged job. Open a new issue instead.
 
 ## Clean up
 
-- Merged jobs: `/factory clean`
-  - Removes their folders in `factory/jobs/` and their cards on the dashboard.
-  - Each one leaves a line in `factory/merged.md` with its PR and API cost.
-- Dev stack left running: `docker compose down` from the repo root.
-- Leftover test stacks: `make dsv-e2e-clean`. Only when no job is running, since it removes every `dsv-e2e-*` stack.
+| To remove | Run |
+| --- | --- |
+| Merged jobs | `/factory clean` |
+| The dev stack | `docker compose down` |
+| Leftover test stacks, when no job is running | `make dsv-e2e-clean` |

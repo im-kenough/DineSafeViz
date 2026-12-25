@@ -1,63 +1,49 @@
-# How continuous delivery to stg works
+# Check or fix a stg deploy
 
-Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
+Every push to `main` deploys to stg by itself, through the `deploy-stg` job in `.github/workflows/ci.yml`. Use this page to check a deploy, catch up a missed one, or fix a failed one. For how it works, see [About the delivery pipeline](../../explanations/delivery-pipeline.md).
 
-## Trigger
+## Check a deploy
 
-- Every push to `main` that publishes images runs `deploy-stg` after `publish-images`
+1. Wait for `deploy-stg` to finish. Its summary says one of:
+   - `Deploy of ... exit 0`: it worked
+   - `VM off, deploy skipped`: see [Catch up a skipped deploy](#catch-up-a-skipped-deploy)
+   - `A newer commit on main exists`: that commit's own run deploys instead
+2. If `deploy/systemd/` or `infra/ansible/` changed, run `make dsv-vms env=stg01`. A deploy doesn't install those.
+3. From your workstation:
 
-## Target
+   ```bash
+   scripts/piv.sh stg01
+   ```
 
-- Repo variable `CD_TARGET_ENV` picks the stg VM (`stg02` now)
-- Switch to `stg01`:
-  - Settings > Secrets and variables > Actions > Variables > set `CD_TARGET_ENV=stg01`
+   It ends with `result: PASS`. To read the result, see [Verify an environment](../test/verify-an-environment.md).
 
-## How it deploys
+## Catch up a skipped deploy
 
-- OIDC login to Azure
-- Checks the VM power state
-- Verifies that `ci.yml` built and signed both images from this commit (`scripts/verify-images.sh`), and stops if it didn't
-- Azure Run Command runs `scripts/deploy.sh <env> main` as `dsv-vm-admin` on the VM
-  - No SSH, no open ports
+stg01 is [deallocated most nights](../../ref/7-schedules.md), so merges made while it's off aren't deployed.
 
-## VM off, deploy skipped
+1. [Start the VM](vm-power.md).
+2. Rerun the `deploy-stg` job from the newest run on `main`.
 
-- The nightly auto-deallocate turns stg off; see [schedules](../../ref/7-schedules.md)
-- To catch up, either:
-  - Start the VM ([VM power](vm-power.md)) and run `scripts/deploy.sh <env> main` on it
-  - Or re-run the CI run
+## Fix a failed deploy
 
-## Check stg after a deploy
+The job log shows the last 4 KB of output and names the failing services. It leaves out their logs, because the job log is public and those logs hold visitors' addresses and searches. To read them:
 
-- Wait until `deploy-stg` finishes, with the VM on
-- If `deploy/systemd/` or `infra/ansible/` changed, run `make dsv-vms env=<env>`. A deploy doesn't install those
-- From your workstation, run it for the env in `CD_TARGET_ENV`:
+```bash
+ssh vm-dsv-stg01-cac-001
+cd ~/DineSafeViz
+docker compose logs --tail 50 <service>
+```
 
-  ```bash
-  scripts/piv.sh <env>
-  ```
+| Error | Fix |
+| --- | --- |
+| `App not installed on vm-dsv-...` | The VM is new. Run `make deploy-dsv-app env=stg01` once, then rerun the job. |
+| `can't verify that ci.yml built and signed ...` | GitHub or Sigstore may be down. Rerun later. |
+| `... in GHCR, but the verified image is ...` | The image tag changed during the deploy. Rerun the job. |
+| `can't read dsv-dhi-...`, or `can't log in to dhi.io` | Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/stg01.env`, run `infra/scripts/dsv-env.sh stg01 infra/scripts/dsv-put-dhi-login.sh`, then rerun. |
 
-- What you need first, and how to read the result: [Verify an environment](../test/verify-an-environment.md)
+## Deploy to another stg environment
 
-## Reading a failure
+The repository variable `CD_TARGET_ENV` picks the target. It's set to `stg01`.
 
-- The job log shows the last 4 KB of deploy output
-  - It names the failing services, but not their logs: the job log is public,
-    and those logs hold visitors' addresses and searches
-  - To read them, run `docker compose logs --tail 50 <service>` on the VM
-- The line `DSV_DEPLOY_EXIT_<random>=` shows the exit code `deploy.sh` returned
-- `App not installed on vm01-dsv-<env>`: the VM is new and has no repo yet
-  - Run `make deploy-dsv-app env=<env>` once, then re-run the CI run
-
-- `can't verify that ci.yml signed ...`: GitHub or Sigstore may be down. Re-run later
-- `... in GHCR, but the verified image is ...`: `main` moved during the deploy. The newer commit's own run deploys it
-- `can't read dsv-dhi-...` or `can't log in to dhi.io`: the login is missing from the env's Key Vault, or wrong
-  - Fix `DHI_USERNAME` and `DHI_TOKEN` in `~/.config/dsv/<env>.env`
-  - Run `infra/scripts/dsv-env.sh <env> infra/scripts/dsv-put-dhi-login.sh`, then re-run
-- `failed to fetch anonymous token` for `dhi.io`: the first deploy that switches to these images still
-  runs the old `deploy.sh`, which doesn't log in. Nothing changes on the site. Re-run it once.
-
-## Limits
-
-- One deploy at a time: a new one is queued, not cancelled
-- Run Command runs for at most 90 minutes
+1. Open **Settings** > **Secrets and variables** > **Actions** > **Variables**.
+2. Set `CD_TARGET_ENV` to another stg environment, such as `stg02`. The job refuses anything that isn't stg.

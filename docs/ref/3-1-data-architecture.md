@@ -1,163 +1,124 @@
 # Data architecture
 
-This page gives a high-level view of how DineSafeViz stores, moves, and serves
-DineSafe inspection data.
+How inspection data gets from Toronto Open Data to the site. For why it works this way, see [About the data design](../explanations/data-design.md).
 
-## Overview
+```mermaid
+flowchart LR
+    toronto["Toronto<br/>Open Data"] -- ingest --> blob[("Raw zone<br/>Azure Blob<br/><i>bronze</i>")]
+    blob -- "seed or refresh" --> db[("Postgres<br/><i>silver</i>")]
+    db --> app["Web pages"]
+    db --> grafana["Inspections<br/>dashboard"]
+```
 
-The key data-related tasks of DineSafeViz are to:
-1. Perform initial ingest of raw datasets from the Toronto Open Data Portal (TODP)
-2. Perform periodic checks to download updated data from the TODP
-3. Convert raw data into finished inspection reports and dashboards
+| Layer | Holds | Where |
+| --- | --- | --- |
+| Bronze, the raw zone | Files exactly as Toronto published them | Azure Blob container `dinesafe` |
+| Silver | Clean rows, without duplicates | Postgres tables `inspections` and `establishment_search` |
 
-The application needs to handle:
-1. Fresh application deployment
-2. Application redeployment
+## Pages in this section
 
-## Medallion architecture
-
-DineSafeViz adapts the
-[medallion architecture](https://learn.microsoft.com/azure/databricks/lakehouse/medallion), sorting data into layers, with each layer more refined.
-
-| Medallion layer | Function                                  | DineSafeViz Component                                                                   |
-| --------------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| Bronze          | Raw data, exactly as the source sent it   | Azure Blob container `dinesafe`, the *raw zone*                                     |
-| Silver          | Cleaned, validated, de-duplicated rows    | Postgres container `inspections` table, the *serving zone*                              |
-| Gold            | Aggregated, ready for a specific consumer | Not stored. The app and the inspections dashboard (Grafana) aggregate on page read |
-
-Modifications:
-
-- **Two stored layers, not three.** Silver and gold share one Postgres
-  database. At about 508,000 rows, query-time aggregation is fast enough, so a
-  separate gold table isn't needed.
-- **ETL, not ELT.** Lakehouses usually transform data inside the platform that
-  stores it. DineSafeViz transforms data in the `dsv-pipeline` container, then
-  loads finished rows into Postgres. Postgres never transforms data.
+| Topic | Page |
+| --- | --- |
+| The source files | [Data sources](3-2-data-sources.md) |
+| Tables, indexes and roles | [Database schema](3-3-database.md) |
+| How CSV columns become database columns | [Data mapping](3-4-data-mapping.md) |
+| The three pipelines | [Ingest](3-5-datapipe-ingest.md), [seed](3-6-datapipe-seed.md), [refresh](3-7-datapipe-refresh.md) |
+| What reads the data | [Data readers](3-10-data-readers.md), [inspection pages](3-8-data-inspect-reports.md), [dashboard](3-9-data-inspect-analytics.md), [search](3-11-search.md) |
 
 ## Pipelines
 
-There are three pipelines: `ingest`, `seed`, and `refresh`. The timer, a
-deploy, or an operator starts them.
+The code is in `src/dsv-pipeline/`.
 
-All three run from `scripts/pipeline.sh <env> <command>`. It gets a storage
-token on the host, then starts the one-shot `dsv-pipeline` container, which
-runs `pipeline.py <command>`. The command decides which pipelines run:
+| Pipeline | From → to | Runs when |
+| --- | --- | --- |
+| [Ingest](3-5-datapipe-ingest.md) | Toronto → raw zone | Toronto has a newer file |
+| [Seed](3-6-datapipe-seed.md) | Raw zone → Postgres, every row | The table is empty, or the raw zone has a new historical folder |
+| [Refresh](3-7-datapipe-refresh.md) | Raw zone → Postgres, recent rows | The newest recent file isn't loaded yet |
 
-| Command  | Runs                                         | Started by                                    |
-| -------- | -------------------------------------------- | --------------------------------------------- |
-| `run`    | `ingest`, then the load step, then freshness | `dsv-pipeline.timer` → `dsv-pipeline.service` |
-| `load`   | The load step: `seed`, `refresh`, or skip    | `scripts/deploy.sh`, on every deploy          |
-| `ingest` | `ingest` only                                | An operator, by hand                          |
+## Commands
 
-The load step picks `seed` or `refresh` on its own, from the state of the
-database:
+Everything runs through `scripts/pipeline.sh <env> <command>`, which starts the `dsv-pipeline` container once.
 
-| Pipeline  | From → to        | Contacts TODP? | Runs when                     | Code                                        |
-| --------- | ---------------- | ----------------- | ----------------------------- | ------------------------------------------- |
-| `ingest`  | Toronto → bronze | Yes               | `run` or `ingest`             | `data.py: ingest`                           |
-| `seed`    | Bronze → silver  | No                | Load step, table is empty or Blob has a new historical folder | `pipeline.py: load` → `loader.py: seed`    |
-| `refresh` | Bronze → silver  | No                | Load step, newest file in Blob not loaded yet (or `--force`) | `pipeline.py: load` → `loader.py: refresh` |
+| Command | Does | Started by |
+| --- | --- | --- |
+| `run` | Ingest, load, then fail if the newest data is over 10 days old | `dsv-pipeline.timer`, on [weekday mornings](7-schedules.md) |
+| `load` | Seed, refresh or skip. Never contacts Toronto | `scripts/deploy.sh`, on every deploy |
+| `ingest` | Ingest only | You |
 
-All code paths are under `src/dsv-pipeline/`.
+| Flag | With | Does |
+| --- | --- | --- |
+| `--force` | `ingest`, `run` | Downloads the recent file even if it isn't newer |
+| `--force` | `load` | Loads the newest file even if it's already loaded |
+| `--historical` | `ingest`, `run` | Downloads the historical files again. The next load then seeds |
 
-In `run`, each step only starts if the one before it succeeded. If ingest
-fails, the load and the freshness check don't run.
+A step starts only if the one before it worked. To run these by hand, see [Refresh the data](../how-to/data/refresh-the-data.md).
 
-### Ingest: pull data into the bronze layer
+### Load decision
 
-The `ingest` pipeline copies new files from Toronto Open Data to the raw zone
-in Azure Blob Storage. It never touches the database.
+`load` picks what to do from the state of the database:
 
-- Runs from the timer's `run`, or by hand with `pipeline.sh <env> ingest`.
-  Deploys never ingest, and only stg and prod can ingest.
-- Downloads only when Toronto has a newer file, validates every file, and
-  uploads to a new timestamped folder. It keeps the newest 30 recent
-  folders.
+```mermaid
+flowchart LR
+    start([load]) --> lock["Wait for any<br/>other load"]
+    lock --> empty{"Table empty, or new<br/>historical folder?"}
+    empty -- yes --> seed["Seed"]
+    empty -- no --> cur{"Newest file<br/>already loaded?"}
+    cur -- yes --> skip(["Skip"])
+    cur -- "no, or --force" --> refresh["Refresh"]
+    seed --> commit["Log it in load_log,<br/>commit"]
+    refresh --> commit
+```
 
-For details, see [Ingest pipeline](datapipe-ingest.md).
+It compares file paths with `load_log`, not file contents.
 
-### Seed: initial full load of the silver layer
+## What happens on each event
 
-The `seed` pipeline fully loads the `inspections` table from the raw zone.
-The load step runs it whenever the table is empty, so a fresh deployment
-triggers a seed. It also reseeds when Blob has a newer complete historical
-folder than the last seed used.
+| Event | Raw zone | Postgres |
+| --- | --- | --- |
+| First deploy, raw zone filled | Read | Schema created, then seeded |
+| First deploy, raw zone empty | n/a | Schema created, then the deploy fails |
+| Later deploy | Read | Migrations run, then seed, refresh or skip |
+| Timer | New folder, if Toronto has new data | Migrations run, then seed, refresh or skip |
+| Container restart | Unchanged | Unchanged |
+| Database volume deleted | Unchanged | The next deploy seeds it |
 
-- Empties the table, then loads the historical data up to the start of the
-  recent CSV, then the recent CSV, in one transaction. If it fails, the table
-  keeps the rows it had.
-- Holds one CSV's rows at a time, so a full seed peaks at about 133 MiB.
-- Needs a filled raw zone: ingest before the first deploy.
-
-For details, see [Seed pipeline](datapipe-seed.md).
-
-### Refresh: keep the silver layer current
-
-The `refresh` pipeline replaces the recent rows with the newest recent file.
-The timer runs it on weekday mornings, right after ingest, and every redeploy
-runs it too.
-
-- Replaces only the recent window: every row on or after the earliest
-  `inspection_date` in the newest recent CSV. Older rows are never touched
-  again.
-- The swap is atomic. Visitors see the old data until `COMMIT`, and any
-  failure leaves the last good load in place.
-- If the newest blob is already loaded, the load step skips.
-
-For details, see [Refresh pipeline](datapipe-refresh.md).
-
-## Operational events
-
-What happens to each layer when you deploy, redeploy, or restart the app?
-
-Deploys, redeploys, and restarts don't add layers. They're events that run
-some of the pipelines, or none. Deploys never contact Toronto Open Data: they
-only load from the raw zone.
+If a later deploy can't load, it prints a warning and the site keeps the data it has.
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> When setting up a new stg or prod environment, you must ingest before the first deploy.
-> Run `scripts/pipeline.sh <env> ingest`, then `scripts/deploy.sh`. dev
-> loads from stg's raw zone, so stg must be ingested first.
+> On a new stg or prod environment, fill the raw zone before the first deploy: `scripts/pipeline.sh <env> ingest`. See [Build an environment](../how-to/iac/build-an-environment.md).
 
-| Event                          | Bronze (Blob)                 | Silver (Postgres)                                                            |
-| ------------------------------ | ----------------------------- | ---------------------------------------------------------------------------- |
-| First deploy, empty raw zone   | Untouched                     | Schema created. The load fails, and the deploy fails with an empty database. |
-| First deploy, raw zone filled  | Read only                     | Schema created, then **seed**.                                               |
-| Redeploy                       | Read only                     | Migrations rerun. Then **seed** if Blob has a new historical folder, **refresh** if it has a newer recent file, otherwise skip. |
-| Restart or `docker compose up` | Untouched                     | Untouched. The pipeline isn't started by `up`.                               |
-| Scheduled run                  | New folder if Toronto changed | **Seed**, **refresh**, or skip, then the staleness check.                    |
-| Database volume destroyed      | Untouched                     | Lost. The next deploy is a first deploy, so it seeds from the raw zone.      |
+## Environments
 
-- On every deploy, `deploy.sh` applies `init.sql` and the migrations, then runs
-  the load step. Every load applies them too, so they must be idempotent.
-- If a redeploy's load fails, the deploy prints a warning and the site keeps
-  serving the data it already has.
-- If the timer fires during a deploy, the load lock makes one load wait for the
-  other. The second load then finds the file already in `load_log` and skips.
+| | dev | stg | prod |
+| --- | --- | --- | --- |
+| Raw zone | stg's, read-only | `stdsvstg01cac001` | `stdsvprod01cac001` |
+| Commands | `load` | All | All |
+| Timer | No | Yes | Yes |
+| Signs in to storage as | Your `az login` | The VM's managed identity | The VM's managed identity |
+| Pipeline image | Built from `src/` | `sha-<commit>` from GHCR | `X.Y.Z` from GHCR |
 
-For details, see [Seed pipeline](datapipe-seed.md) and
-[Refresh pipeline](datapipe-refresh.md).
+## Access
 
-## Known limits
+| From → to | Identity | Rights |
+| --- | --- | --- |
+| Pipeline → raw zone, on a VM | Managed identity `id-dsv-<env>-cac-001` | Storage Blob Data Contributor on the container |
+| Pipeline → raw zone, on dev | You | Storage Blob Data Reader on stg's container |
+| Pipeline → Postgres | `dinesafe_migrator` | Select, insert and delete |
 
-These limits follow from the design. They matter most while you're changing
-the pipeline in stg.
+- `pipeline.sh` gets a storage token for each run, passes it as a file only you can read, and deletes it afterwards.
+- Storage allows only Entra ID sign-in, from the VM's subnet and the operator's home IP address. See [Azure resources](6-azure-resources.md).
 
-- **Transform changes don't reach historical rows.** A refresh only replaces
-  the recent window. If you change the transform, rows before the recent
-  CSV's earliest date (currently November 10, 2023) keep the old logic. To
-  reprocess everything, reseed: run `pipeline.sh <env> ingest --historical`,
-  or destroy the database volume and redeploy.
-- **No down migrations.** Migrations only move forward. Rolling back to an
-  older image runs old code against the newer schema.
-- **Limited replay window.** The raw zone keeps the newest 30 recent folders,
-  so you can't rebuild from a recent file older than that.
-- **Environments can differ.** stg and prod each ingest on their own, and dev
-  reads stg's raw zone. Before you compare environments, check `load_log` in
-  each one.
+## Failures
 
-## Out of scope
+A failed run never breaks the site: it keeps the last good data.
 
-Disaster recovery isn't covered yet. The raw zone can rebuild the database,
-but losing the storage account itself has no recovery plan.
+| Failure | Result |
+| --- | --- |
+| Toronto is down, or a file fails its checks | Nothing is uploaded or loaded |
+| Storage can't be reached | Nothing is loaded |
+| A load fails partway | Rolled back |
+| The newest data is over 10 days old | Loaded, but the run is marked failed |
+| A run takes over 30 minutes | systemd stops it. Rolled back |
+
+Nothing alerts you to a failed run. It shows only as a failed `dsv-pipeline.service`, in its log, and in [`piv.sh`](../how-to/test/verify-an-environment.md).

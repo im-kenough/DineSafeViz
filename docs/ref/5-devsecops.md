@@ -1,144 +1,104 @@
-# DevSecOps
+# Security controls
 
-This page maps the security controls in DineSafeViz to each stage of the
-delivery lifecycle, and flags the known gaps. For how the workflows run, see
-[Continuous integration](4-ci.md).
+Every security check and control, by delivery stage, with the known gaps. All the tools are free.
 
-## Overview
-
-Security checks run at every stage from commit to production. Each stage
-blocks only on serious, fixable problems and reports everything else to
-**Security > Code scanning**. All the tools are free.
+- For how the workflows run, see [Continuous integration](4-ci.md).
+- For why the pipeline is built this way, see [About the delivery pipeline](../explanations/delivery-pipeline.md).
 
 ```mermaid
 flowchart LR
-    code[Code<br/>gitleaks hook] --> pr[Pull request<br/>lint, SAST, SCA,<br/>secrets, IaC]
-    pr --> build[Build<br/>Trivy image gate]
-    build --> release[Release<br/>GHCR, draft release]
-    release --> deploy[Deploy<br/>deploy.sh, Key Vault]
-    deploy --> operate[Operate<br/>rescans, patching]
-    operate -.->|new CVEs| pr
+    code["<b>Code</b><br/>gitleaks hook,<br/>push protection"] --> pr["<b>Pull request</b><br/>lint, SAST, SCA,<br/>secrets, IaC, tests"]
+    pr --> build["<b>Build</b><br/>Trivy image gate,<br/>SBOM"]
+    build --> release["<b>Release</b><br/>signed images,<br/>locked tags"]
+    release --> deploy["<b>Deploy</b><br/>verified signatures,<br/>approval for prod"]
+    deploy --> operate["<b>Operate</b><br/>weekly rescans,<br/>OS patching"]
+    operate -. new vulnerabilities .-> pr
 ```
+
+Each stage blocks only on serious problems you can fix. Everything else is reported in **Security > Code scanning**.
 
 ## Code
 
-Controls that run on your machine and on the repository itself, before CI.
-
-| Control                    | Tool                                     | Blocks?                  |
-| -------------------------- | ---------------------------------------- | ------------------------ |
-| Secrets in staged changes  | gitleaks (`.pre-commit-config.yaml`)     | Yes, the commit          |
-| Secrets in pushes          | GitHub secret scanning + push protection | Yes, the push            |
-| Changes to `main`          | `force-pr-force-checks` ruleset          | Yes, needs a PR + checks |
-| History rewrites, deletion | `do-not-del` ruleset                     | Yes                      |
-| Moving, deleting `v*` tags | `protect-release-tags` ruleset           | Yes, for everyone        |
-| Vulnerability reports      | Private vulnerability reporting          | n/a                      |
-
-**Gaps:**
-
-- The pre-commit hook is opt-in. Each clone needs `pre-commit install`. CI
-  rescans the history, so a skipped hook fails later, at the PR.
-- The Packer seed VM's SSH password is committed in
-  `infra/archived/rug/packer/ubuntu-seed.pkr.hcl`. It's accepted in `.gitleaksignore`.
-- There's no `SECURITY.md` telling reporters how to report a vulnerability.
-- Secret scanning for non-provider patterns is off.
+| Control | Tool | Blocks |
+| --- | --- | --- |
+| Secrets in staged changes | gitleaks and `detect-private-key` pre-commit hooks | The commit |
+| Terraform state, plans and secret `.tfvars` files | `.gitignore`, and a pre-commit hook that also stops forced adds | The commit |
+| Secrets in pushes | GitHub secret scanning with push protection | The push |
+| Changes to `main` | `force-pr-force-checks` ruleset | Anything but a PR with passing checks |
+| Rewriting or deleting `main` | `do-not-del` ruleset | Always |
+| Moving or deleting `v*` tags | `protect-release-tags` ruleset | Always, for everyone |
+| Vulnerability reports | Private vulnerability reporting | n/a |
 
 ## Pull request
 
-Every PR runs these checks. The `CI` workflow's `Lint`, `Test`,
-`Dependency review`, and `Build and scan` checks are required by the
-ruleset, and CodeQL results are required through its code scanning rule.
-
-| Practice         | Tool                                  | Blocks on                                     |
-| ---------------- | ------------------------------------- | --------------------------------------------- |
-| Lint + SAST      | Ruff with Bandit rules                | Any finding                                   |
-| SAST             | CodeQL (Python, Actions)              | `high` or higher security alerts              |
-| Secrets          | gitleaks, full git history            | Any finding not in `.gitleaksignore`          |
-| SCA              | Dependency review                     | A new `high` or `critical` dependency         |
-| IaC              | Trivy config (Terraform, Dockerfiles) | `CRITICAL` (all severities reported on push)  |
-| Dockerfiles      | hadolint                              | Warnings and errors                           |
-| Workflows        | actionlint, zizmor                    | Any finding                                   |
-| Shell, YAML      | shellcheck, yamllint                  | Any finding                                   |
-| Tests            | pytest                                | Any failure                                   |
-
-**Gaps:**
-
-- Trivy config doesn't scan the Packer templates, the Ansible playbooks, or
-  the Compose files.
-- DAST (OWASP ZAP baseline, `dast.yml`) is passive only and isn't a required
-  check yet. See [Testing](9-testing.md#dast-owasp-zap).
+| Practice | Tool | Blocks on |
+| --- | --- | --- |
+| Lint and SAST | Ruff with Bandit rules | Any finding |
+| SAST | CodeQL (Python, Actions) | Errors, and `high` or higher security alerts |
+| Secrets | gitleaks, full git history | Any finding not in `.gitleaksignore` |
+| SCA | Dependency review | A new dependency with a `high` or `critical` advisory |
+| IaC | Trivy config | `CRITICAL` |
+| Dockerfiles | hadolint | Warnings and errors |
+| Workflows | actionlint, zizmor | Any finding |
+| Shell and YAML | shellcheck, yamllint | Any finding |
+| Tests | pytest, browser tests | Any failure |
+| DAST | [OWASP ZAP baseline](9-testing.md#dast-owasp-zap) | Nothing. A failed scan shows on the PR, but isn't required |
+| AI security review | [Claude](../explanations/ai-usage-and-guardrails.md) | Nothing. Comments only |
 
 ## Build
 
-`ci.yml` builds each owned image, scans it, and pushes that same image. It
-never rebuilds between the scan and the push.
-
-| Practice              | Tool                                      | Blocks on                       |
-| --------------------- | ----------------------------------------- | ------------------------------- |
-| Image vulnerabilities | Trivy image scan                          | Fixable `CRITICAL`              |
-| Pinned dependencies   | SHA-pinned actions, digest-pinned images  | n/a                             |
-| Least privilege       | Per-job `permissions`, no persisted token | n/a                             |
-| Smaller attack surface | `pip` removed from `dsv-pipeline`        | n/a                             |
-| SBOM                  | Syft, SPDX JSON, without maintainers' names and emails | n/a                |
-
-**Gap:** the hadolint and gitleaks images are pinned by digest outside
-Dependabot's reach, so they're bumped by hand.
+| Practice | How |
+| --- | --- |
+| Image vulnerabilities | Trivy fails the build on a `CRITICAL` that has a fix |
+| Same image all the way | CI pushes the image it scanned. It never rebuilds in between |
+| Pinned dependencies | Actions by commit SHA, images by digest, Python packages by hash |
+| Least privilege | Permissions are set per job. Checkouts don't keep the git token |
+| Smaller attack surface | `pip` is removed from both images. Upstream images are [hardened](20-dependencies.md#container-images) |
+| SBOM | Syft lists every package, without the maintainers' names and emails |
 
 ## Release
 
-A `v*` tag publishes images and the draft release, but only after lint, the
-secret and IaC scans, tests, and both image scans pass. That holds even for a tag on a commit that never
-went through a PR.
-
-| Practice           | Tool                                  |
-| ------------------ | ------------------------------------- |
-| Gated publish      | `ci.yml` `publish-images` needs `lint`, `secret-scan`, `iac-scan`, `test`, and `build-scan` |
-| Release tags       | `X.Y.Z` is pushed once, never replaced; no `latest` |
-| Signed images      | `actions/attest` signs each image's build provenance and SBOM, before `X.Y.Z` is pushed |
-| Release notes      | Release Drafter                       |
+| Practice | How |
+| --- | --- |
+| Gated publish | Images publish only after lint, the secret and IaC scans, tests and image scans pass |
+| Fixed versions | `X.Y.Z` is pushed once and never replaced. There's no `latest` tag |
+| Signed images | `actions/attest` signs each image's provenance and SBOM |
 
 ## Deploy
 
-- **stg:** `ci.yml` deploys every push to `main`, by running
-  `scripts/deploy.sh` on the VM through Azure Run Command.
-- **prod:** `rel-deploy.yml` snapshots the OS disk, then does the same for a
-  release tag. It starts only after the `prod01` environment's reviewer
-  approves the run.
-
-| Practice              | Tool                                                     |
-| --------------------- | -------------------------------------------------------- |
-| Secrets at runtime    | Azure Key Vault, read by `fetch-secrets.sh` into `.env`  |
-| Artifact check        | `deploy.sh` stops if either image is missing from GHCR, then runs both by digest |
-| Signature check       | `verify-images.sh` stops both workflows unless `ci.yml` built and signed both images from the commit being deployed; `deploy.sh` then runs only the verified digests |
-| Approved commit       | The prod approval is for one commit on `main`; `deploy.sh` stops if the tag names another |
-| Azure login from CI   | OIDC, no stored keys; the login reaches one env's VMs only, and prod needs approval |
-| Rotated passwords     | Every deploy sets the database and Grafana admin passwords from Key Vault |
-| No inbound ports      | Cloudflare Tunnel; the Compose stack publishes no ports  |
-| Host hardening        | `infra/az/harden-vm.sh` (SSH keys only, ufw, sysctls)    |
-
-**Gaps:**
-
-- Running `deploy.sh` by hand on a VM skips verification. So does an Ansible
-  deploy.
-- Only the provenance is verified at deploy time, not the SBOM.
-- Versions up to 0.9.0 aren't signed. `rel-deploy.yml` deploys them with a
-  warning.
+| Practice | How |
+| --- | --- |
+| Signature check | `scripts/verify-images.sh` stops the deploy unless `ci.yml` built both images from the commit being deployed |
+| Exact images | `scripts/deploy.sh` runs images by digest |
+| Approved commit | A prod approval covers one commit on `main`. The deploy stops if the tag names another |
+| Azure login from CI | OIDC, with no stored keys. Each login reaches one environment's VMs. See [Azure resources](6-azure-resources.md) |
+| Secrets at runtime | Read from Key Vault into `.env` on every deploy |
+| Rotated passwords | Every deploy sets the database and Grafana admin passwords from Key Vault |
+| No inbound web ports | Visitors arrive through Cloudflare Tunnel |
+| Host hardening | Ansible role `infra/ansible/roles/hardening`: SSH keys only, one admin user, ufw, kernel settings, idle logout |
+| Container hardening | Non-root, read-only, no capabilities, separate networks. See [App architecture](2-app-architecture.md#container-hardening) |
 
 ## Operate
 
-Controls that keep running after a release.
+| Practice | How |
+| --- | --- |
+| New vulnerabilities in images | `rescan-images.yml`, weekly: Trivy, plus Grype for the `dhi.io` images |
+| New vulnerabilities in dependencies | Dependabot alerts and security updates |
+| Dependency updates | Dependabot, weekly. See [Dependencies](20-dependencies.md) |
+| Repeat code and IaC scans | `code-scanning.yml`, weekly |
+| OS patches | Azure Update Manager, weekly. See [Scheduled jobs](7-schedules.md) |
 
-| Practice                   | Tool                                               |
-| -------------------------- | -------------------------------------------------- |
-| New CVEs in shipped images | `rescan-images.yml`, weekly rescans to code scanning: Trivy, and Grype for the `dhi.io` images |
-| New CVEs in dependencies   | Dependabot alerts and security updates             |
-| Dependency freshness       | Dependabot version updates, 7-day cooldown         |
-| Recurring SAST, IaC        | `code-scanning.yml`, weekly                        |
-| OS patches                 | Azure Update Manager                               |
+## Known gaps
 
-**Gaps:**
-
-- No runtime monitoring or alerting. The containers have health checks, but
-  nothing notifies you when one fails, and the inspections dashboard
-  (Grafana) shows data, not system health.
-- Findings below each gate are report-only. Review
-  **Security > Code scanning** after each weekly rescan.
+- **Code**
+  - Each clone needs `pre-commit install`. If you skip it, CI still catches a secret, but only after the push.
+  - There's no `SECURITY.md` that tells people how to report a vulnerability.
+  - Secret scanning for non-provider patterns is off.
+- **Build:** some pinned images are [bumped by hand](20-dependencies.md#what-dependabot-doesnt-update).
+- **Deploy**
+  - Running `deploy.sh` on a VM, or `make deploy-dsv-app`, skips the signature check.
+  - The deploy checks the provenance, not the SBOM.
+  - Versions up to 0.9.0 aren't signed. `rel-deploy.yml` deploys them with a warning.
+- **Operate**
+  - There's no monitoring or alerting. Nothing tells you when a health check fails.
+  - Findings below each gate are only reported. Review **Security > Code scanning** after each weekly rescan.

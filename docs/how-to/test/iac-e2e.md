@@ -1,51 +1,21 @@
-# Run the IaC end-to-end test on stg02
+# Run the infrastructure test on stg02
 
-`make dsv-iac-e2e` builds stg02 from nothing on real Azure, deploys the app,
-checks it, then destroys it. It proves an IaC change works before it reaches
-stg01 or prod.
+`make dsv-iac-e2e` builds `stg02` from nothing on real Azure, deploys the app, tests it, then destroys it. It proves an infrastructure change works before it reaches `stg01` or `prod01`.
 
-## What it does
+<!-- prettier-ignore -->
+> [!NOTE]
+> This costs about $0.10 to $0.25 CAD a run. A `stg02` that's left running after a failure costs about $0.30 CAD a day.
 
-Each step is one log file. In order:
+## When to run it
 
-1. `allow-home-ip`: lets your home IP (`TF_VAR_home_ip`) through the Terraform state's firewall.
-2. `check-gone`: checks stg02 is empty. If not, destroys the leftovers first. If the check itself fails (missing settings, failed sign-in), the run stops and destroys nothing.
-3. `dsv-infra`: builds the Azure resources and the Cloudflare tunnel.
-4. `dsv-vms`: builds the VMs and sets them up with Ansible.
-5. `deploy-dsv-app`: deploys the app.
-6. `rerun-dsv-vms`: runs `dsv-vms` again. Must report `changed=0`.
-7. `rerun-deploy-dsv-app`: runs `deploy-dsv-app` again. Must report `changed=0`.
-8. `secrets`: checks no Terraform state holds a secret value.
-9. `browser-tests`: runs `tests/e2e` against `https://stg02.dinesafeviz.com`. The search and establishment tests are skipped for now: search times out on stg02's 1 GiB VM right after a deploy. They still run locally (`make dsv-e2e`).
-10. `destroy-dsv-vms`, then `destroy-dsv-infra`: destroys stg02.
-11. `confirm-gone`: checks nothing is left.
-
-- A passed run always destroys stg02.
-- A build starts at least 5 min after the last destroy (by a run or by clean), so Azure can finish deleting. Set `DSV_IAC_E2E_RECREATE_WAIT` (seconds) to change it.
-- A failed or stopped run never destroys stg02: the half-built env is the evidence.
-
-## When it runs
-
-- Only when one of these is true:
-  - the issue or PR has the `iac-e2e` label
-  - the user asks for it
-- Every other IaC change gets `make dsv-check` (free, no Azure).
-
-## Cost
-
-- About $0.10–0.25 CAD a run (billed in CAD).
-- A kept env (after a failed or stopped run) costs about $0.30 CAD a day until you clean it.
+Only when the issue or PR has the `iac-e2e` label, or when the owner asks. For every other infrastructure change, run `make dsv-check`, which is free.
 
 ## Before the first run
 
-Once per workstation, in this order:
+Once per workstation:
 
-1. `~/.config/dsv/stg02.env`: the settings file. See [Build a DineSafeViz environment](../iac/build-an-environment.md).
-2. `infra/terraform/dsv/envs/stg02/backend.hcl`: the backend file, from `infra/terraform/dsv/envs/backend.hcl.example`. Same guide.
-   - Both files are gitignored. Never commit them.
-3. `make dsv-tools`: installs Ansible and its collections.
-
-- `make dsv-iac-e2e` installs the browser test tools itself, before it builds anything.
+1. Create `~/.config/dsv/stg02.env` and `infra/terraform/dsv/envs/stg02/backend.hcl`. See [Build an environment](../iac/build-an-environment.md#before-you-begin). Never commit them.
+1. Install Ansible: `make dsv-tools`.
 
 ## Run it
 
@@ -53,52 +23,53 @@ Once per workstation, in this order:
 make dsv-iac-e2e
 ```
 
-- One run at a time: a lock file (`~/.cache/dsv-iac-e2e/lock`) makes a second run wait.
-  - It waits up to 90 min, then gives up with exit 4.
+Only one run can go at a time. A second one waits for up to 90 minutes.
 
-| Exit | Means |
-|---|---|
-| `0` | Passed. stg02 built, tested and destroyed |
-| `1` | A step failed. stg02 is kept |
-| `2` | Bad arguments to `infra/scripts/iac-e2e.sh` |
-| `4` | Lock timeout: another run still holds the lock |
-| `130` | Stopped (Ctrl-C). stg02 is kept |
+| Exit code | Meaning | `stg02` is |
+| --- | --- | --- |
+| 0 | Passed | Destroyed |
+| 1 | A step failed | Kept, so you can debug it |
+| 2 | Wrong usage | Unchanged |
+| 4 | Another run still holds the lock | Unchanged |
+| 130 | You stopped it with Ctrl+C | Kept |
 
-## A failed run
+## Clean up after a failed run
 
-- The run names the failed step and its log folder.
-- Logs: `~/.cache/dsv-iac-e2e/logs/<UTC time>/NN-<step>.log`
-  - `<UTC time>` looks like `20261130T052400Z`. `NN` is the step number.
-  - Browser test screenshots: `<log folder>/browser`
-  - Logs are for your user only (`umask 077`).
-- stg02 is kept, and costs money until it's gone. When you're done debugging:
+1. Read the log of the step that failed, in `~/.cache/dsv-iac-e2e/logs/<UTC time>/`. Browser screenshots are in its `browser` folder.
+1. When you're done, destroy `stg02`:
 
-  ```bash
-  make dsv-iac-e2e-clean
-  ```
+   ```bash
+   make dsv-iac-e2e-clean
+   ```
 
-  - It destroys whatever stg02 has, then checks it's gone.
+## What it does
 
-## Safety
+```mermaid
+flowchart LR
+    clean["Destroy any<br/>leftovers"] --> build["Build:<br/>dsv-infra,<br/>dsv-vms"]
+    build --> deploy["Deploy<br/>the app"]
+    deploy --> rerun["Run both again:<br/>nothing may<br/>change"]
+    rerun --> test["Check state for<br/>secrets, run<br/>browser tests"]
+    test --> destroy["Destroy, then<br/>check it's gone"]
+```
 
-- stg02 only. Nothing can change the env, not even `env=stg01` in your shell.
-- Don't change stg02 by hand. The next run wipes it.
-- A Claude guard hook for this test is planned in #440.
-- Never test against `https://dinesafeviz.com`.
-- The `secrets` check names a leaked secret, never its value.
+- It only ever touches `stg02`, whatever `env` is set to in your shell. Don't change `stg02` by hand: the next run wipes it.
+- If it can't tell whether `stg02` is empty, it stops and destroys nothing.
+- It waits at least 5 minutes after the last destroy, so that Azure can finish. To change that, set `DSV_IAC_E2E_RECREATE_WAIT`, in seconds.
+- It skips the search and restaurant tests. Right after a deploy, search has timed out on `stg02`'s 1 GiB VM. `make dsv-e2e` still runs them.
 
-## Checks on any env
+## Check the state of any environment
 
-The read-only checks the test uses work on any env. They change nothing.
+The test's own checks are read-only and work on every environment:
 
 ```bash
 infra/scripts/dsv-env.sh <env> infra/scripts/dsv-state-check.sh empty|gone|secrets
 ```
 
-- Exit codes: `0` clean, `10` found something (leftovers or a leak), anything else means the check couldn't run.
-
 | Check | Passes when |
-|---|---|
-| `empty` | No stack's state holds a resource |
-| `gone` | `empty` passes and the env's resource group doesn't exist |
-| `secrets` | No stack's state holds a Key Vault secret value or a storage account key |
+| --- | --- |
+| `empty` | No Terraform state holds a resource |
+| `gone` | `empty` passes, and the resource group doesn't exist |
+| `secrets` | No Terraform state holds a secret value. A failure names the secret, not its value |
+
+Exit code 0 means clean, 10 means it found something, and anything else means it couldn't check.

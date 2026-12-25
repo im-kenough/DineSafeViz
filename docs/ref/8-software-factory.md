@@ -1,61 +1,77 @@
 # Software factory
 
-Local tools for the software factory (`/factory`). To use the factory, see
-[how-to/software-factory/use-the-software-factory.md](../how-to/software-factory/use-the-software-factory.md).
+The parts of the `/factory` command: its loop, commands, files and limits. To use it, see [Use the software factory](../how-to/software-factory/use-the-software-factory.md).
 
-## Refresh the backlog
+It turns a GitHub issue into a merged PR. It runs in Claude Code on the owner's workstation. Its code is in `.claude/skills/factory/`, which is kept in a private repo.
 
-Adds new open GitHub issues to `factory/backlog.md`.
-
-```
-python3 .claude/skills/factory/update_backlog.py
-```
-
-- Run it from the repo root. Needs `gh auth login` done once.
-- Which issues it adds:
-  - Open issues with the `factory` label.
-  - Lowest number first, at the end of the file.
-- What it leaves alone:
-  - Issues already on a backlog line (ticked or not). Running it twice adds nothing twice.
-  - Titles with `[manual]` or `(tracking)`. It prints them so you see what a human must do.
-- It never moves or edits lines already in the file.
-- `/factory` never runs it for you. Run it after you open or change issues.
-- Then `/factory next` picks the first unticked line.
-
-## Dashboard
-
-A read-only web page that shows each factory job moving through the loop.
-It reads `factory/board.json` and `factory/backlog.md`, and refreshes itself.
-
-### Start it
-
-```
-cd factory && python3 -m http.server 8765 -b 127.0.0.1
+```mermaid
+flowchart TB
+    issue(["Issue"]) --> spec["Write a spec"]
+    spec --> build["Build and test"]
+    build --> review{"4 reviews: security,<br/>UX, UI, code"}
+    review -- "changes, max 2 rounds" --> build
+    review -- pass --> gated{"Gated paths?"}
+    gated -- no --> approver["Approver"]
+    gated -- yes --> human(["needs-human:<br/>you decide"])
+    approver -- unsure --> human
+    approver -- yes --> ci["PR and CI"]
+    human -- approve --> ci
+    ci --> merge(["Merge"])
 ```
 
-- Open http://127.0.0.1:8765/dashboard.html
-- Stop it with Ctrl+C.
+## Commands
 
-### Notes
+`<id>` is the issue number.
 
-- **Why a server:** browsers block a page opened from disk (`file://`) from reading `board.json`.
-- **Local only:** `-b 127.0.0.1` keeps it off the network. Don't change it.
-- **Empty board:** `board.json` is gitignored and written only by `/factory`. No jobs run yet means nothing to show.
-- **Port in use:** pick another port and use it in the URL.
+| Command | Does |
+| --- | --- |
+| `/factory <id> [<id> ...]` | Builds these issues, in this order |
+| `/factory next [N]` | Builds the next N issues in the backlog |
+| `/factory update` | Adds new issues to the backlog |
+| `/factory resume` | Shows every job, and continues after a restart |
+| `/factory approve <id>` | Merges a job that stopped at `needs-human` |
+| `/factory rework <id> <note>` | Sends a job back to the builder |
+| `/factory retry <id>` | Continues a job after you fix what stopped it |
+| `/factory clean` | Removes merged jobs from the dashboard |
 
-## Job API cost
+## Which issues it takes
 
-What each factory job's agents would cost at Claude API prices.
+| Issue | Taken |
+| --- | --- |
+| Open, with the `factory` label | Yes, lowest number first |
+| Blocked by an open issue | Later, when that one closes |
+| `[manual]` or `(tracking)` in the title | Never |
 
-- Where it shows:
-  - The done line: `== done merged <PR link> (API cost $6.50)`
-  - `/factory resume` and the dashboard: each job's API cost so far
-  - `factory/jobs/<job-id>/cost.md`: the breakdown, per run and per agent (model, tokens, cost)
-- How it's worked out:
-  - Claude Code keeps a transcript for each agent, with every reply's model and token counts.
-  - Every agent prompt starts with `job: <job-id>`, so the factory finds all of a job's agents, in every session.
-  - Runs add up. A job that spent $1.50, stopped, then spent $5.00 to finish shows $6.50. `cost.md` lists each session as its own run.
-- It's an estimate:
-  - On a Claude plan you pay the plan. This shows what the same work would cost on the API.
-  - Not counted: the main session that runs `/factory`. All jobs share it.
-  - Prices live in `PRICES` in `.claude/skills/factory/factory.py`. Update them when model prices change.
+## Gated paths
+
+A job that changes one of these always stops at `needs-human`:
+
+`.github/`, `infra/`, `deploy/`, `scripts/`, `src/dsv-db/`, Dockerfiles, `docker-compose*.yml` and `requirements*.txt`
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Jobs at once | 3 |
+| Review rounds | 2 |
+| Tries per step | 2 |
+| Rounds of PR comments | 2 |
+
+After that, the job stops at `needs-human`.
+
+## Files
+
+They're all in `factory/`, which Git ignores.
+
+| File | Holds |
+| --- | --- |
+| `backlog.md` | Issues to build, in order |
+| `board.json` | The state of each job |
+| `jobs/<job-id>/` | The spec, build notes, reviews and decision of one job |
+| `jobs/<job-id>/cost.md` | What the job cost, per run and per agent |
+| `merged.md` | Finished jobs, with their PR and cost |
+| `dashboard.html` | A read-only page that shows the board |
+
+## Cost
+
+The cost shown for a job is an estimate: what the same work would cost at Claude API prices. On a Claude plan, you pay the plan instead. It leaves out the main session, which all jobs share.

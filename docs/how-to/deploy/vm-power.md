@@ -1,40 +1,41 @@
 # Start or deallocate a VM
 
-Workflow: `.github/workflows/vm-power.yml` (manual, plus a nightly schedule).
+Use the **VM power** workflow (`.github/workflows/vm-power.yml`) to turn an environment's VM on, or to turn it off and stop paying for compute.
 
 ## Run it
 
-- GitHub repo > **Actions** tab > **VM power** > **Run workflow**
-- Pick:
-  - **environment**: `stg01`, `stg02` or `prod01`
-  - **action**: `start` or `deallocate`
-- Click **Run workflow**
-- A schedule also deallocates `stg01` (never `stg02` or `prod01`; `make dsv-iac-e2e` destroys stg02 itself) Sun–Thu 23:00 EST and Sat 04:30 EST; see `docs/ref/7-schedules.md`
+1. On GitHub, open **Actions** > **VM power** > **Run workflow**.
+2. Pick the **environment** (`stg01`, `stg02` or `prod01`) and the **action** (`start` or `deallocate`).
+3. Click **Run workflow**.
+4. `prod01` only: open the run, then **Review deployments** > tick `prod01` > **Approve and deploy**.
 
-## prod01 needs approval
+Or from a terminal:
 
-- The job runs in the chosen GitHub environment
-- `prod01` has a required reviewer, so the run waits until they approve it
-  - `make dsv-infra env=prod01` stops if that reviewer is missing
-  - Approve: open the run > **Review deployments** > tick `prod01` > **Approve and deploy**
+```bash
+gh workflow run vm-power.yml -f environment=stg01 -f action=start
+```
 
-## Why deallocate, not stop
-
-- `deallocate` releases the VM's compute, so compute billing ends
-  - Disks and the public IP are still billed
-- `az vm stop` only powers off the OS; Azure keeps billing compute
-  - The workflow never runs it
+A schedule also deallocates `stg01` most nights. See [Scheduled jobs](../../ref/7-schedules.md).
 
 ## Check the result
 
-- Open the run > the job's last step prints the power state
-  - `VM running` after start, `VM deallocated` after deallocate
-- Or from a shell with `az` logged in:
-  - `az vm get-instance-view -n vm-dsv-<env>-cac-001 -g rg-dsv-<env>-cac-001 --query "instanceView.statuses[1].displayStatus" -o tsv`
-- After start, the site can take a few minutes to answer while containers come up
+The job's last step prints `VM running` or `VM deallocated`. After a start, give the site a few minutes to come up.
 
-## Prerequisites
+To check from a terminal signed in to Azure:
 
-- The environment's secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the OIDC identity's role on the VM. `make dsv-infra` sets all of these (`infra/scripts/dsv-gh-vm-power-vars.sh`), so `gh` must be logged in with admin rights on the repo
-- That role can also run commands on the VM, because `ci.yml` (stg) and `rel-deploy.yml` (prod01) deploy with Run Command
-- Limit each environment to the `main` branch: repo **Settings** > **Environments** > the env > **Deployment branches**. `make dsv-infra` does this for a new environment, and warns if an existing one is open to every branch
+```bash
+az vm get-instance-view -g rg-dsv-stg01-cac-001 -n vm-dsv-stg01-cac-001 \
+  --query "instanceView.statuses[1].displayStatus" -o tsv
+```
+
+## Good to know
+
+- **Deallocate, never stop.** `deallocate` ends compute billing. `az vm stop` only powers off the OS, and Azure keeps billing.
+- Disks and the public IP address are billed either way.
+
+## If the login fails
+
+`make dsv-infra env=<env>` sets up everything the workflow needs: the GitHub environment, its Azure login, and the role on the VM. Run it again after a rebuild, because a rebuild makes a new login.
+
+- `prod01` must have a required reviewer. `make dsv-infra env=prod01` stops if it's missing.
+- Each environment should accept only the `main` branch: **Settings** > **Environments** > the environment > **Deployment branches**.
