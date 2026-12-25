@@ -65,7 +65,7 @@ Each service connects to Postgres with its own role. The inspections dashboard
 | -------------------------- | ------------------------------- | ------------------- | ---------------------------------------------------------- |
 | `dsv-app`, `dsv-analytics` | Postgres                        | `dinesafe_app`      | `SELECT` only. 10-second `statement_timeout`.              |
 | `dsv-pipeline`             | Postgres                        | `dinesafe_migrator` | Writes `inspections` and `load_log`.                       |
-| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx, read-only. See [the public rules](#rules-for-public-requests). |
+| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx, read-only, except short links from the Share button. See [the public rules](#rules-for-public-requests). |
 | Admins                     | Inspections dashboard (Grafana) | Admin               | SSH tunnel to `172.30.10.30:3000`. On the VMs a session lasts 1 day at most, or 1 hour unused. |
 
 ### Rules for public requests
@@ -74,13 +74,17 @@ Each service connects to Postgres with its own role. The inspections dashboard
   - Rate limits per visitor: 2 searches and 5 dashboard queries a second, with
     room for bursts. Over that, nginx answers 429.
   - One IPv6 network (/64) counts as one visitor.
-  - A dashboard query stops after 30 seconds.
+  - A visitor gets no answer to a dashboard query after 30 seconds. Most queries
+    stop then too. See [Roles and grants](3-3-database.md#roles-and-grants).
 - On the VMs only (`src/dsv-nginx/snippets/vm-public.conf`):
-  - 404: Grafana's sign-in, password reset and metrics pages.
+  - 404: Grafana's sign-in, password reset and metrics pages, its data source
+    and alert rule testers, and its old short-link route.
   - 404, never cached: requests with a sign-in header or a Grafana session
     cookie. Only admins have those, and they use the tunnel.
   - 403: writes to Grafana's `/apis/` routes, except the two the dashboard page
     needs (feature flags and the Share button).
+  - Each short link from the Share button is stored, so a visitor can make 10 at
+    once, then 6 a minute.
 
 ## Compose services
 

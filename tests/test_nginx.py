@@ -298,9 +298,12 @@ def test_no_location_sets_its_own_add_header():
     assert not re.search(r"^\s+add_header", snippet, re.M)
 
 
-# Grafana's password-reset routes and its metrics (which show its version).
-# Admins reach both through the SSH tunnel to Grafana.
+# Routes that no visitor's page uses. Admins reach them through the SSH tunnel to
+# Grafana: password reset, metrics (which show its version), the data source and
+# alert rule testers (which use the database), and the old short links.
 @pytest.mark.parametrize("path", [
+    "/analytics/api/datasources/uid/dinesafe-postgres/health", "/analytics/api/v1/rule/test/grafana",
+    "/analytics/api/short-urls", "/analytics/api/short-urls/",
     "/analytics/api/user/password/send-reset-email", "/analytics/api/user/password/reset",
     "/analytics/metrics", "/analytics//metrics", "/analytics/%6detrics",
 ])
@@ -322,8 +325,9 @@ def test_vm_blocks_grafana_logins_and_never_caches_the_404(vm_nginx, header):
 
 
 # Visitors only read Grafana. A 502 means nginx let the request through.
-def write_status(url, method):
-    request = urllib.request.Request(url, data=None if method == "DELETE" else b"{}", method=method)
+def write_status(url, method, headers=None):
+    data = None if method == "DELETE" else b"{}"
+    request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.status
@@ -348,6 +352,17 @@ def test_vm_keeps_the_writes_a_visitors_page_needs(vm_nginx, path):
     _, url = vm_nginx
     get(url + "/")  # waits until nginx answers
     assert write_status(f"{url}/analytics/apis/{path}", "POST") == 502
+
+
+# Each short link adds a row to Grafana's database, so a visitor can make only a few.
+def test_vm_limits_short_links_per_visitor(vm_nginx):
+    _, url = vm_nginx
+    get(url + "/")  # waits until nginx answers
+    path = url + "/analytics/apis/shorturl.grafana.app/v1beta1/namespaces/default/shorturls"
+    first = {"CF-Connecting-IP": "203.0.113.40"}
+    assert [write_status(path, "POST", first) for _ in range(5)] == [502] * 5
+    assert 429 in [write_status(path, "POST", first) for _ in range(20)]
+    assert write_status(path, "POST", {"CF-Connecting-IP": "203.0.113.41"}) == 502
 
 
 def test_redirects_name_no_scheme_or_host(local_nginx):
