@@ -1,5 +1,6 @@
 """init.sql, the migrations, and set-passwords.sh in the real Postgres image."""
 import os
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -8,7 +9,7 @@ from db_helpers import (
     APP_PW, DB_DIR, GRAFANA_PW, MIGRATOR_PW, ROLE_PASSWORDS, SET_PASSWORDS, connect, container_ip, docker, migrate, migrated_db, psql, replace_inspections, run_migration, set_passwords,
     start_db, wait_ready,
 )
-from helpers import host_env, run
+from helpers import ROOT, host_env, run
 
 
 def login(name, user, password, sql="SELECT 1"):
@@ -241,6 +242,53 @@ def test_migrations_clear_settings_the_grafana_role_stored(own_db):
     assert migrate(own_db).returncode == 0
     result = psql(own_db, "SELECT setconfig FROM pg_db_role_setting WHERE setrole = 'dinesafe_grafana'::regrole")
     assert result.stdout.strip() == "{statement_timeout=10s}"
+
+
+# Another open change to the role must not block a deploy or load.
+@pytest.mark.parametrize("change", ["PASSWORD 'x'", "SET search_path = 'nowhere'"])
+def test_an_open_change_to_the_grafana_role_blocks_nothing(own_db, change):
+    for step in (migrate, set_passwords):
+        visitor = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
+        try:
+            with visitor.cursor() as cur:
+                cur.execute(f"ALTER ROLE dinesafe_grafana {change}")  # never committed
+            result = step(own_db)
+        finally:
+            visitor.close()
+        assert result.returncode == 0, result.stderr
+    assert login(own_db, "dinesafe_grafana", GRAFANA_PW).returncode == 0
+
+
+def reset_grafana_role(name, tmp_path):
+    """Run scripts/reset-grafana-role.sh against container name. The fake docker
+    turns its "docker compose exec -T dsv-db" into "docker exec -i <name>"."""
+    fake = tmp_path / "docker"
+    fake.write_text(f'#!/bin/sh\nshift 4\nexec {shutil.which("docker")} exec -i {name} "$@"\n')
+    fake.chmod(0o755)
+    env = host_env()
+    return run([ROOT / "scripts/reset-grafana-role.sh"], env | {"PATH": f"{tmp_path}:{env['PATH']}"})
+
+
+@pytest.mark.parametrize("where", ["", "IN DATABASE dinesafe "])
+def test_reset_script_puts_the_grafana_role_back(own_db, tmp_path, where):
+    change = f"ALTER ROLE dinesafe_grafana {where}SET statement_timeout = '1min'"
+    assert login(own_db, "dinesafe_grafana", GRAFANA_PW, change).returncode == 0
+    result = reset_grafana_role(own_db, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "warning" in result.stderr
+    result = login(own_db, "dinesafe_grafana", GRAFANA_PW, "SHOW statement_timeout")
+    assert result.stdout.strip() == "10s"
+
+
+def test_reset_script_leaves_an_unchanged_role_alone(own_db, tmp_path):
+    dashboard = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
+    try:
+        result = reset_grafana_role(own_db, tmp_path)
+        assert (result.returncode, result.stderr) == (0, "")
+        with dashboard.cursor() as cur:
+            cur.execute("SELECT 1")  # still connected
+    finally:
+        dashboard.close()
 
 
 # A role can also change its own password. pg_hba.conf lets Grafana's address

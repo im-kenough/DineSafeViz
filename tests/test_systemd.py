@@ -36,6 +36,22 @@ def test_timer_runs_business_day_mornings_toronto_time():
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 
+def test_grafana_role_reset_runs_every_5_minutes_as_admin():
+    svc = unit("dsv-grafana-role-reset.service")["Service"]
+    assert svc["User"] == "@ADMIN_USER@"
+    assert svc["ExecStart"] == "@REPO_DIR@/scripts/reset-grafana-role.sh"
+    assert os.access(ROOT / "scripts" / "reset-grafana-role.sh", os.X_OK)
+    timer = unit("dsv-grafana-role-reset.timer")
+    assert timer["Timer"]["OnCalendar"] == "*:0/5"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+def test_ansible_installs_every_unit():
+    tasks = (ROOT / "infra/ansible/dsv/roles/dsv_host/tasks/main.yml").read_text()
+    for path in UNITS.iterdir():
+        assert path.name in tasks, path.name
+
+
 def test_imds_block_drops_metadata_and_wireserver_from_containers():
     svc = unit("dsv-imds-block.service")
     start = svc["Service"]["ExecStart"]

@@ -24,6 +24,25 @@ psql -q -1 -f - -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGR
 \getenv migrator_pw  DSV_DB_MIGRATOR_PASSWORD
 \getenv grafana_pw   DSV_DB_GRAFANA_PASSWORD
 SELECT pg_advisory_xact_lock(293455937613);
+-- End the dashboard's queries and lock the role tables, so none of them can
+-- change dinesafe_grafana at the same time. See migrations/004.
+DO $$
+BEGIN
+    SET LOCAL lock_timeout = '1s';
+    FOR attempt IN 1..30 LOOP
+        PERFORM pg_stat_clear_snapshot();  -- see sessions opened since the last try
+        PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'dinesafe_grafana';
+        BEGIN
+            LOCK TABLE pg_authid, pg_db_role_setting IN SHARE ROW EXCLUSIVE MODE;
+            SET LOCAL lock_timeout = 0;
+            RETURN;
+        EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+            NULL;  -- a new query got in first: try again
+        END;
+    END LOOP;
+    RAISE EXCEPTION 'dinesafe_grafana is still being changed by a dashboard query';
+END
+$$;
 ALTER ROLE :"superuser"      PASSWORD :'superuser_pw';
 ALTER ROLE dinesafe_app      PASSWORD :'app_pw';
 ALTER ROLE dinesafe_migrator PASSWORD :'migrator_pw';

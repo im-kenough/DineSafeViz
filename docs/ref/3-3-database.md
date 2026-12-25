@@ -144,8 +144,16 @@ Four roles. The pipeline and readers never use the superuser.
 - On the VMs, `src/dsv-db/pg_hba.conf` lets `dinesafe_grafana` in without a
   password, from Grafana's fixed address only. A role can change its own
   password, and this way that can't break the dashboard.
-- A role can also change its own stored settings. `migrations/004` resets
-  `dinesafe_grafana`'s on every deploy and load.
+- A role can also change its own stored settings. Two things put
+  `dinesafe_grafana`'s back:
+  - `migrations/004`, on every deploy and load
+  - `scripts/reset-grafana-role.sh`, every 5 minutes on the VMs
+    (`dsv-grafana-role-reset.timer`). It logs a warning if they had changed.
+- `migrations/004` and `set-passwords.sh` first end the dashboard's running
+  queries, so none can block a deploy or load. A dashboard that is loading at
+  that moment needs a reload.
+- The 10 seconds is the default for a dashboard query. nginx stops any query
+  after 30 seconds.
 - `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
   password, then the same deploy sets it.
 

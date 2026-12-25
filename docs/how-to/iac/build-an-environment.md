@@ -202,6 +202,11 @@ To preview a change to one stack, run:
 make dsv-plan env=stg01 stack=10-infra
 ```
 
+A deploy doesn't install the systemd units in `deploy/systemd` or the VM settings
+in `infra/ansible`. After one of those changes, deploy the app, then run
+`make dsv-vms env=stg01`. If `dsv-imds-block.service` changed, that restarts
+Docker, so the site goes down briefly.
+
 When your home IP address changes, SSH, Key Vault, Storage, and the Terraform
 state stop letting you in. Update `TF_VAR_home_ip` in `~/.config/dsv/stg01.env`, then run
 `make dsv-infra env=stg01`. One run updates the SSH rule and all three firewalls.
@@ -218,7 +223,8 @@ secret_versions = { "dsv-db-password" = 2 }
 ```
 
 The next deploy sets the new password in Postgres and Grafana:
-`make deploy-dsv-app env=stg01`.
+`make deploy-dsv-app env=stg01`. Anyone signed in to Grafana with the old
+password stays signed in for 1 day at most.
 
 ## Start the app over
 

@@ -13,7 +13,7 @@
     - Reload systemd
     - Reenable the IMDS block
 
-- name: Install the data pipeline service and timer
+- name: Install the services and timers for the data pipeline and the Grafana role
   ansible.builtin.copy:
     content: >-
       {{ lookup('ansible.builtin.file', dsv_repo_root ~ '/deploy/systemd/' ~ item)
@@ -27,7 +27,9 @@
   loop:
     - dsv-pipeline.service
     - dsv-pipeline.timer
-  register: dsv_host_pipeline_units
+    - dsv-grafana-role-reset.service
+    - dsv-grafana-role-reset.timer
+  register: dsv_host_app_units
   notify: Reload systemd
 
 - name: Load the new units now
@@ -48,7 +50,13 @@
   ansible.builtin.systemd_service:
     name: dsv-pipeline.timer
     enabled: true
-    state: "{{ 'restarted' if dsv_host_pipeline_units is changed else 'started' }}"
+    state: "{{ 'restarted' if dsv_host_app_units is changed else 'started' }}"
+
+- name: Turn on the timer that puts the Grafana role's settings back
+  ansible.builtin.systemd_service:
+    name: dsv-grafana-role-reset.timer
+    enabled: true
+    state: "{{ 'restarted' if dsv_host_app_units is changed else 'started' }}"
 
 - name: Check that containers can't reach IMDS
   ansible.builtin.command: iptables -C DOCKER-USER -d 169.254.169.254/32 -j DROP
