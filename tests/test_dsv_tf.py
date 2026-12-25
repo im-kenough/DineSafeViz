@@ -1,4 +1,5 @@
 """infra/scripts/dsv-tf.sh with a fake terraform (tests/fakes)."""
+import re
 import stat
 from pathlib import Path
 
@@ -80,10 +81,11 @@ def test_apply_shows_the_plan_then_applies_exactly_that_plan(tf_repo):
     result = dsv_tf(repo, env, "20-vms", "apply", answer="yes\n")
     assert result.returncode == 0, result.stderr
     lines = calls(log)
-    plan_file = f"{env['HOME']}/.cache/dsv/tf/stg02/20-vms/plan.tfplan"
     plan = lines[first(lines, "terraform") + 1]
     assert " plan " in plan
-    assert f"-out={plan_file}" in plan
+    # Each run has its own plan file, so two runs can't swap plans.
+    plan_file = re.search(r"-out=(\S+)", plan)[1]
+    assert re.fullmatch(re.escape(f"{env['HOME']}/.cache/dsv/tf/stg02/20-vms/plan.") + r"\w{6}", plan_file)
     assert "-var-file=" in plan and "envs/stg02/20-vms.tfvars" in plan
     assert "-detailed-exitcode" in plan
     assert f"apply -input=false {plan_file}" in lines[-1]

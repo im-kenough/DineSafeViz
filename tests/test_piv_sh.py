@@ -74,10 +74,16 @@ def piv(tmp_path, fake_env):
             version = DSV_REF.removeprefix("v") if args == ("prod01",) else STG_VERSION
         secrets = "".join(f"{name}='{value}'\n" for name, value in SECRETS.items())
         (tmp_path / "DineSafeViz" / ".env").write_text(f"{secrets}DSV_VERSION={version}\n")
+        settings.setdefault("FAKE_APP_IMAGE", app_image(version))
         vm = {"FAKE_ENV_NAME": args[0] if args else "", "FAKE_UNITS": str(ROOT / "deploy" / "systemd")}
         return run([ROOT / "scripts" / "piv.sh", *args], env | vm | settings)
 
     return run_piv, env, log, venv
+
+
+def app_image(version):
+    """The app container's image, as docker inspect prints it."""
+    return f"ghcr.io/im-kenough/dsv-app:{version}@sha256:{'a' * 64}"
 
 
 def compose_ps(missing=(), **states):
@@ -306,6 +312,14 @@ def test_prod_version_must_match_dsv_ref(piv):
         assert row(result, "version")[1] == "FAIL"
         assert (wrong or "none") in row(result, "version")[2]
         assert DSV_REF in row(result, "version")[2]
+
+
+def test_version_is_the_running_one_not_the_one_in_env_file(piv):
+    # A deploy that can't pull the new images leaves the new version in .env.
+    run_piv, *_ = piv
+    result = run_piv("prod01", FAKE_APP_IMAGE=app_image("0.0.1"))
+    assert failed(result) == [row(result, "version")[2]]
+    assert "0.0.1" in row(result, "version")[2]
 
 
 @pytest.mark.parametrize("settings, expected, shown", [

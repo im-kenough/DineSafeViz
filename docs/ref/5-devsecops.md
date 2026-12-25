@@ -30,6 +30,7 @@ Controls that run on your machine and on the repository itself, before CI.
 | Secrets in pushes          | GitHub secret scanning + push protection | Yes, the push            |
 | Changes to `main`          | `force-pr-force-checks` ruleset          | Yes, needs a PR + checks |
 | History rewrites, deletion | `do-not-del` ruleset                     | Yes                      |
+| Moving, deleting `v*` tags | `protect-release-tags` ruleset           | Yes, for everyone        |
 | Vulnerability reports      | Private vulnerability reporting          | n/a                      |
 
 **Gaps:**

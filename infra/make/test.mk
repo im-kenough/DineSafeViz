@@ -9,7 +9,7 @@ export E2E_VENV
 # Browser test tools, reinstalled when tests/e2e/requirements.txt changes.
 $(E2E_READY): tests/e2e/requirements.txt
 	python3 -m venv $(E2E_VENV)
-	$(E2E_VENV)/bin/pip install -q -r tests/e2e/requirements.txt
+	$(E2E_VENV)/bin/pip install -q --require-hashes -r tests/e2e/requirements.txt
 	$(E2E_VENV)/bin/python -m playwright install chromium
 	touch $@
 

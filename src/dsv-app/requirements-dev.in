@@ -1,0 +1,3 @@
+# Test tools for the repo and app tests. requirements-dev.txt is the lock.
+pytest==9.2.0
+PyYAML==6.0.5
