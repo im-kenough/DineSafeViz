@@ -1,6 +1,6 @@
 """The Claude review workflows must not read text that strangers wrote.
 
-Reads the files as plain text (no YAML library in CI), like test_workflows.py.
+Reads the files as plain text, like test_workflows.py.
 """
 import json
 import os

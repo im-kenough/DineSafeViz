@@ -1,6 +1,6 @@
 """Structural checks of the Lint, Secret scan, IaC scan and Test jobs in ci.yml.
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import re
 

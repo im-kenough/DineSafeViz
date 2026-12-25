@@ -35,7 +35,7 @@ SECRETS = {
     "dsv-dhi-token": "dhi-secret-7",
 }
 
-# Workflow tests read the YAML as plain text (no YAML library in CI).
+# Workflow tests read the YAML as plain text.
 def run_scripts(text):
     """Every run: script in a workflow, as one string each.
 

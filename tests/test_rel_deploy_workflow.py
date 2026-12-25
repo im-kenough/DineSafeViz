@@ -1,7 +1,7 @@
 """Checks of the prod deploy workflow (rel-deploy.yml). The deploy step runs for
 real in bash, with a fake az.
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import os
 import re

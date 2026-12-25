@@ -1,6 +1,6 @@
 """Structural checks of the deploy-stg job in ci.yml (deploy main to stg).
 
-Reads the file as plain text (no YAML library in CI), matching lines by regex.
+Reads the file as plain text, matching lines by regex.
 """
 import os
 import re
