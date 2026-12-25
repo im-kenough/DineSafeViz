@@ -70,6 +70,8 @@ def test_run_order_cleanup_start_restore_migrate_test_teardown(e2e_repo):
         compose(project, "port dsv-nginx 80"),
         MIGRATE,
         "docker compose exec -T dsv-db bash -s",
+        # The new table's indexes would stop pg_restore --clean from dropping pg_trgm.
+        "psql stdin: DROP TABLE IF EXISTS establishment_search",
         compose(project, "exec -T dsv-db sh -c pg_restore"),
         "python -m pytest tests/e2e",
     ]

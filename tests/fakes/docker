@@ -55,6 +55,8 @@ case "$1 $2" in
       case $sql in
         *"pg_reload_conf("* | *pg_terminate_backend* | *pg_db_role_setting*) exit 0 ;;
       esac
+      # e2e.sh: drop the search table before it restores the snapshot.
+      [[ $sql != "DROP TABLE IF EXISTS establishment_search " ]] || exit 0
       # deploy.sh: warm the search cache.
       if [[ $sql == *"pg_prewarm("* ]]; then
         exit "${FAKE_PREWARM_EXIT:-0}"
