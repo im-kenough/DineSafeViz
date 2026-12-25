@@ -26,6 +26,8 @@ case "$1 $2" in
   "compose ps")
     if [[ " $* " == *" --format json "* ]]; then
       printf '%s\n' "${FAKE_PS_JSON:-}"
+    elif [[ $* == *" -q dsv-app" ]]; then
+      echo "fake-app-container" # piv.sh: the running app container's ID
     else
       echo "NAME   STATUS"
     fi
@@ -142,6 +144,12 @@ wget exit 1}"
     # piv.sh: was a container killed for running out of memory?
     if [[ $3 == *OOMKilled* ]]; then
       printf '%s\n' "${FAKE_OOM:-/dsv-dsv-app-1 false}"
+      exit 0
+    fi
+    # piv.sh: which image does the app container run?
+    if [[ $3 == *Config.Image* ]]; then
+      [[ $4 == fake-app-container ]] || exit 99
+      printf '%s\n' "${FAKE_APP_IMAGE:-}"
       exit 0
     fi
     # e2e.sh snapshot: is the dev database container running?

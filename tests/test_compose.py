@@ -189,6 +189,13 @@ def test_grafana_is_health_checked_by_nginx(local, vm):
         assert "dsv-analytics:3000/analytics/api/health" in stack["services"]["dsv-nginx"]["healthcheck"]["test"][-1]
 
 
+def test_vm_nginx_waits_for_a_grafana_restart(vm):
+    # nginx is past its start_period when a deploy recreates only Grafana. The
+    # 25 s of the base file failed the stg deploy on December 25, 2026.
+    check = vm["services"]["dsv-nginx"]["healthcheck"]
+    assert seconds(check["interval"]) * check["retries"] >= 120
+
+
 def test_vm_secrets_come_from_env_not_local_defaults(vm):
     services = vm["services"]
     assert services["dsv-app"]["environment"]["DSV_DB_PASSWORD"] == "test-app-pw"

@@ -94,7 +94,9 @@ main() {
   umask 077
   export TF_DATA_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dsv/tf/$DSV_ENV/$stack
   mkdir -p "$TF_DATA_DIR"
-  local plan=$TF_DATA_DIR/plan.tfplan
+  # A new file for each run, so a second run can't replace the plan you said yes to.
+  local plan
+  plan=$(mktemp "$TF_DATA_DIR/plan.XXXXXX")
   on_exit "rm -f $(printf '%q' "$plan")"
 
   tf_init "$stack" "$backend"

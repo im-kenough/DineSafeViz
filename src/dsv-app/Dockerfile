@@ -17,7 +17,8 @@ RUN addgroup -S -g 65532 nonroot \
 # If only app.py changes, but not requirements.txt, then docker will cache the requirements
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# --require-hashes: install only the exact files that requirements.txt lists.
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # Security remediation: Uninstall pip since its bundled packages
 # (urllib3, msgpack, setuptools) carried HIGH CVEs in image scans.

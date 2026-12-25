@@ -1,0 +1,4 @@
+# Packages the app image needs. requirements.txt locks these and everything they need.
+flask==3.1.3
+gunicorn==27.0.1
+psycopg2-binary==2.9.13
