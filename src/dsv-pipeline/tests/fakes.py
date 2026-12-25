@@ -91,6 +91,8 @@ def historical_csv(path, rows):
 
 
 class FakeResponse(io.BytesIO):
+    length = None  # like a response with no Content-Length
+
     def __enter__(self):
         return self
 

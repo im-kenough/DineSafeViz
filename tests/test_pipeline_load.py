@@ -201,6 +201,63 @@ def test_seed_with_a_wrong_early_date_is_refused(conn, store, tmp_path):
     assert count(conn, "SELECT count(*) FROM inspections") == 0
 
 
+# The checks above compare totals, so busy days can hide a gap of a few weeks.
+# This one works day by day.
+MARCH = [f"2023-03-{day:02}" for day in range(1, 31)]
+
+
+def many_rows(make_row, days, each=20):
+    """each rows from make_row for every day."""
+    return [make_row(HASHTAG, day) for day in days for _ in range(each)]
+
+
+def test_seed_with_a_gap_of_a_month_is_refused(conn, store, tmp_path):
+    # The history overlaps the feed in November 2023, where both have plenty of rows.
+    rows = [*many_rows(historical_row, MARCH), historical_row(RODEO, "2023-11-27")]
+    store.put(HIST + "dinesafe_hist_2021.csv", csv_bytes(historical_csv, rows, tmp_path, "h.csv"))
+    # The feed really starts on November 10. One wrong date moves that to March.
+    add_new(store, tmp_path, [recent_row(RODEO, "2023-03-01"),
+                              *many_rows(recent_row, [f"2023-11-{day}" for day in range(10, 28)], each=30)])
+    with pytest.raises(DataError, match="would lose about 598 rows"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections") == 0
+
+
+def test_refresh_keeps_rows_that_a_shorter_feed_no_longer_has(conn, store, tmp_path):
+    may = [f"2026-05-{day:02}" for day in range(1, 31)]
+    june = [f"2026-06-{day:02}" for day in range(1, 31)]
+    store.put(OLD, csv_bytes(recent_csv, many_rows(recent_row, may + june), tmp_path, "old.csv"),
+              source_last_modified="2026-10-09T08:00:00")
+    pipeline.load(store, conn)
+    # Toronto drops May from the feed: its rows stay, and the load works.
+    add_new(store, tmp_path, many_rows(recent_row, june))
+    assert pipeline.load(store, conn) == "refresh"
+    assert count(conn, "SELECT count(*) FROM inspections WHERE inspection_date < '2026-06-01'") == 603
+    # One wrong date in May would delete them.
+    store.put("recent/20261128T150600Z/Dinesafe.csv",
+              csv_bytes(recent_csv, [recent_row(RODEO, "2026-05-01"), *many_rows(recent_row, june)], tmp_path, "bad.csv"))
+    with pytest.raises(DataError, match="would lose about 598 rows"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections WHERE inspection_date < '2026-06-01'") == 603
+
+
+def test_reseed_that_loses_a_year_is_refused(conn, store, tmp_path):
+    days = [f"2021-06-{day:02}" for day in range(1, 31)]
+    store.put(HIST + "dinesafe_hist_2021.csv",
+              csv_bytes(historical_csv, many_rows(historical_row, days, each=40), tmp_path, "h21.csv"))
+    pipeline.load(store, conn)
+    hist2 = "historical/20261203T113000Z/"
+    store.put(hist2 + "dinesafe_hist_2022.csv",
+              csv_bytes(historical_csv, [historical_row("10752656", "2022-04-29")], tmp_path, "h22b.csv"))
+    store.put(hist2 + "_SUCCESS", b"")
+    with pytest.raises(DataError, match="leave 0 rows for 2021, down from 1200"):
+        pipeline.load(store, conn)
+    conn.rollback()
+    assert count(conn, "SELECT count(*) FROM inspections") == 1203
+
+
 def test_date_python_cannot_read_keeps_the_old_data(conn, store, tmp_path):
     pipeline.load(store, conn)
     add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10"), recent_row(HASHTAG, "20245-04-21")])

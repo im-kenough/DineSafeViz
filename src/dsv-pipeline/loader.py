@@ -50,6 +50,13 @@ COPY_BATCH = 10000
 # check_history_is_replaced uses the same ratio for the historical rows alone.
 MAX_DELETE_RATIO = 2
 
+# A load also stops if more rows than this, about five days of inspections,
+# would go missing on days that the recent CSV doesn't cover.
+MAX_LOST_ROWS = 500
+
+# A seed stops if a year with at least this many rows loses more than half.
+MIN_YEAR_ROWS = 1000
+
 # Column order for COPY into the inspections table (excludes serial `id`)
 INSPECTIONS_COLUMNS = [
     "establishment_id",
@@ -309,6 +316,41 @@ def check_history_is_replaced(historical_rows, last_date, scan):
         )
 
 
+def check_days_are_replaced(dropped, scan):
+    """Raise DataError if the load would remove rows from days that the recent
+    CSV doesn't cover. dropped maps each date to the rows to remove.
+
+    Counts day by day, so days with plenty of rows can't hide a gap of a few
+    weeks, as they can in the totals of the checks above.
+    """
+    lost = sum(max(0, rows - MAX_DELETE_RATIO * scan.dates[date]) for date, rows in dropped.items())
+    if lost > MAX_LOST_ROWS:
+        raise DataError(
+            f"the load would lose about {lost} rows on days that the recent CSV doesn't cover. "
+            f"Its earliest date, {scan.cutoff}, is probably wrong upstream. Nothing was changed."
+        )
+
+
+def rows_per_year(conn):
+    """Return {year: rows in inspections}."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT extract(year FROM inspection_date)::int, count(*) FROM inspections "
+                    "WHERE inspection_date IS NOT NULL GROUP BY 1")
+        return dict(cur.fetchall())
+
+
+def check_years_are_kept(before, after):
+    """Raise DataError if a seed lost most of a year. before and after are
+    rows_per_year() from before the delete and after the inserts."""
+    for year, rows in sorted(before.items()):
+        kept = after.get(year, 0)
+        if rows >= MIN_YEAR_ROWS and kept < rows / 2:
+            raise DataError(
+                f"the seed would leave {kept} rows for {year}, down from {rows}. Nothing was changed. "
+                "If the newest folder in historical/ is incomplete, delete it from the raw zone, then load again."
+            )
+
+
 def _insert_recent(conn, csv_path, scan):
     """Stream the recent CSV into inspections, without old-ID duplicates."""
     rows = _read_csv_rows(csv_path, RECENT_COLUMN_MAP, scan.encoding)
@@ -325,10 +367,11 @@ def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
     encoding) pairs, read one at a time, so the caller can fetch each just
     before it's needed. An encoding of None means detect it, which costs
     one more read of the file. Raises DataError if the recent CSV doesn't
-    cover the historical rows it leaves out. Doesn't commit. Returns (rows
-    deleted, rows inserted).
+    cover the historical rows it leaves out, or if a year loses most of its
+    rows. Doesn't commit. Returns (rows deleted, rows inserted).
     """
     scan = scan_recent(recent_csv, recent_encoding)
+    before = rows_per_year(conn)
     with conn.cursor() as cur:
         cur.execute("DELETE FROM inspections")
         deleted = cur.rowcount
@@ -337,7 +380,9 @@ def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
                    for path, encoding in historical_csvs)
     if left_out:
         check_history_is_replaced(left_out.total(), max(left_out), scan)
+        check_days_are_replaced(left_out, scan)
     inserted += _insert_recent(conn, recent_csv, scan)
+    check_years_are_kept(before, rows_per_year(conn))
     return deleted, inserted
 
 
@@ -348,8 +393,8 @@ def refresh(conn, recent_csv, recent_encoding=None):
     too, since the insert adds them again. Recent rows never have an
     inspection_id (the recent feed has no such column), and historical rows
     always do, so that tells them apart. Raises DataError, before inserting,
-    if the delete removed more than MAX_DELETE_RATIO times the CSV's rows, or
-    historical rows that the CSV doesn't cover.
+    if the delete removed more than MAX_DELETE_RATIO times the CSV's rows,
+    historical rows that the CSV doesn't cover, or days that it doesn't cover.
     Doesn't commit, so the caller's single transaction covers the delete,
     the insert, and the log row. recent_encoding None means detect it.
     Returns (rows deleted, rows inserted).
@@ -363,6 +408,12 @@ def refresh(conn, recent_csv, recent_encoding=None):
         )
         historical_rows, last_date = cur.fetchone()
         cur.execute(
+            "SELECT inspection_date::text, count(*) FROM inspections "
+            "WHERE inspection_date >= %s GROUP BY 1",
+            (scan.cutoff,),
+        )
+        to_delete = dict(cur.fetchall())
+        cur.execute(
             "DELETE FROM inspections WHERE inspection_date >= %s "
             "OR (inspection_date IS NULL AND inspection_id IS NULL)",
             (scan.cutoff,),
@@ -375,6 +426,7 @@ def refresh(conn, recent_csv, recent_encoding=None):
         )
     if historical_rows:
         check_history_is_replaced(historical_rows, last_date, scan)
+    check_days_are_replaced(to_delete, scan)
     return deleted, _insert_recent(conn, recent_csv, scan)
 
 
