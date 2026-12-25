@@ -96,6 +96,8 @@ These rules decide what ingest downloads, accepts, and uploads.
 | Download historical | No `historical/` folder has `_SUCCESS`, or `--historical`.                                                                                                                            |
 | Unzip               | Every `.csv` in the ZIP, flattened to its base name. Other files are skipped.                                                                                                         |
 | Validate            | Every file, before any upload: mapped headers present, UTF-8 or cp1252, at least 50,000 recent rows and 1,000 rows per historical file. Values aren't checked.                        |
+| Refuse a partial download | Fewer bytes than the server announced, from Toronto or from Blob: stop.                                                                                                       |
+| Refuse a partial history | The historical ZIP must have every file that the newest complete `historical/` folder has. Otherwise the next load would delete those years.                                      |
 | Check the date      | CKAN's recent `last_modified` must be readable and at most a day ahead, or fail. A wrong date already stored on the newest blob counts as no date, so new data still comes in.          |
 | Skip duplicates     | Doesn't upload a recent file whose MD5 matches the newest blob. Moves that blob's `source_last_modified` forward instead, so the next run doesn't download it again.                  |
 | Upload order        | Historical CSVs, `_SUCCESS`, recent CSV, then prune. No recent upload, no prune.                                                                                                      |
@@ -136,7 +138,7 @@ own, so the seed rebuilds the database from these folders.
 | ---------------------- | ------- | ------------------------------------------------------------ |
 | `recent/` folders      | Newest 30 | `prune_recent()` after each recent upload. Never the newest. |
 | `historical/` folders  | All     | Never pruned                                                 |
-| Deleted blobs          | 7 days  | Soft delete                                                  |
+| Deleted blobs, or the whole container | 7 days | Soft delete                                    |
 | Previous blob versions | 30 days | Versioning, plus lifecycle rule `delete-old-versions`        |
 
 - Because only 30 recent folders are kept, you can't rebuild from a recent

@@ -32,7 +32,7 @@ decides whether a refresh happens.
 
 - Timer: `Mon..Fri 07:30 America/Toronto`, plus up to 10 minutes of random
   delay. `Persistent=true` runs a missed start at the next boot. systemd stops
-  a run after 30 minutes.
+  a run after 30 minutes, and `pipeline.sh` then removes the run's container.
 - `run --force` forces the download, not the load.
 - dev can only `load`, from stg's raw zone.
 
@@ -139,7 +139,9 @@ In detail, a refresh does the following inside one transaction:
    deletes more than twice the CSV's rows, stop without committing: the
    cutoff is probably a bad date upstream, and the delete reached into the
    history. Also stop if it deletes historical rows and the CSV has fewer than
-   half as many for the same days (`check_history_is_replaced()`).
+   half as many for the same days (`check_history_is_replaced()`), or if more
+   than 500 rows are on days that the CSV doesn't cover
+   (`check_days_are_replaced()`).
 3. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` the
    rows in batches of 10,000.
 4. Insert a `load_log` row with `kind = 'refresh'`, `rows_deleted`, and

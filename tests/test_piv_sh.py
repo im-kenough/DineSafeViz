@@ -26,8 +26,10 @@ STG_VERSION = "sha-e2aff13"
 # The rows that need SSH, by the start of their text.
 SSH_ROWS = [
     *SERVICES, "out of memory", "version", "disk", "inspections", "load_log", "dsv-pipeline.timer",
-    "last pipeline run", "dsv-imds-block.service", "IMDS from a container", "published ports",
+    "last pipeline run", "dsv-imds-block.service", "dsv-grafana-role-reset.timer", "unit files",
+    "IMDS from a container", "published ports",
 ]
+UNITS = sorted(p.name for p in (ROOT / "deploy" / "systemd").iterdir())
 
 # Acts like pytest when test_search.py has a failed test, and one that only
 # errored in teardown. The other files pass.
@@ -72,7 +74,8 @@ def piv(tmp_path, fake_env):
             version = DSV_REF.removeprefix("v") if args == ("prod01",) else STG_VERSION
         secrets = "".join(f"{name}='{value}'\n" for name, value in SECRETS.items())
         (tmp_path / "DineSafeViz" / ".env").write_text(f"{secrets}DSV_VERSION={version}\n")
-        return run([ROOT / "scripts" / "piv.sh", *args], env | settings)
+        vm = {"FAKE_ENV_NAME": args[0] if args else "", "FAKE_UNITS": str(ROOT / "deploy" / "systemd")}
+        return run([ROOT / "scripts" / "piv.sh", *args], env | vm | settings)
 
     return run_piv, env, log, venv
 
@@ -340,10 +343,18 @@ def test_data_rows(piv, env_name):
     assert [text.split(":")[0] for text in down] == ["inspections", "load_log"]
 
 
-@pytest.mark.parametrize("unit", ["dsv-pipeline.timer", "dsv-imds-block.service"])
+@pytest.mark.parametrize("unit", ["dsv-pipeline.timer", "dsv-imds-block.service", "dsv-grafana-role-reset.timer"])
 def test_an_inactive_unit_fails(piv, unit):
     run_piv, *_ = piv
     assert failed(run_piv("stg01", FAKE_INACTIVE_UNIT=unit)) == [f"{unit}: inactive"]
+
+
+# Only make dsv-vms installs the units, so a deploy can leave an old one behind.
+@pytest.mark.parametrize("unit", UNITS)
+def test_a_unit_that_differs_from_the_repo_fails(piv, unit):
+    run_piv, *_ = piv
+    assert failed(run_piv("stg01", FAKE_OLD_UNIT=unit)) == [
+        f"unit files: not the ones in this checkout: {unit}. Run make dsv-vms env=stg01"]
 
 
 @pytest.mark.parametrize("loaded, active, result, started, expected, shown", [
@@ -395,7 +406,7 @@ READ_ONLY = [
     r"docker (compose ps|inspect -f|ps --format) ",
     r"docker compose exec -T dsv-db sh -c .*psql ",
     r"docker compose exec -T dsv-nginx sh -c *$",  # the wget line follows
-    r"systemctl (is-active|show) ",
+    r"systemctl (is-active|show|cat) ",
     r"ssh -F ",
 ]
 
@@ -578,7 +589,8 @@ def test_saves_the_summary_and_each_checks_output(piv, tmp_path):
     names = {p.stem for p in log_dir.glob("*.log")}
     assert names == {
         "azure", "ssh", "services", "out-of-memory", "version", "disk", "inspections", "load_log",
-        "dsv-pipeline.timer", "last-run", "dsv-imds-block.service", "imds", "ports",
+        "dsv-pipeline.timer", "last-run", "dsv-imds-block.service", "dsv-grafana-role-reset.timer",
+        *(f"{unit}.file" for unit in UNITS), "imds", "ports",
         "certificate", "healthz", "readyz", "www-redirect", "analytics-login", *BROWSER_FILES,
     }
     assert f"[artifacts={log_dir}/browser/{BROWSER_FILES[0]}]" in log.read_text()

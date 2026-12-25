@@ -240,6 +240,8 @@ Every Claude workflow uses `anthropics/claude-code-action` with the same base:
 - Prompt injection:
   - PR comments: only `TRUSTED_REVIEWERS` (the Claude bot and the owner)
     reach the builder. Anyone else's comment stops the job at `needs-human`.
+  - Issue comments: the spec-writer's one allowed command returns only the
+    owner's and the Claude bot's. This is a prompt rule, not a script check.
   - The backlog only takes issues with the `factory` label. Only people with
     triage access can add labels (today: only the owner).
   - `fx` passes each argument through `$`, which quotes it, so feature text
@@ -251,12 +253,6 @@ Every Claude workflow uses `anthropics/claude-code-action` with the same base:
 
 **Known gaps**
 
-- **Issue comments:** the spec-writer reads the issue's comments
-  (`gh issue view --json comments`). Anyone on GitHub can comment on a public
-  issue. A stranger's comment could steer the spec.
-  - Today's backstops: 4 reviewers, script checks, required CI, and protected
-    paths go to a human.
-  - Fix idea: filter comments to `TRUSTED_REVIEWERS`, like PR comments.
 - **Local permissions:** agents run with the local Claude Code allow-list,
   which is broad (`curl`, `docker`, `git`, some `az` commands). A hijacked
   agent could use them.

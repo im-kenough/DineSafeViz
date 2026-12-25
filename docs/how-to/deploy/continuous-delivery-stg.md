@@ -16,7 +16,7 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 
 - OIDC login to Azure
 - Checks the VM power state
-- Verifies that `ci.yml` signed both images (`scripts/verify-images.sh`), and stops if it didn't
+- Verifies that `ci.yml` built and signed both images from this commit (`scripts/verify-images.sh`), and stops if it didn't
 - Azure Run Command runs `scripts/deploy.sh <env> main` as `dsv-vm-admin` on the VM
   - No SSH, no open ports
 
@@ -30,6 +30,7 @@ Job: `deploy-stg` in `.github/workflows/ci.yml` (runs after `publish-images`).
 ## Check stg after a deploy
 
 - Wait until `deploy-stg` finishes, with the VM on
+- If `deploy/systemd/` or `infra/ansible/` changed, run `make dsv-vms env=<env>`. A deploy doesn't install those
 - From your workstation, run it for the env in `CD_TARGET_ENV`:
 
   ```bash

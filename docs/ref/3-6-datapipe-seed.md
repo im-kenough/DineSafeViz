@@ -81,9 +81,12 @@ sets the cutoff for the historical rows:
    drop rows on or after the cutoff, `COPY` the rest, then delete the file.
    `/tmp` holds one historical file at a time. If the recent CSV has fewer
    than half as many rows as were dropped, for the same days, stop: its
-   earliest date is probably wrong.
+   earliest date is probably wrong. Also stop if more than 500 dropped rows are
+   on days that the recent CSV doesn't cover.
 6. Stream the recent CSV again, drop the old-ID duplicates, and `COPY` it.
-7. Insert a `load_log` row with `kind = 'seed'`, the rows deleted and
+7. Compare the rows per year with those before the delete. If a year that had
+   1,000 rows or more lost over half of them, stop.
+8. Insert a `load_log` row with `kind = 'seed'`, the rows deleted and
    inserted, and both `recent_path` and `historical_path`, then commit.
 
 `seed()` never commits. `pipeline.py` adds the `load_log` row and commits
@@ -151,6 +154,7 @@ keeps the rows it had: none on a first deploy, the old data on a reseed.
 | `recent/` is empty                             | Load fails. Run `ingest`.                 |
 | Load fails partway, including out of memory    | Rollback. No `load_log` row.              |
 | Bad value in a typed column (date, coordinate) | `COPY` fails, rollback.                   |
+| A year would lose over half its rows           | Rollback. Every later load fails too, until you fix the raw zone. |
 | Deploy's load fails, table is empty            | Deploy fails. The site serves nothing.    |
 
 The advisory lock, atomic commit, and skip check work the same as for a
@@ -165,6 +169,7 @@ the raw zone is the source for every rebuild.
 | -------------------------------- | -------------------------------------------------------------------- |
 | Database lost, or a new VM       | Deploy, or run `pipeline.sh <env> load`. Seeds from the raw zone.    |
 | Database volume destroyed        | The next deploy is a first deploy, so it seeds.                      |
+| A reseed says it `would leave ... rows for` a year | The newest `historical/` folder is incomplete. Delete that folder from the container, then `load`. |
 | Transform bug in historical rows | Empty `inspections`, then `load` to reseed. No script does this yet. |
 
 - `rel-deploy.yml` also takes an OS disk snapshot of prod before each deploy.

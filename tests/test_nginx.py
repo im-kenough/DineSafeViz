@@ -150,10 +150,36 @@ def test_search_limit_falls_back_to_remote_addr(local_nginx):
     assert 429 in burst(url)
 
 
+# An IPv6 visitor owns a whole /64 network (the first four groups), so every
+# address in it shares one budget. "::" stands for the groups that are zero.
+@pytest.mark.parametrize("first, second", [
+    ("2001:db8:1:2::1", "2001:db8:1:2:aaaa::3"),
+    ("2001:db8:5::b:c:d", "2001:db8:5:0:1:2:3:4"),
+    ("2001:db8::a:b:c:d", "2001:db8::1:b:c:d"),
+    ("2001:db8:0:1::1", "2001:db8:0:1:2:3:4:5"),
+    ("2001::a:b:c:d", "2001:0:0:0:1::"),
+])
+def test_ipv6_visitors_share_a_budget_per_network(local_nginx, first, second):
+    _, url = local_nginx
+    assert 429 in burst(url, {"CF-Connecting-IP": first})
+    assert get(url + "/search?q=que", headers={"CF-Connecting-IP": second})[0] == 429
+
+
+@pytest.mark.parametrize("first, second", [
+    ("2001:db8:a:1::1", "2001:db8:a:2::1"),
+    ("2001:db8:b::1", "2001:db8:b:1::1"),
+    ("2001:db9::1", "2001:db9:1::1"),
+])
+def test_ipv6_networks_have_their_own_budgets(local_nginx, first, second):
+    _, url = local_nginx
+    assert 429 in burst(url, {"CF-Connecting-IP": first})
+    assert get(url + "/search?q=que", headers={"CF-Connecting-IP": second})[0] == 502
+
+
 # Grafana panel queries are rate-limited per visitor, loose enough for one
 # reload of the dashboard (about 20 queries per load).
-def query_burst(url, headers, count):
-    return [get(url + "/analytics/api/ds/query", headers=headers)[0] for _ in range(count)]
+def query_burst(url, headers, count, path="/analytics/api/ds/query"):
+    return [get(url + path, headers=headers)[0] for _ in range(count)]
 
 
 def test_grafana_query_allows_a_dashboard_load(local_nginx):
@@ -165,6 +191,28 @@ def test_grafana_query_flood_is_rate_limited(local_nginx):
     _, url = local_nginx
     assert 429 in query_burst(url, {"CF-Connecting-IP": "203.0.113.31"}, 160)
 
+
+# Every route that runs SQL shares the visitor's one budget.
+@pytest.mark.parametrize("path, visitor", [
+    ("/analytics/api/ds/query/", "203.0.113.32"),
+    ("/analytics/api/v1/eval", "203.0.113.33"),
+])
+def test_other_grafana_sql_routes_share_the_limit(local_nginx, path, visitor):
+    _, url = local_nginx
+    headers = {"CF-Connecting-IP": visitor}
+    assert 429 in query_burst(url, headers, 160, path)
+    assert get(url + "/analytics/api/ds/query", headers=headers)[0] == 429
+
+
+# The longest a query can run: when nginx stops waiting, Grafana cancels it.
+def test_every_grafana_location_has_a_read_timeout():
+    for path in ("nginx.conf", "snippets/vm-public.conf"):
+        conf = (ROOT / "src/dsv-nginx" / path).read_text()
+        blocks = re.findall(r"^\s*location .*?\{\n(.*?)^\s*\}", conf, re.M | re.S)
+        grafana = [block for block in blocks if "proxy_pass" in block and "http://analytics;" in block]
+        assert grafana
+        for block in grafana:
+            assert re.search(r"proxy_read_timeout\s+30s;", block), block
 
 
 # Server-level proxy_set_header is inherited only by locations that set none of
@@ -183,7 +231,10 @@ def test_server_sets_proxy_headers_before_any_location():
     assert [" ".join(h.split()) for h in proxy_headers(server)] == PROXY_HEADERS
 
 
-@pytest.mark.parametrize("header", ["location = /analytics/api/ds/query {", "location = /search {", "location / {"])
+SQL_LOCATION = "location ~ ^/analytics/api/(ds/query|v1/eval) {"
+
+
+@pytest.mark.parametrize("header", [SQL_LOCATION, "location = /search {", "location / {"])
 def test_locations_inherit_proxy_headers(header):
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
     assert proxy_headers(location_block(conf, header)) == []
@@ -240,20 +291,78 @@ def test_grafana_gets_no_csp(local_nginx):
 
 def test_no_location_sets_its_own_add_header():
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
-    for header in ["location /analytics/ {", "location = /analytics/api/ds/query {", "location = /search {", "location / {"]:
+    for header in ["location /analytics/ {", SQL_LOCATION, "location = /search {", "location / {"]:
         assert "add_header" not in location_block(conf, header), header
-    assert "add_header" not in (ROOT / "src/dsv-nginx/snippets/vm-public.conf").read_text()
+    # A line that isn't indented is at server level, next to the other headers.
+    snippet = (ROOT / "src/dsv-nginx/snippets/vm-public.conf").read_text()
+    assert not re.search(r"^\s+add_header", snippet, re.M)
 
 
-# Grafana's password-reset routes and its metrics (which show its version).
-# Admins reach both through the SSH tunnel to Grafana.
+# Routes that no visitor's page uses. Admins reach them through the SSH tunnel to
+# Grafana: password reset, metrics (which show its version), the data source and
+# alert rule testers (which use the database), and the old short links.
 @pytest.mark.parametrize("path", [
+    "/analytics/api/datasources/uid/dinesafe-postgres/health", "/analytics/api/v1/rule/test/grafana",
+    "/analytics/api/short-urls", "/analytics/api/short-urls/",
     "/analytics/api/user/password/send-reset-email", "/analytics/api/user/password/reset",
     "/analytics/metrics", "/analytics//metrics", "/analytics/%6detrics",
 ])
 def test_vm_hides_grafana_admin_routes(vm_nginx, path):
     _, url = vm_nginx
     assert get(url + path)[0] == 404
+
+
+# The public site never needs a Grafana login, so requests that carry one get a
+# 404. A cache must not keep that answer for visitors without one.
+@pytest.mark.parametrize("header", [{"Authorization": "x"}, {"Cookie": "a=b; grafana_session=x"}])
+def test_vm_blocks_grafana_logins_and_never_caches_the_404(vm_nginx, header):
+    _, url = vm_nginx
+    status, headers = get(url + "/analytics/", header)
+    assert (status, headers["Cache-Control"]) == (404, "no-store")
+    assert headers["X-Frame-Options"] == "SAMEORIGIN"
+    status, headers = get(url + "/analytics/", {"Cookie": "a=b"})
+    assert (status, headers["Cache-Control"]) == (502, None)
+
+
+# Visitors only read Grafana. A 502 means nginx let the request through.
+def write_status(url, method, headers=None):
+    data = None if method == "DELETE" else b"{}"
+    request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_vm_lets_visitors_only_read_grafana_apis(vm_nginx, method):
+    _, url = vm_nginx
+    path = url + "/analytics/apis/any.grafana.app/v1/namespaces/default/things"
+    assert get(path)[0] == 502
+    assert write_status(path, method) == 403
+
+
+# The dashboard page and its Share button need these two.
+@pytest.mark.parametrize("path", [
+    "features.grafana.app/v0alpha1/namespaces/default/ofrep/v1/evaluate/flags",
+    "shorturl.grafana.app/v1beta1/namespaces/default/shorturls",
+])
+def test_vm_keeps_the_writes_a_visitors_page_needs(vm_nginx, path):
+    _, url = vm_nginx
+    get(url + "/")  # waits until nginx answers
+    assert write_status(f"{url}/analytics/apis/{path}", "POST") == 502
+
+
+# Each short link adds a row to Grafana's database, so a visitor can make only a few.
+def test_vm_limits_short_links_per_visitor(vm_nginx):
+    _, url = vm_nginx
+    get(url + "/")  # waits until nginx answers
+    path = url + "/analytics/apis/shorturl.grafana.app/v1beta1/namespaces/default/shorturls"
+    first = {"CF-Connecting-IP": "203.0.113.40"}
+    assert [write_status(path, "POST", first) for _ in range(5)] == [502] * 5
+    assert 429 in [write_status(path, "POST", first) for _ in range(20)]
+    assert write_status(path, "POST", {"CF-Connecting-IP": "203.0.113.41"}) == 502
 
 
 def test_redirects_name_no_scheme_or_host(local_nginx):

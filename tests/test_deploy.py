@@ -2,12 +2,10 @@
 import os
 import shutil
 import signal
-import subprocess
-import time
 
 import pytest
 
-from helpers import MIGRATE, ROOT, calls, first, ran, run, write_settings
+from helpers import MIGRATE, ROOT, calls, first, ran, run, stop_midway, write_settings
 
 SHA = "e2aff1360330a2706f3ddf7562d0b739c073064d"  # tests/fakes/git prints this
 TAG = f"sha-{SHA[:7]}"
@@ -139,6 +137,19 @@ def test_an_image_other_than_the_verified_one_stops_before_changing_anything(vm_
     assert not ran(lines, "curl")
     assert not ran(lines, "docker compose")
     assert not (repo / ".env").exists()
+
+
+# rel-deploy.yml passes the commit that was approved.
+@pytest.mark.parametrize("approved, ok", [(SHA, True), ("", True), (SECOND_SHA, False)])
+def test_a_tag_on_another_commit_than_the_approved_one_changes_nothing(vm_repo, approved, ok):
+    repo, env, log = vm_repo
+    result = deploy(repo, env | {"DSV_VERIFIED_COMMIT": approved}, "prod", "v1.2.3")
+    assert (result.returncode == 0) == ok, result.stderr
+    if not ok:
+        assert f"the approved commit is {SECOND_SHA}" in result.stderr
+        assert not ran(calls(log), "git checkout")
+        assert not ran(calls(log), "docker")
+        assert not (repo / ".env").exists()
 
 
 @pytest.mark.parametrize("app, pipeline", [(APP_DIGEST, PIPELINE_DIGEST), ("", "")])
@@ -496,25 +507,9 @@ def test_failed_login_or_pull_changes_no_containers(vm_repo, fake):
 def test_a_deploy_stopped_mid_pull_still_logs_out(vm_repo, tmp_path, sig):
     repo, env, log = vm_repo
     started = tmp_path / "pull-started"
-    proc = subprocess.Popen([str(repo / "scripts" / "deploy.sh"), "stg", "main"],
-                            env=env | {"FAKE_PULL_HANG": str(started)},
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-    try:
-        # Wait for the fake docker to say it is pulling, then interrupt it.
-        deadline = time.monotonic() + 30
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert started.exists(), "the fake docker never reached the pull"
-        os.killpg(proc.pid, sig)
-        proc.communicate(timeout=30)
-    finally:
-        # Never leave the script or the fake docker running if the test fails.
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()  # reap it and close its pipes
-    assert proc.returncode != 0
+    exit_code = stop_midway([repo / "scripts" / "deploy.sh", "stg", "main"],
+                            env | {"FAKE_PULL_HANG": str(started)}, started, sig)
+    assert exit_code != 0
     lines = calls(log)
     assert ran(lines, "docker logout dhi.io")
     assert not ran(lines, "docker compose up")

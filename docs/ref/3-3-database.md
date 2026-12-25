@@ -136,7 +136,7 @@ Four roles. The pipeline and readers never use the superuser.
 | Superuser (`DSV_DB_USER`, `dsv_admin`) | Owner                        | Runs `init.sql` and every migration.                                              |
 | `dinesafe_migrator`                    | `SELECT`, `INSERT`, `DELETE` | `USAGE` on both sequences. No `UPDATE`, `TRUNCATE`, `CREATE`, or `DROP`.          |
 | `dinesafe_app`                         | `SELECT`                     | `statement_timeout = 10s`. Default privileges grant it `SELECT` on future tables. |
-| `dinesafe_grafana`                     | `SELECT`                     | Grafana's role. `statement_timeout = 10s`, 5 connections. Can't see the app's query text. |
+| `dinesafe_grafana`                     | `SELECT`, through `PUBLIC`   | Grafana's role. `statement_timeout = 10s`, 10 connections. Can't see the app's query text. |
 
 - `migrations/005` takes away rights Postgres gives every role by default:
   temporary tables, large objects, and advisory locks. Only
@@ -144,8 +144,24 @@ Four roles. The pipeline and readers never use the superuser.
 - On the VMs, `src/dsv-db/pg_hba.conf` lets `dinesafe_grafana` in without a
   password, from Grafana's fixed address only. A role can change its own
   password, and this way that can't break the dashboard.
-- A role can also change its own stored settings. `migrations/004` resets
-  `dinesafe_grafana`'s on every deploy and load.
+- `PUBLIC` means every role. `migrations/004` lets it read both tables, and gives
+  `dinesafe_grafana` no rights of its own. So a change to that role's rights
+  can't break the dashboard, or block a deploy or load.
+- Grafana holds 5 connections. The limit is 10 because it opens new ones before
+  the old ones have closed.
+- A role can also change its own stored settings. Two things put
+  `dinesafe_grafana`'s back:
+  - `migrations/004`, on every deploy and load
+  - `scripts/reset-grafana-role.sh`, every 5 minutes on the VMs
+    (`dsv-grafana-role-reset.timer`). It logs a warning if they had changed.
+- `migrations/004` and `set-passwords.sh` first end the dashboard's running
+  queries, so none can block a deploy or load. The timer does the same when it
+  puts settings back. A dashboard that is loading at that moment needs a reload.
+- Time limits for a dashboard query:
+  - 10 seconds: the default
+  - 30 seconds: nginx stops waiting, and Grafana cancels the query
+  - about 6 minutes: a query that is still running after 1 minute is ended by the
+    next run of `scripts/reset-grafana-role.sh` (VMs only)
 - `dinesafe_grafana` on an existing volume: `migrations/004` creates it with no
   password, then the same deploy sets it.
 

@@ -84,6 +84,9 @@ copy_source_dates() {
     --query "[?$date].[name, $date]" -o tsv)
   while IFS=$'\t' read -r name value; do
     [[ -n $name ]] || continue
+    # az gives some values a special meaning, so pass on only a date.
+    [[ $name =~ ^recent/[0-9TZ]+/Dinesafe\.csv$ && $value =~ ^[0-9][0-9T:.+Z-]*$ ]] \
+      || die "a file in $src has a bad name or source_last_modified: $name. Fix it there, empty the new raw zone, then rerun"
     az storage blob metadata update --auth-mode login --account-name "$dest" -c "$CONTAINER" \
       -n "$name" --metadata "source_last_modified=$value" -o none
   done <<<"$listing"

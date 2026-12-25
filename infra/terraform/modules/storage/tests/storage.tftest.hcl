@@ -70,12 +70,16 @@ run "old_blob_versions_are_cleaned_up" {
   }
 }
 
-run "deleted_blobs_can_be_restored_for_a_week" {
+run "deleted_blobs_and_containers_can_be_restored_for_a_week" {
   command = apply
 
   assert {
     condition     = azurerm_storage_account.this.blob_properties[0].delete_retention_policy[0].days == 7
     error_message = "Deleted blobs are kept for 7 days"
+  }
+  assert {
+    condition     = azurerm_storage_account.this.blob_properties[0].container_delete_retention_policy[0].days == 7
+    error_message = "A deleted container is kept for 7 days"
   }
 }
 

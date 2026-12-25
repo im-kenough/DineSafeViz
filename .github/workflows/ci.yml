@@ -575,7 +575,7 @@ jobs:
             echo "VM off, deploy skipped (${VM}: ${state:-unknown})." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Stops here if this workflow didn't sign the images. Runs on the runner,
+      # Stops here if this workflow didn't sign the images for this commit. Runs on the runner,
       # so the VM needs no gh and no GitHub token.
       - name: Verify the images' signatures
         id: verify
@@ -585,7 +585,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          scripts/verify-images.sh "sha-${COMMIT_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          scripts/verify-images.sh "sha-${COMMIT_SHA:0:7}" "${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
 
       # Run Command reports success even when the script fails, and returns
       # only the last 4 KB of output, so deploy.sh's exit code is echoed as a
@@ -595,7 +595,8 @@ jobs:
       # hold visitors' addresses and searches, out of this public job log.
       # A new VM has no repo until its first `make deploy-dsv-app`, so that
       # case fails with the command to run instead of a bare cd error.
-      # deploy.sh stops if GHCR's digests aren't the DSV_VERIFIED_* ones.
+      # deploy.sh stops if GHCR's digests aren't the DSV_VERIFIED_* ones. If the
+      # VM's deploy.sh is too old to know them, this checks out the new one first.
       - name: Run deploy.sh on the VM
         if: steps.power.outputs.running == 'true'
         env:
@@ -609,7 +610,7 @@ jobs:
           set -euo pipefail
           nonce=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
           marker="DSV_DEPLOY_EXIT_${nonce}"
-          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && DSV_VERIFIED_APP_DIGEST=${APP_DIGEST} DSV_VERIFIED_PIPELINE_DIGEST=${PIPELINE_DIGEST} DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} main'; echo \"${marker}=\$?\"; else echo ${marker}=not-installed; fi"
+          script="if [ -d /home/dsv-vm-admin/DineSafeViz ]; then runuser -l dsv-vm-admin -c 'cd ~/DineSafeViz && { grep -q DSV_VERIFIED_APP_DIGEST scripts/deploy.sh || { git fetch --quiet origin && git checkout --quiet --detach ${COMMIT_SHA}; }; } && DSV_VERIFIED_APP_DIGEST=${APP_DIGEST} DSV_VERIFIED_PIPELINE_DIGEST=${PIPELINE_DIGEST} DSV_DEPLOY_LOGS=off scripts/deploy.sh ${DSV_ENV} main'; echo \"${marker}=\$?\"; else echo ${marker}=not-installed; fi"
           message=$(az vm run-command invoke --name "${VM}" --resource-group "${RG}" \
             --command-id RunShellScript --scripts "${script}" --query "value[0].message" -o tsv)
           message=${message//$'\r'/}

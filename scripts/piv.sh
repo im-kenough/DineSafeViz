@@ -326,6 +326,34 @@ check_unit() {
   fi
 }
 
+# Checks that the VM's systemd units are the ones in this checkout. Only
+# make dsv-vms installs them, so a deploy leaves an old one in place.
+check_unit_files() {
+  local label="unit files" path unit admin wanted changed=""
+  if skip_on_dev safe "$label"; then
+    return
+  fi
+  admin=$(sed -n 's/^ansible_user: *//p' "infra/ansible/dsv/inventories/$ENV_NAME/group_vars/all.yml")
+  for path in deploy/systemd/*; do
+    unit=${path##*/}
+    # systemctl cat fails if the unit isn't installed. Its first line is the path.
+    on_host "$unit.file" "systemctl cat $unit" || true
+    if [[ $HOST_ERROR == "not run:"* ]]; then
+      row safe FAIL "$label: $HOST_ERROR"
+      return
+    fi
+    # The same values that the Ansible role dsv_host fills in.
+    wanted=$(sed -e "s|@ADMIN_USER@|$admin|" -e "s|@REPO_DIR@|/home/$admin/DineSafeViz|" \
+      -e "s|@ENV@|$ENV_NAME|" "$path")
+    [[ $(tail -n +2 <<<"$HOST_OUT") == "$wanted" ]] || changed+=" $unit"
+  done
+  if [[ -z $changed ]]; then
+    row safe PASS "$label: same as in this checkout"
+  else
+    row safe FAIL "$label: not the ones in this checkout:$changed. Run make dsv-vms env=$ENV_NAME"
+  fi
+}
+
 check_last_pipeline_run() {
   local label="last pipeline run" loaded active result started
   if skip_on_dev data "$label"; then
@@ -547,6 +575,8 @@ check_unit data dsv-pipeline.timer
 check_last_pipeline_run
 
 check_unit safe dsv-imds-block.service
+check_unit safe dsv-grafana-role-reset.timer
+check_unit_files
 check_imds
 check_published_ports
 

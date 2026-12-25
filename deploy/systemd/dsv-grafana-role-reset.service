@@ -1,0 +1,17 @@
+# Ends dashboard queries that didn't stop in time, and puts the settings of
+# Grafana's database role back if they changed. Started by
+# dsv-grafana-role-reset.timer. Installed by make dsv-vms, which fills in
+# @ADMIN_USER@ and @REPO_DIR@.
+[Unit]
+Description=DineSafeViz: put the settings of Grafana's database role back
+After=docker.service
+# Skip until the first deploy, and on a release from before this script.
+ConditionPathExists=@REPO_DIR@/.env
+ConditionPathExists=@REPO_DIR@/scripts/reset-grafana-role.sh
+
+[Service]
+Type=oneshot
+User=@ADMIN_USER@
+WorkingDirectory=@REPO_DIR@
+ExecStart=@REPO_DIR@/scripts/reset-grafana-role.sh
+TimeoutStartSec=1min

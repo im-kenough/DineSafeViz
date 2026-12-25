@@ -7,7 +7,9 @@ data-loader unit tests stay in src/dsv-app/tests and src/dsv-pipeline/tests.
 import os
 import re
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,6 +104,29 @@ def run(cmd, env, cwd=None, input=None):
         text=True,
         timeout=120,
     )
+
+
+def stop_midway(cmd, env, started, sig):
+    """Run a script, wait until the file `started` exists (a fake command
+    creates it, then blocks), and send sig to the script and its commands.
+    Returns the script's exit code."""
+    proc = subprocess.Popen([str(c) for c in cmd], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 30
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert started.exists(), "the fake command never ran"
+        os.killpg(proc.pid, sig)
+        proc.communicate(timeout=30)
+    finally:
+        # Never leave the script or the fake command running if the test fails.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()  # reap it and close its pipes
+    return proc.returncode
 
 
 def host_env():
