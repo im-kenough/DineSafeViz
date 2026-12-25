@@ -1,33 +1,41 @@
-# Naming Convention
+# Naming convention
 
-Use the following naming convention
+Azure resource names follow the Microsoft [Cloud Adoption Framework](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming) (CAF):
 
-```{type}-{workload}-{environment}-{region}-{instance}```
+```text
+<type>-<workload>-<environment>-<region>-<instance>
+vm    -dsv       -stg01        -cac     -001
+```
 
+| Part | Values |
+| --- | --- |
+| Type | The [CAF abbreviation](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations), such as `rg`, `vm` or `kv` |
+| Workload | `dsv` (the app), `iac` (Terraform state) |
+| Environment | `prod01`, `stg01`, `stg02` |
+| Region | A [region code](azure-regions.md), such as `cac` for `canadacentral` |
+| Instance | `001`, `002` |
 
-https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations
+Storage account names can't have hyphens, so they drop them: `stdsvstg01cac001`.
 
-https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming
+## Exceptions
 
-type: azure resource type
+- `sg-dsv-<env>-operators`, `budget-dsv-<env>-monthly` and `lock-tfstate` are made by hand or by a script, without region and instance.
+- The prod subscription is still named `sub-dsv-prod01`.
 
-workload: dsv, iac
-
-instance: 001, 002
-
-environment: prod01, stg01, stg02, stg03, etc.
-
-subscription: sub-dsv-prod-cac-001, sub-dsv-stg01-cac-001, sub-dsv-stg02-cac-001
 ## Where each env sets it
 
-- `infra/terraform/dsv/envs/<env>/naming.conf` holds the env's name parts:
-  - workload, location, region code, instance
-  - region codes: [azure-regions.md](azure-regions.md)
-- Read by:
-  - `infra/scripts/dsv-env.sh`: Terraform gets them as `TF_VAR_*`; `dsv_name` in `infra/scripts/lib.sh` builds names from them
-  - `infra/scripts/bootstrap/dsv-tf-state.sh`: the env's state storage
-  - `.github/workflows/ci.yml` (deploy-stg) and `vm-power.yml`: the VM and resource group names
-- New env: copy another env's `naming.conf` and edit it
-- Changing it on a built env renames every resource, so Terraform replaces them all
-  - destroy the env first, or build a new env instead
-  - the Ansible inventory (`infra/ansible/dsv/inventories/<env>/`) repeats the name; `tests/test_iac_settings.py` fails until it matches
+`infra/terraform/dsv/envs/<env>/naming.conf` holds the environment's workload, location, region code and instance. These read it:
+
+| Reader | Uses it for |
+| --- | --- |
+| `infra/scripts/dsv-env.sh` | Passing the parts to Terraform as `TF_VAR_*` |
+| `dsv_name` in `infra/scripts/lib.sh` | Building names in shell scripts |
+| `infra/scripts/bootstrap/dsv-tf-state.sh` | Naming the state storage |
+| `ci.yml`, `rel-deploy.yml` and `vm-power.yml` | Finding the VM and its resource group |
+
+- **New environment:** copy another environment's `naming.conf` and edit it.
+- **Ansible repeats the name** in `infra/ansible/dsv/inventories/<env>/`. `tests/test_iac_settings.py` fails until both match.
+
+<!-- prettier-ignore -->
+> [!WARNING]
+> Changing `naming.conf` on a built environment renames every resource, so Terraform replaces them all. Destroy the environment first, or build a new one.

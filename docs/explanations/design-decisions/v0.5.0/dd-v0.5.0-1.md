@@ -76,4 +76,4 @@ DineSafeViz doesn't store gold at all.
 ## Next steps
 
 - For how the layers and pipelines fit together, see
-  [Data architecture](../ref/3-1-data-architecture-v2.md).
+  [Data architecture](../../../ref/3-1-data-architecture.md).

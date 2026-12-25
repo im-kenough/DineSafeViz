@@ -1,22 +1,8 @@
 # App architecture
 
-How DineSafeViz works and what it runs on.
+The parts of the running app: containers, routes, networks and access. For the Azure side, see [Azure resources](6-azure-resources.md).
 
-## Overview
-
-DineSafeViz shows the City of Toronto's DineSafe restaurant inspections.
-
-- Runs as a Docker Compose stack on an Azure VM.
-- Cloudflare Tunnel brings visitors in. The VM publishes no ports.
-- nginx routes `/analytics/` to the inspections dashboard (Grafana) and
-  everything else to the Flask app.
-- nginx adds security headers (HSTS, CSP, X-Frame-Options and others) to
-  every response. The Flask pages get a strict CSP with no inline scripts;
-  Grafana gets no CSP. See `src/dsv-nginx/nginx.conf`.
-- The Flask app and the inspections dashboard (Grafana) read the same Postgres
-  database. The dashboard shows statistics about the dataset, not monitoring.
-- A data pipeline, on a weekday timer or on demand, loads the data:
-  Toronto Open Data → Azure Blob raw zone → Postgres.
+DineSafeViz is a Docker Compose stack on one Azure VM. The VM publishes no web ports: visitors arrive through Cloudflare Tunnel.
 
 ```mermaid
 flowchart LR
@@ -31,147 +17,140 @@ flowchart LR
     pipeline --> db
 ```
 
-## Flask app
+The Grafana dashboard shows statistics about the inspections. It isn't used to monitor the site.
 
-The Flask app is `src/dsv-app/app.py`. Gunicorn runs it with 1 worker and 4
-threads on port 8000.
+## Services
 
-| Route                 | Returns                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                   | Home page with total inspections and years of data.                                                                                         |
-| `/inspections`        | One quarter (`?year=&q=`), grouped by day and establishment.                                                                                |
-| `/inspections/month`  | One month as an HTML fragment, loaded when you expand an older month.                                                                       |
-| `/establishment/<id>` | Every inspection for one establishment ID, newest first. 404 for a malformed or unknown ID.                                                 |
-| `/search`             | Restaurants whose name or address contains every word of `?q=` (3+ characters each), 50 per page, under a map of every match (up to 1,000). |
-| `/dashboard`          | The inspections dashboard (Grafana) in an iframe (`/analytics/d/dinesafe/dinesafe-inspections?kiosk`).                                      |
-| `/info`               | What the severities and results mean.                                                                                                       |
-| `/healthz`            | Liveness.                                                                                                                                   |
-| `/readyz`             | Readiness. Checks the database connection.                                                                                                  |
+| Service | Image | Port | Memory limit | Job |
+| --- | --- | --- | --- | --- |
+| `dsv-tunnel` | `dhi.io/cloudflared` | n/a | 64 MiB | Connects out to Cloudflare. VMs only |
+| `dsv-nginx` | `dhi.io/nginx` | 80 | 64 MiB | Routes requests, sets security headers and rate limits |
+| `dsv-app` | `ghcr.io/im-kenough/dsv-app` | 8000 | 192 MiB | Web pages: Flask on Gunicorn, 1 worker with 4 threads |
+| `dsv-analytics` | `dhi.io/grafana` | 3000 | 320 MiB | Inspections dashboard |
+| `dsv-db` | `dhi.io/postgres` | 5432 | 320 MiB | Inspection data, in the `dsv-db-data` volume |
+| `dsv-pipeline` | `ghcr.io/im-kenough/dsv-pipeline` | n/a | 256 MiB | Loads the data, then exits. Only `scripts/pipeline.sh` starts it |
 
-For how search finds restaurants, see [Restaurant search](3-11-search.md).
+- Memory limits apply on the VMs only.
+- For versions, see [Dependencies](20-dependencies.md).
+- Startup order: `dsv-db`, then `dsv-app` and `dsv-analytics`, then `dsv-nginx`, then `dsv-tunnel`.
 
-The search and restaurant pages draw maps with Leaflet, vendored in
-`src/dsv-app/static/vendor/leaflet/` (see `SOURCE.md` there for the pinned
-version and checksums), so the site loads no third-party script. Visitors'
-browsers fetch the map tiles from `tile.openstreetmap.org`; the server makes
-no outbound requests for maps.
+## Web routes
 
-## Access
+`src/dsv-app/app.py` serves these:
 
-Each service connects to Postgres with its own role. The inspections dashboard
-(Grafana) has separate paths for visitors and admins.
+| Route | Returns |
+| --- | --- |
+| `/` | Home page, with total inspections and years of data |
+| `/inspections` | One quarter (`?year=&q=`), by day and restaurant |
+| `/inspections/month` | One month as an HTML fragment, loaded when you expand it |
+| `/search` | Restaurants that match `?q=`, with a map. See [Restaurant search](3-11-search.md) |
+| `/establishment/<id>` | One restaurant's inspections, newest first. 404 for an unknown ID |
+| `/dashboard` | The Grafana dashboard, in a frame |
+| `/info` | What the severities and results mean |
+| `/healthz` | `ok` while the app runs |
+| `/readyz` | `ok` while the app can reach the database, otherwise 503 |
 
-| Who                        | Connects to                     | As                  | Access                                                     |
-| -------------------------- | ------------------------------- | ------------------- | ---------------------------------------------------------- |
-| `dsv-app`, `dsv-analytics` | Postgres                        | `dinesafe_app`      | `SELECT` only. 10-second `statement_timeout`.              |
-| `dsv-pipeline`             | Postgres                        | `dinesafe_migrator` | Writes `inspections` and `load_log`.                       |
-| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx, read-only, except short links from the Share button. See [the public rules](#rules-for-public-requests). |
-| Admins                     | Inspections dashboard (Grafana) | Admin               | SSH tunnel to `172.30.10.30:3000`. On the VMs a session lasts 1 day at most, or 1 hour unused. |
+Maps use Leaflet, which is stored in the repo, so the site loads no library from elsewhere. The visitor's browser gets the map tiles from OpenStreetMap.
 
-### Rules for public requests
-
-- Everywhere (`src/dsv-nginx/nginx.conf`):
-  - Rate limits per visitor: 2 searches and 5 dashboard queries a second, with
-    room for bursts. Over that, nginx answers 429.
-  - One IPv6 network (/64) counts as one visitor.
-  - A visitor gets no answer to a dashboard query after 30 seconds. Most queries
-    stop then too. See [Roles and grants](3-3-database.md#roles-and-grants).
-- On the VMs only (`src/dsv-nginx/snippets/vm-public.conf`):
-  - 404: Grafana's sign-in, password reset and metrics pages, its data source
-    and alert rule testers, and its old short-link route.
-  - 404, never cached: requests with a sign-in header or a Grafana session
-    cookie. Only admins have those, and they use the tunnel.
-  - 403: writes to Grafana's `/apis/` routes, except the two the dashboard page
-    needs (feature flags and the Share button).
-  - Each short link from the Share button is stored, so a visitor can make 10 at
-    once, then 6 a minute.
-
-## Compose services
-
-The diagram shows the stack on the VM: `docker-compose.yml` merged with
-`docker-compose.vm.yml`. The labels on the arrows are the target ports. Image
-labels show version lines; for the standards, see
-[Dependencies](20-dependencies.md).
+## Networks on the VMs
 
 ```mermaid
 flowchart LR
     cf([Cloudflare]) <-. "outbound tunnel" .-> tunnel
 
-    subgraph edge["edge network"]
-        tunnel["dsv-tunnel<br/>dhi.io/cloudflared:2026.x<br/>metrics :2000"]
+    subgraph edge["edge"]
+        tunnel["dsv-tunnel"]
     end
 
-    nginx["dsv-nginx<br/>dhi.io/nginx:1.30.x-alpine3.24<br/>:80"]
+    nginx["dsv-nginx<br/>:80"]
 
-    subgraph backend["backend network: internal, 172.30.10.0/24"]
-        app["dsv-app<br/>ghcr.io/im-kenough/dsv-app<br/>:8000"]
-        analytics["dsv-analytics<br/>Inspections dashboard (Grafana)<br/>dhi.io/grafana:13.x<br/>172.30.10.30:3000"]
-        db[("dsv-db<br/>dhi.io/postgres:18.x-alpine3.24<br/>:5432")]
+    subgraph backend["backend: internal, no internet"]
+        app["dsv-app<br/>:8000"]
+        analytics["dsv-analytics<br/>172.30.10.30:3000"]
+        db[("dsv-db<br/>:5432")]
     end
 
-    pipeline["dsv-pipeline<br/>ghcr.io/im-kenough/dsv-pipeline<br/>profile: pipeline"]
+    pipeline["dsv-pipeline"]
 
-    subgraph egress["egress network"]
-        internet((Internet))
+    subgraph egress["egress"]
+        internet((Toronto Open Data<br/>Azure Storage))
     end
 
-    dbvol[/"volume<br/>dsv-db-data"/]
-    gvol[/"volume<br/>dsv-grafana-data"/]
-
-    tunnel -- ":80" --> nginx
-    nginx -- ":8000" --> app
-    nginx -- ":3000" --> analytics
-    app -- ":5432" --> db
-    analytics -- ":5432" --> db
-    pipeline -- ":5432" --> db
+    tunnel --> nginx
+    nginx --> app
+    nginx --> analytics
+    app --> db
+    analytics --> db
+    pipeline --> db
     pipeline --> internet
-    db --- dbvol
-    analytics --- gvol
 ```
 
-| Service         | Networks (VM)       | Memory (VM) | Notes                                        |
-| --------------- | ------------------- | ----------- | -------------------------------------------- |
-| `dsv-tunnel`    | `edge`              | 64 MiB      | VM only. Token from `TUNNEL_TOKEN`.          |
-| `dsv-nginx`     | `edge`, `backend`   | 64 MiB      | Re-resolves container names every 5 seconds. |
-| `dsv-app`       | `backend`           | 192 MiB     | Runs as `nonroot`.                           |
-| `dsv-db`        | `backend`           | 320 MiB     | Data in the `dsv-db-data` volume.            |
-| `dsv-analytics` | `backend`           | 320 MiB     | Fixed IP for the admin SSH tunnel.           |
-| `dsv-pipeline`  | `egress`, `backend` | 256 MiB     | `ingest`, `load`, or `run`. One-shot.        |
+| Network | Services | Reaches the internet |
+| --- | --- | --- |
+| `edge` | `dsv-tunnel`, `dsv-nginx` | Yes |
+| `backend` (172.30.10.0/24) | `dsv-nginx`, `dsv-app`, `dsv-analytics`, `dsv-db`, `dsv-pipeline` | No |
+| `egress` | `dsv-pipeline` | Yes |
 
-- Locally:
-  - Compose builds `dsv-app` and `dsv-pipeline` from `src/dsv-app` and
-    `src/dsv-pipeline`.
-  - All services share the default network.
-  - nginx is published on `8080` and the inspections dashboard (Grafana) on
-    `3000`.
-- On the VMs:
-  - Both app images come from GHCR, tagged with `DSV_VERSION` from
-    `scripts/deploy.sh`.
-  - `ports: !reset []` removes every published port.
-- Startup order:
-  - `dsv-db` → `dsv-app` and `dsv-analytics` → `dsv-nginx` → `dsv-tunnel`.
-  - Only `dsv-db` and `dsv-app` are waited on until healthy. The Grafana image
-    can't check itself, so `dsv-nginx`'s health check asks Grafana.
-- `dsv-pipeline`:
-  - Its `pipeline` profile keeps `docker compose up` from starting it.
-  - Only `scripts/pipeline.sh` runs it.
+No container can reach Azure's instance metadata service, so none can get the VM's Azure tokens. `dsv-imds-block.service` blocks it on the host.
 
-## Networks and hardening
+### Container hardening
 
-The VM override splits the services across three networks and hardens every
-container.
+Every container on a VM:
 
-- `edge`: cloudflared's outbound connection, and its link to nginx.
-- `backend`: internal. No route to the internet or the Azure instance metadata
-  service.
-- `egress`: lets `dsv-pipeline` reach Toronto Open Data and the storage
-  account.
-- `dsv-nginx` and `dsv-pipeline` are the only paths between `backend` and the
-  outside.
-- Every service:
-  - sets `no-new-privileges`
-  - rotates its logs (3 files of 10 MB each)
-  - has a memory limit
-- Every service drops all Linux capabilities and runs as a non-root user.
-- Every service runs with a read-only root filesystem and a `/tmp` tmpfs.
-  `dsv-nginx` also has a volume for its page buffers, `dsv-nginx-temp`.
+- runs as a non-root user, with no Linux capabilities and no way to gain more
+- has a read-only file system, except its data volumes and `/tmp`
+- has a memory limit, and keeps at most 3 log files of 10 MB
+
+## Access to the data
+
+| Who | Reaches | As | Can |
+| --- | --- | --- | --- |
+| `dsv-app` | Postgres | `dinesafe_app` | Read. Queries stop after 10 seconds |
+| `dsv-analytics` | Postgres | `dinesafe_grafana` | Read. Queries stop after 10 seconds, 10 connections at most |
+| `dsv-pipeline` | Postgres | `dinesafe_migrator` | Read, insert and delete |
+| Visitors | Grafana | Anonymous viewer | View, through nginx |
+| Admins | Grafana | Admin | Edit, through an SSH tunnel |
+
+For the exact rights, see [Roles and grants](3-3-database.md#roles-and-grants).
+
+To open Grafana as an admin on a VM, start the tunnel, then go to `http://localhost:3000/analytics/`:
+
+```bash
+ssh -L 3000:172.30.10.30:3000 <vm>
+```
+
+A session lasts 1 day at most, or 1 hour unused.
+
+## Rules for public requests
+
+Everywhere, from `src/dsv-nginx/nginx.conf`:
+
+| Rule | Limit |
+| --- | --- |
+| Searches, per visitor | 2 a second, with a burst of 10. Then 429 |
+| Dashboard queries, per visitor | 5 a second, with a burst of 80. Then 429 |
+| Wait for a dashboard answer | 30 seconds |
+| Security headers | HSTS, `X-Frame-Options`, `X-Content-Type-Options` and others on every response |
+| Content Security Policy | On every page except Grafana's. No inline scripts |
+
+An IPv6 /64 network counts as one visitor.
+
+On the VMs only, from `src/dsv-nginx/snippets/vm-public.conf`:
+
+| Request | Answer |
+| --- | --- |
+| Grafana's sign-in, password, metrics, data source and alert rule pages | 404 |
+| Any request with a sign-in header or a Grafana session cookie | 404, never cached |
+| Writes to Grafana's `/apis/` | 403, except for the two that the dashboard page needs |
+| Short links from the Share button, per visitor | 6 a minute, with a burst of 10. Then 429 |
+
+## Differences on your machine
+
+| | Local (`dev`) | VM |
+| --- | --- | --- |
+| Compose files | `docker-compose.yml` | Also `docker-compose.vm.yml` |
+| App images | Built from `src/` | Pulled from GHCR, by digest |
+| Site | `http://localhost:8080` | Cloudflare Tunnel |
+| Grafana | `http://localhost:3000`, sign-in works | SSH tunnel only |
+| Networks | One, with internet access | Three, as above |
+| Memory limits and hardening | No | Yes |

@@ -1,9 +1,11 @@
-# Azure regions and abbreviations
+# Azure region codes
 
-Source: https://azurenamingconventions.com/ (extracted 2026-12-11)
+Short codes for the region part of a [resource name](naming-convention.md). DineSafeViz uses only `cac` (`canadacentral`).
 
-| Region name | Abbreviation |
-|---|---|
+Source: [Azure Naming Conventions](https://azurenamingconventions.com/), copied 2026-12-11.
+
+| Region | Code |
+| --- | --- |
 | eastus | eus |
 | eastus2 | eus2 |
 | westus | wus |

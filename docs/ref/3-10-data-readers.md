@@ -1,54 +1,44 @@
 # Data readers
 
-This page describes how the app (`dsv-app`) and the inspections dashboard
-(Grafana) (`dsv-analytics`) read the `inspections` table. For the overview, see
-[Data architecture](3-1-data-architecture.md).
+What reads the inspection data, and how. For the tables, see [Database schema](3-3-database.md).
 
-## Readers
+| Reader | Pages | Database role | Connections | Caches |
+| --- | --- | --- | --- | --- |
+| `dsv-app` | [Inspections](3-8-data-inspect-reports.md), [search](3-11-search.md), restaurant and home pages | `dinesafe_app` | Up to 4, kept open | Home page totals, for 1 hour |
+| `dsv-analytics` | [Dashboard](3-9-data-inspect-analytics.md) | `dinesafe_grafana` | Up to 5, replaced every second | Nothing |
 
-Two services read Postgres, both as `dinesafe_app`: `SELECT` only, with a
-10-second `statement_timeout`. Neither writes.
+- Both can only read, and their queries stop after 10 seconds.
+- Connections aren't encrypted. They stay on the VM's internal `backend` network.
+- Nothing shows `load_log` on the site yet.
 
-| Reader                                           | Code                              | Connection                                                                                    | Caching                                               |
-| ------------------------------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `dsv-app`                                        | `src/dsv-app/app.py`              | Pool of up to 4 connections, opened on demand and kept open. Autocommit. 5 s connect timeout. | Inspection count and date range, in memory, 5-day TTL |
-| `dsv-analytics`, inspections dashboard (Grafana) | `src/dsv-analytics/provisioning/` | Provisioned data source `dinesafe-postgres`, `sslmode: disable`                               | None. Panels query on every dashboard load.           |
+## How to count inspections
 
-- `load_log` is readable, but nothing displays it yet.
-- Connections are plaintext, on the internal `backend` network only.
-- Both read the `dinesafe_app` password from a Key Vault secret, via
-  `.env`.
-- `/search` and `/establishment/<id>` read by restaurant, not by date. See
-  [Restaurant search](3-11-search.md).
+One row in `inspections` is one infraction, not one inspection. An inspection is one `(establishment_id, inspection_date)` pair.
 
-### When Postgres is down
+| `establishment_id` | `inspection_date` | `severity` | `infraction_details` |
+| --- | --- | --- | --- |
+| `001Vo000013QjdPIAS` | 2026-04-21 | M - Minor | FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED … |
+| `001Vo000013QjdPIAS` | 2026-04-21 | M - Minor | FOOD PREMISE NOT MAINTAINED TO KEEP … |
+| `10500438` | 2017-12-05 | `NULL` | `NULL` |
 
-The readers don't fall back to other data. A pipeline failure doesn't affect
-them, because the table keeps its last good load.
+The first two rows are one inspection with two infractions. The third is a clean inspection.
 
-- `/inspections` returns 500.
-- `/` works only while stats are cached.
-- `/info` renders, with totals only if cached.
-- `/readyz` returns 503.
+So count like this, as the app and the dashboard both do:
 
-### Table granularity: one row per infraction
+```sql
+SELECT COUNT(*) FROM (
+  SELECT DISTINCT establishment_id, inspection_date FROM inspections
+) v;
+```
 
-A table's granularity is what one row represents. In `inspections`, one row is
-one infraction, not one inspection. Both readers depend on this.
+Don't count by `inspection_id`: recent rows don't have one.
 
-| `establishment_id`   | `inspection_date` | `establishment_status` | `severity` | `infraction_details`                         |
-| -------------------- | ----------------- | ---------------------- | ---------- | -------------------------------------------- |
-| `001Vo000013QjdPIAS` | 2026-04-21        | Pass                   | M - Minor  | FAIL TO ENSURE EQUIPMENT SURFACE SANITIZED … |
-| `001Vo000013QjdPIAS` | 2026-04-21        | Pass                   | M - Minor  | FOOD PREMISE NOT MAINTAINED TO KEEP …        |
-| `10500438`           | 2017-12-05        | Pass                   | `NULL`     | `NULL`                                       |
+## When Postgres is down
 
-- Rows 1 and 2: one inspection with two infractions. Row 3: a clean
-  inspection, one row with `NULL` infraction fields.
-- An inspection is an `(establishment_id, inspection_date)` pair. Recent rows
-  have no `inspection_id`.
-- The app and the inspections dashboard (Grafana) both count `DISTINCT
-  establishment_id, inspection_date`, so their totals match: about 333,000
-  inspections in about 508,000 rows.
-
-
-
+| Page | Shows |
+| --- | --- |
+| `/`, `/info` | The page, with totals only if they're cached |
+| `/inspections`, `/search`, `/establishment/<id>` | An error page (500) |
+| `/dashboard` | Grafana, with errors in its panels |
+| `/readyz` | 503 |
+| `/healthz` | `ok`, because it doesn't check the database |

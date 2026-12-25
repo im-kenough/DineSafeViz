@@ -1,60 +1,54 @@
-# Data - Inspection Reports
+# Inspection pages
 
-This page explains data layer for how the inspection reports are generated for the webapp.
+How `/inspections` gets its data. The code is in `src/dsv-app/app.py`.
 
-The page queries one month at a time. Older months load when you expand them.
+The page shows one quarter, but loads one month at a time.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant B as Browser
-    participant N as dsv-nginx
     participant A as dsv-app
-    participant D as dsv-db
-    B->>N: GET /inspections?year=2026&q=3
-    N->>A: proxy
-    A->>A: Date range from the stats cache (queries D on a miss)
-    A->>D: SELECT 16 columns WHERE inspection_date BETWEEN Sep 1 AND Sep 30
-    D-->>A: Infraction rows
-    A->>A: Group by day, then establishment, then sort
-    A-->>B: HTML: September open, July and August collapsed
-    B->>N: GET /inspections/month?year=2026&m=8 (on expand)
-    N->>A: proxy
-    A->>D: SELECT ... BETWEEN Aug 1 AND Aug 31
-    A-->>B: HTML fragment (_days.html)
+    participant D as Postgres
+    B->>A: /inspections?year=2026&q=3
+    A->>D: Rows for September
+    D-->>A: One row per infraction
+    A->>A: Group and sort
+    A-->>B: Page with September open
+    B->>A: /inspections/month?year=2026&m=8, when you expand August
+    A->>D: Rows for August
+    A-->>B: August, as an HTML fragment
 ```
 
-| Function               | Query                                                                  | Feeds                                        |
-| ---------------------- | ---------------------------------------------------------------------- | -------------------------------------------- |
-| `_get_home_stats()`    | `COUNT(*)`, `MIN` and `MAX(inspection_date)` over distinct inspections | Home and info totals, quarter picker range   |
-| `_fetch_inspections()` | 16 columns `WHERE inspection_date BETWEEN start AND end`               | One month of day boxes                       |
-| `readyz()`             | `SELECT 1`, 1 s connect timeout                                        | Readiness check                              |
+## Queries
 
-- Page queries filter on `inspection_date`, the only secondary index. The
-  stats query scans the whole table, which is why it's cached.
-- Python shapes the rows, not SQL:
-  - `group_establishments()`: one card per establishment per day, with
-    infractions grouped by severity and category.
-  - `sort_rows()`: Closed → Conditional Pass → Pass → other, then name and
-    address.
-  - Infractions: Crucial → Significant → Minor → other.
-  - `build_days()`: one box per day in range, including empty days.
-- Quarter picker: every year from the first to the last inspection date. The
-  end years show only quarters with data. Invalid `year` or `q` falls back to
-  the latest quarter.
-- Month ranges are clipped to the first inspection date and today.
+| Function | Reads | For |
+| --- | --- | --- |
+| `_fetch_inspections()` | Rows between two dates | One month |
+| `_fetch_establishment()` | Rows with one `establishment_id` | The restaurant page |
+| `_get_home_stats()` | Count of inspections, first and last date | Home page totals, list of quarters |
 
-### Stats cache
+## How rows become a page
 
-`_get_home_stats()` caches the inspection count and the first and last
-inspection dates. Every page reads it.
+1. `group_establishments()` makes one card per restaurant per day.
+1. Infractions in a card are sorted by severity: crucial, significant, minor, then the rest.
+1. `sort_rows()` sorts a day's cards: closed, conditional pass, pass, then the rest. Ties go by name, then address.
+1. `build_days()` makes one box for every day, also for days with no inspections.
 
-- `inject_globals()`, a context processor, builds the quarter picker from the
-  cached range on every `render_template()` call, including fragments.
-- One cache per process. Gunicorn runs 1 worker with 4 threads. A lock stops
-  threads from filling it at the same time.
-- Not cached when the table is empty or the database is down. The range then
-  falls back to January 1, 2001 → today, and the next request retries.
+## Quarters
 
-Because of the cache, the home totals and the quarter picker range can lag a
-refresh by up to 1 hour. See [Guarantees](datapipe-refresh.md#guarantees).
+- The menu lists every quarter from the first inspection to the last.
+- An unknown `year` or `q` shows the latest quarter.
+- An unknown month in `/inspections/month` gives a 404.
+
+## Stats cache
+
+`_get_home_stats()` reads the whole table, so the app keeps its answer in memory.
+
+| Situation | What happens |
+| --- | --- |
+| Normal | Kept for 1 hour, or until `dsv-app` restarts |
+| The query fails | Pages assume 2001 to today, and try again after 30 seconds |
+| The table is empty | Not kept. The next request tries again |
+
+After a refresh, the totals can lag by up to an hour. When a new quarter starts, you can't open it until the cache updates.

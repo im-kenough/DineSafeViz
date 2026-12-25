@@ -1,43 +1,32 @@
 # DineSafeViz
 
-## 1. Introduction
+DineSafeViz turns Toronto Public Health's food inspection data into searchable restaurant histories and an interactive dashboard. See it live at [dinesafeviz.com](https://dinesafeviz.com).
 
-DineSafeViz is a containerized web app that builds inspection reports and
-interactive analytics from Toronto Public Health's food safety data.
+The data comes from [DineSafe](https://open.toronto.ca/dataset/dinesafe/) on the City of Toronto's Open Data portal.
 
-The app retrieves and parses the DineSafe dataset (Toronto Public Health's food
-safety program) from the City of Toronto's Open Data Portal.
+## What it does
 
-## 2. Features
+### Search
 
-### 2.1 Search
-
-Type in a restaurant name to see its inspection record and any health code
-violations.
+Find a restaurant by name or address, and see every inspection and infraction.
 
 ![Searching for a restaurant, zooming in on the map and opening its inspection history](docs/img/root-readme/search.gif)
 
-### 2.2 Analytics dashboard
+### Analytics dashboard
 
-Explore and get a statistical breakdown of **over 26 years** of inspection data.
+Explore **over 26 years** of inspection statistics.
 
 ![Opening the dashboard and loading the last 15 years of inspections](docs/img/root-readme/dashboard.gif)
 
-### 2.3 Inspections data
+### Inspections by day
 
-See a daily breakdown of which establishments were inspected and their results.
+See which restaurants were inspected each day, and their results.
 
 ![Browsing the latest inspections, opening one restaurant, then jumping to a quarter in 2023](docs/img/root-readme/inspections.gif)
 
-## 3. Application architecture
+## How the app works
 
-- Runs as a Docker Compose stack on an Azure VM.
-- Cloudflare Tunnel brings visitors in. The VM publishes no ports.
-- nginx routes `/analytics/` to the inspections dashboard (Grafana) and
-  everything else to the Flask app.
-- A data pipeline loads the data on a weekday timer:
-  Toronto Open Data → Azure Blob raw zone → Postgres.
-- Details: [App architecture](docs/ref/2-app-architecture.md)
+A Docker Compose stack on one Azure VM. Visitors arrive through Cloudflare Tunnel, so the VM has no open web ports.
 
 ```mermaid
 flowchart LR
@@ -47,171 +36,87 @@ flowchart LR
     nginx -- "/analytics/" --> grafana["Inspections dashboard<br/>(Grafana)"]
     app --> db[(Postgres)]
     grafana --> db
-    tod[Toronto Open Data] --> pipeline[Data pipeline]
+    tod[Toronto Open Data] --> pipeline[Data pipeline<br/>weekday mornings]
     pipeline <--> blob[(Azure Blob<br/>raw zone)]
     pipeline --> db
 ```
 
-Technology stack
+| Layer | Technology |
+| --- | --- |
+| Web app | Python, Flask, Gunicorn |
+| Database | PostgreSQL |
+| Analytics | Grafana |
+| Reverse proxy | nginx |
+| Containers | Docker, Docker Compose |
+| Infrastructure | Azure, Cloudflare, Terraform, Ansible |
+| CI/CD | GitHub Actions |
 
-| Layer          | Technology                               |
-| -------------- | ---------------------------------------- |
-| Web app        | Python, Flask, Gunicorn                  |
-| Database       | PostgreSQL                               |
-| Analytics      | Grafana                                  |
-| Reverse proxy  | nginx                                    |
-| Containers     | Docker, Docker Compose                   |
+More: [App architecture](docs/ref/2-app-architecture.md), [Data architecture](docs/ref/3-1-data-architecture.md)
 
-## 4. Infrastructure
+## Infrastructure
 
-- Hosted on Azure, one subscription per environment (prod, stg)
-  - Prod runs 24/7 on the Azure free-account VM and disk allowances
-  - Stg VMs run only while testing and are deallocated nightly
-- Each environment holds:
-  - Compute: Ubuntu VM with a managed identity, patched weekly by Update Manager
-  - Network: virtual network and subnet firewall (NSG), no inbound web ports
-  - Secrets: Key Vault, reachable only from the VM subnet
-  - Storage: private Blob container for the raw DineSafe CSVs
-  - Cost: monthly budget with spend alerts
-- Ingress: Cloudflare Tunnel serves `dinesafeviz.com`
-- Built with Terraform and Ansible: [Build an environment](docs/how-to/iac/build-an-environment.md)
-- Details: [Azure resources](docs/ref/6-azure-resources.md)
-
-stg01 is built and deployed by the infrastructure code. Prod moves to the same
-pattern next.
+Each environment has its own Azure subscription, and is built from the same Terraform and Ansible code. `prod01` runs all the time. `stg01` is shut down most nights to save money.
 
 ```mermaid
 flowchart TB
-    visitor(["Visitor"])
-    sysadmin(["Operator/SysAdmin"])
+    visitor(["Visitor"]) --> tunnel["Cloudflare<br/>DNS and tunnel"]
+    operator(["Operator"])
     actions["GitHub Actions"]
 
-    subgraph cloudflare["Cloudflare"]
-        tunnel["DNS + Tunnel"]
-    end
-
-    subgraph rg["Azure resource group: rg-dsv-stg01-cac-001"]
-        mc["Maintenance configuration<br/>OS patching"]
-        subgraph vnet["VNet"]
-            subgraph snet["Subnet"]
-                nsg["NSG<br/>subnet firewall:<br/>SSH from home IP"]
-                vm["VM<br/>vm-dsv-stg01-cac-001<br/>Ubuntu + Docker"]
-            end
+    subgraph rg["Azure resource group"]
+        subgraph net["Virtual network, behind a firewall"]
+            vm["Ubuntu VM<br/>Docker Compose stack"]
         end
-        kv["Key Vault<br/>secrets<br/>firewall:<br/>subnet + home IP"]
-        st[("Storage account<br/>raw CSVs<br/>firewall:<br/>subnet + home IP")]
+        kv[("Key Vault<br/>secrets")]
+        st[("Storage<br/>raw CSVs")]
+        mc["Update Manager<br/>weekly OS patches"]
     end
 
-    ghcr[("GHCR<br/>images")]
-    tod["Toronto Open Data"]
-
-    visitor --> tunnel
-    tunnel -.->|"tunnel<br/>(VM dials out)"| vm
-    sysadmin -->|"SSH"| nsg
-    nsg --> vm
-    actions -->|"OIDC login:<br/>start, stop, Run Command"| vm
-    mc -->|"patch"| vm
+    tunnel <-. "tunnel, opened<br/>by the VM" .-> vm
+    operator -->|"SSH, home IP only"| vm
+    actions -->|"Run Command,<br/>no stored keys"| vm
     vm -->|"managed identity"| kv
     vm -->|"managed identity"| st
-    vm -->|"pull"| ghcr
-    vm -->|"new data"| tod
+    mc --> vm
 ```
 
-## 5. Automation
+More: [Azure resources](docs/ref/6-azure-resources.md), [Build an environment](docs/how-to/iac/build-an-environment.md)
 
-### 5.1 CI - Continuous Integration
+## Delivery
 
-- Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
-- Every pull request is linted, tested and security-checked before it merges
-- Owned images are built and scanned on every pull request, then published to
-  GitHub Container Registry (GHCR) on merge
-- Published and upstream images are rescanned weekly for new vulnerabilities
-- Dependabot keeps dependencies current; Release Drafter writes release notes
-- Details: [Continuous integration](docs/ref/4-ci.md),
-  [DevSecOps](docs/ref/5-devsecops.md)
+Every merge to `main` goes to stg by itself. Prod needs an approval.
 
 ```mermaid
 flowchart LR
-    pr(["Open a PR"])
-    merge(["Merge to main"])
-    tag(["Push tag vX.Y.Z"])
-
-    subgraph checks["Checks (ci.yml)"]
-        direction TB
-        lint["Lint + secret scan"]
-        test["Tests (pytest)"]
-        deps["Dependency review<br/>(PR only)"]
-        scan["Build images +<br/>vulnerability scan"]
-    end
-
-    pr --> checks
-    merge --> checks
-    tag --> checks
-
-    checks -->|"PR"| ready(["Ready to merge"])
-    checks -->|"main or tag"| ghcr[("Publish images<br/>to GHCR")]
-    ghcr -->|"tag only"| release["Publish<br/>GitHub release"]
+    pr["<b>Pull request</b><br/>lint, tests,<br/>security scans"] --> merge["<b>Merge</b><br/>build, scan and<br/>sign images"]
+    merge --> stg["<b>stg01</b><br/>automatic<br/>deploy"]
+    stg --> tag["<b>Promote</b><br/>tag vX.Y.Z,<br/>CI runs again"]
+    tag --> approve{"<b>Approve</b>"}
+    approve --> prod["<b>prod01</b><br/>verify, snapshot,<br/>deploy"]
 ```
 
-### 5.2 CD - Continuous Delivery
+- **Security at every stage:** secret scanning, SAST, dependency, image and infrastructure scans, signed images with an SBOM, and weekly rescans. All with free tools.
+- **Dependencies:** pinned by hash or digest, and updated by Dependabot.
 
-- `scripts/deploy.sh` pulls a published image tag onto a VM
-- Stg: every push to `main` deploys to the stg VM through Azure Run Command
-  (no SSH, no open ports): [Continuous delivery to stg](docs/how-to/deploy/continuous-delivery-stg.md)
-  - Runs as the `deploy-stg` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml), right after the images publish
-- Prod: an operator runs the deploy by hand: [Deploy to prod](docs/how-to/deploy/deploy-prod.md)
+More: [About the delivery pipeline](docs/explanations/delivery-pipeline.md), [Continuous integration](docs/ref/4-ci.md), [Security controls](docs/ref/5-devsecops.md), [Testing](docs/ref/9-testing.md)
 
-```mermaid
-flowchart LR
-    subgraph prod["prod: manual"]
-        direction LR
-        p1(["CI published<br/>images for vX.Y.Z"]) --> p2["Snapshot<br/>the OS disk"]
-        p2 --> p3["SSH in:<br/>deploy.sh prod vX.Y.Z"]
-    end
+## AI
 
-    subgraph stg["stg: automatic, on every merge to main"]
-        direction LR
-        s1(["CI published<br/>images for main"]) --> s2["deploy-stg job<br/>logs in to Azure<br/>(OIDC)"]
-        s2 --> s3{"VM on?"}
-        s3 -->|"no"| s4(["Skip"])
-        s3 -->|"yes"| s5["Run Command:<br/>deploy.sh stg main"]
-    end
+DineSafeViz is built with Claude Code and a [software factory](docs/ref/8-software-factory.md) that turns GitHub issues into tested, reviewed pull requests. Claude also reviews pull requests, labels them and summarizes releases.
 
-    subgraph deploy["deploy.sh on the VM"]
-        direction TB
-        d1["Check images<br/>are in GHCR"] --> d2["Write .env<br/>from Key Vault"]
-        d2 --> d3["Pull images +<br/>start the stack"]
-        d3 --> d4["Migrate DB +<br/>load data"]
-        d4 --> d5["Smoke test"]
-    end
+More: [About AI use and its guardrails](docs/explanations/ai-usage-and-guardrails.md)
 
-    stg --> deploy
-    prod --> deploy
-```
+## Repository structure
 
-## 6. AI
-
-Built using Claude Code, leveraging skills, workflows and a
-[software factory](docs/ref/8-software-factory.md).
-
-Integrated Claude into GitHub Actions to perform:
-- code review: `.github/workflows/claude-code-review.yml`
-- security review: `.github/workflows/claude-security-review.yml`
-- pull request labeling: `.github/workflows/claude-labeler.yml`
-
-## 7. Repository structure
-
-| Folder              | What it holds                                              |
-| ------------------- | ---------------------------------------------------------- |
-| `src/`              | Application source, one folder per container               |
-| `src/dsv-app`       | Flask web app                                              |
-| `src/dsv-pipeline`  | Data pipeline that loads the DineSafe CSVs                 |
-| `src/dsv-db`        | PostgreSQL schema, migrations and roles                    |
-| `src/dsv-nginx`     | nginx reverse proxy config                                 |
-| `src/dsv-analytics` | Grafana dashboards and data sources                        |
-| `docs/`             | Reference pages, how-to guides and design decisions        |
-| `infra/`            | Terraform and Ansible infrastructure code                  |
-| `deploy/`           | Per-environment settings templates and systemd units       |
-| `scripts/`          | Deploy, pipeline, secrets and local CI scripts             |
-| `tests/`            | Repo-level tests and browser (e2e) tests                   |
-| `.github/`          | GitHub Actions workflows and Dependabot config             |
+| Folder | Holds |
+| --- | --- |
+| `src/dsv-app` | Flask web app |
+| `src/dsv-pipeline` | Data pipeline |
+| `src/dsv-db` | Database schema, migrations and roles |
+| `src/dsv-nginx` | Reverse proxy config |
+| `src/dsv-analytics` | Grafana dashboard and data source |
+| `infra/` | Terraform and Ansible |
+| `deploy/` | Settings templates and systemd units |
+| `scripts/` | Deploy, pipeline and test scripts |
+| `tests/` | Repo tests and browser tests |
+| `docs/` | [All the documentation](docs/README.md) |
