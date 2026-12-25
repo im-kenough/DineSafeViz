@@ -70,8 +70,8 @@ def load(store, conn, force=False):
     """Load the newest raw-zone files into Postgres, in one transaction.
 
     Downloads into a temp directory, runs the seed or refresh, rebuilds the
-    search table, records the load in load_log, and commits. On any error nothing is committed.
-    Returns "seed", "refresh", or "skip".
+    search table, records the load in load_log, and commits. On any error
+    nothing is committed. Returns "seed", "refresh", or "skip".
     """
     with conn.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOAD_LOCK,))
