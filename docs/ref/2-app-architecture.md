@@ -65,8 +65,22 @@ Each service connects to Postgres with its own role. The inspections dashboard
 | -------------------------- | ------------------------------- | ------------------- | ---------------------------------------------------------- |
 | `dsv-app`, `dsv-analytics` | Postgres                        | `dinesafe_app`      | `SELECT` only. 10-second `statement_timeout`.              |
 | `dsv-pipeline`             | Postgres                        | `dinesafe_migrator` | Writes `inspections` and `load_log`.                       |
-| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx. On the VMs, `/analytics/login` and paths under it return 404. |
-| Admins                     | Inspections dashboard (Grafana) | Admin               | SSH tunnel to `172.30.10.30:3000`.                         |
+| Visitors                   | Inspections dashboard (Grafana) | Anonymous viewer    | Through nginx, read-only. See [the public rules](#rules-for-public-requests). |
+| Admins                     | Inspections dashboard (Grafana) | Admin               | SSH tunnel to `172.30.10.30:3000`. On the VMs a session lasts 1 day at most, or 1 hour unused. |
+
+### Rules for public requests
+
+- Everywhere (`src/dsv-nginx/nginx.conf`):
+  - Rate limits per visitor: 2 searches and 5 dashboard queries a second, with
+    room for bursts. Over that, nginx answers 429.
+  - One IPv6 network (/64) counts as one visitor.
+  - A dashboard query stops after 30 seconds.
+- On the VMs only (`src/dsv-nginx/snippets/vm-public.conf`):
+  - 404: Grafana's sign-in, password reset and metrics pages.
+  - 404, never cached: requests with a sign-in header or a Grafana session
+    cookie. Only admins have those, and they use the tunnel.
+  - 403: writes to Grafana's `/apis/` routes, except the two the dashboard page
+    needs (feature flags and the Share button).
 
 ## Compose services
 

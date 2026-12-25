@@ -117,7 +117,7 @@ own throwaway containers and removes them at the end.
 | `tests/test_nginx.py` | nginx | `nginx.conf` and the VM snippet are valid |
 | | | security headers and the strict CSP are on every app page |
 | | | search and Grafana query rate limits work, per visitor |
-| | | the VM hides the Grafana login |
+| | | the VM hides the Grafana login and lets visitors only read Grafana |
 | `tests/test_compose.py` | Docker Compose CLI | the merged Compose config: VM hardening, no published ports, secrets from `.env` |
 
 ## End-to-end tests
