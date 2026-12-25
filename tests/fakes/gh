@@ -12,6 +12,7 @@ case "$1 $2" in
     [[ $3 != *"/${FAKE_GH_UNSIGNED:-none}@"* ]] || exit 1
     ;;
   "api -X" | "secret set" | "workflow run" | "release edit" | "api repos/{owner}/{repo}/git/refs") ;;
+  "api "*"/commits/main") echo "$FAKE_GH_MAIN_SHA" ;;  # ci.yml: the newest commit on main
   "api "*"/git/ref/tags/"*)
     # rel-prod.yml: does the tag exist? No when $FAKE_GH_NO_TAG is set.
     if [[ -n ${FAKE_GH_NO_TAG:-} ]]; then

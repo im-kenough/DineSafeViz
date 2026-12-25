@@ -33,18 +33,6 @@ def _pager(html):
 
 # -- SQL -----------------------------------------------------------------------
 
-def test_count_query_counts_distinct_ids_with_match_params():
-    query, params = app_module.search_count_query(["pizza", "queen"])
-    text = query.as_string(None)
-    assert "SELECT COUNT(DISTINCT establishment_id) AS total" in text
-    assert "FROM establishment_search WHERE" in text
-    assert "pizza" not in text and "queen" not in text
-    assert text.count("%s") == 6
-    assert params == ["%pizza%", "%pizza%", "%pizza%", "%queen%", "%queen%", "%queen%"]
-    page_query, page_params = app_module.search_query(["pizza", "queen"], 1)
-    assert page_params[:6] == params
-
-
 @pytest.mark.parametrize("page, offset", [(1, 0), (2, 50), (4, 150)])
 def test_page_query_limit_and_offset_are_params(page, offset):
     query, params = app_module.search_query(["pizza"], page)

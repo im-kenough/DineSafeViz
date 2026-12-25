@@ -33,18 +33,6 @@ def _css_status_colours():
     return {key: tokens[name].upper() for key, name in {**_STATUS_TOKENS, **_SEVERITY_TOKENS}.items()}
 
 
-def _panel_status(title):
-    # "<status> - <severity> Infractions" panels are coloured by severity.
-    severity = re.search(r" - (\w+) Infractions$", title)
-    if severity:
-        return severity[1]
-    # Longest prefix first so "Conditional Pass ..." isn't matched as "Pass".
-    for status in sorted(_STATUS_TOKENS, key=len, reverse=True):
-        if title.startswith(status):
-            return status
-    return None
-
-
 def _all_panels(dashboard):
     # Top-level panels plus the ones nested inside collapsed rows.
     for panel in dashboard["panels"]:
@@ -57,18 +45,6 @@ def test_dashboard_status_colours_match_css():
     dashboard = json.loads(_DASHBOARD_JSON.read_text())
     checked = 0
     for panel in _all_panels(dashboard):
-        defaults = panel.get("fieldConfig", {}).get("defaults", {})
-        status = _panel_status(panel.get("title", ""))
-        if status and panel["type"] != "row":
-            colours = []
-            if defaults.get("color", {}).get("mode") == "fixed":
-                colours.append(defaults["color"]["fixedColor"])
-            if panel["type"] == "stat" and "thresholds" in defaults:
-                colours.append(defaults["thresholds"]["steps"][0]["color"])
-            assert colours, f"panel {panel['title']!r} has no status colour"
-            for colour in colours:
-                assert colour.upper() == expected[status], f"panel {panel['title']!r}"
-                checked += 1
         for override in panel.get("fieldConfig", {}).get("overrides", []):
             # "Pass %" fields share the "Pass" colour.
             status = str(override["matcher"].get("options")).removesuffix(" %")

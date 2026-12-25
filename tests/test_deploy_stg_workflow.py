@@ -1,13 +1,13 @@
-"""Structural checks of the deploy-stg job in ci.yml (deploy main to stg).
-
-Reads the file as plain text, matching lines by regex.
+"""The deploy-stg job in ci.yml (deploy main to stg). Its shell steps run for real
+in bash, with fake az and gh. The rest is read as plain text, matching lines by
+regex.
 """
 import os
 import re
 
 import pytest
 
-from helpers import ROOT, has_line, run, run_scripts
+from helpers import ROOT, calls, has_line, run, run_scripts, run_step
 
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 VM_POWER = (ROOT / ".github/workflows/vm-power.yml").read_text()
@@ -40,19 +40,32 @@ def test_azure_login_pinned_like_vm_power():
 
 # --- Skip steps ---------------------------------------------------------------
 
-def test_stale_run_check_skips_when_main_moved_on():
-    assert has_line(JOB, r"^          GH_TOKEN: \$\{\{ github\.token \}\}$")
-    assert has_line(JOB, r"^          COMMIT_SHA: \$\{\{ github\.sha \}\}$")
-    assert has_line(JOB, r"^          REPO: \$\{\{ github\.repository \}\}$")
-    assert 'gh api "repos/${REPO}/commits/main" --jq .sha' in JOB
-    assert re.search(r"newer commit on main.*skipped.*GITHUB_STEP_SUMMARY", JOB)
-    assert has_line(JOB, r"^        if: steps\.fresh\.outputs\.current == 'true'")
+@pytest.mark.parametrize("tip, current", [("e2aff13", "true"), ("abc1234", "false")])
+def test_an_older_commit_steps_aside_for_the_newer_one(fake_env, tip, current):
+    env, log = fake_env
+    env |= {"REPO": "o/r", "COMMIT_SHA": "e2aff13", "FAKE_GH_MAIN_SHA": tip}
+    result, outputs, summary = run_step(JOB, "Check this commit is still the tip of main", env)
+    assert result.returncode == 0, result.stderr
+    assert calls(log) == ["gh api repos/o/r/commits/main --jq .sha"]
+    assert outputs == f"current={current}\n"
+    assert ("deploy of e2aff13 skipped" in summary) == (current == "false")
 
 
-def test_power_state_check_skips_when_vm_off():
-    assert 'az vm get-instance-view --name "${VM}" --resource-group "${RG}"' in JOB
-    assert "PowerState/running" in JOB
-    assert re.search(r"VM off, deploy skipped.*GITHUB_STEP_SUMMARY", JOB)
+@pytest.mark.parametrize("state, running", [("PowerState/running", "true"), ("PowerState/deallocated", "false")])
+def test_a_vm_that_is_off_is_skipped(fake_env, state, running):
+    env, log = fake_env
+    env |= {"VM": "vm-test", "RG": "rg-test", "FAKE_AZ_POWER": state}
+    result, outputs, summary = run_step(JOB, "Check the VM is running", env)
+    assert result.returncode == 0, result.stderr
+    assert "az vm get-instance-view --name vm-test --resource-group rg-test " in log.read_text()
+    assert outputs == f"running={running}\n"
+    assert (f"VM off, deploy skipped (vm-test: {state})" in summary) == (running == "false")
+
+
+def test_skip_steps_get_their_values_and_gate_the_rest():
+    for name, value in [("GH_TOKEN", "github.token"), ("COMMIT_SHA", "github.sha"), ("REPO", "github.repository")]:
+        assert has_line(JOB, rf"^          {name}: \$\{{\{{ {re.escape(value)} \}}\}}$")
+    assert has_line(JOB, r"^        if: steps\.fresh\.outputs\.current == 'true'$")
     assert has_line(JOB, r"^        if: steps\.power\.outputs\.running == 'true'$")
 
 
@@ -60,15 +73,6 @@ def step_script(word):
     """The one deploy-stg run script that contains word."""
     [body] = [b for b in run_scripts(JOB) if word in b]
     return body
-
-
-def run_step(word, env_name, tmp_path):
-    """Runs the step's script in bash from the repo root, like the runner does."""
-    output = tmp_path / "github_output"
-    output.write_text("")
-    env = {"PATH": os.environ["PATH"], "DSV_ENV": env_name, "GITHUB_OUTPUT": str(output)}
-    result = run(["bash", "-c", step_script(word)], env, cwd=ROOT)
-    return result, output.read_text()
 
 
 def test_checkout_fetches_naming_and_libs_first():
@@ -80,35 +84,20 @@ def test_checkout_fetches_naming_and_libs_first():
     assert has_line(JOB, r"^          persist-credentials: false$")
 
 
-def test_vm_names_come_from_lib():
-    body = step_script("load_naming")
-    assert "source infra/scripts/lib.sh" in body
-    assert 'load_naming "${DSV_ENV}"' in body
-    assert 'echo "rg=rg-$(dsv_name)"' in body
-    assert 'echo "vm=vm-${DSV_WORKLOAD}-${DSV_ENV}-${DSV_REGION_CODE}-001"' in body
-    assert "naming.conf" not in body
-    assert "cac-001" not in JOB
-
-
 @pytest.mark.parametrize("env_name", ["stg01", "prod01"])
-def test_vm_names_step_prints_caf_names(env_name, tmp_path):
-    result, output = run_step("load_naming", env_name, tmp_path)
+def test_vm_names_step_prints_caf_names(env_name):
+    result, outputs, _ = run_step(JOB, "Work out the VM's names", {"PATH": os.environ["PATH"], "DSV_ENV": env_name})
     assert result.returncode == 0, result.stderr
-    assert output.splitlines() == [f"rg=rg-dsv-{env_name}-cac-001", f"vm=vm-dsv-{env_name}-cac-001"]
+    assert outputs.splitlines() == [f"rg=rg-dsv-{env_name}-cac-001", f"vm=vm-dsv-{env_name}-cac-001"]
 
 
-def test_target_env_must_be_stg():
+def test_target_env_comes_from_the_repo_variable():
     assert has_line(JOB, r"^          DSV_ENV: \$\{\{ vars\.CD_TARGET_ENV \}\}$")
-    body = step_script("env_type_of")
-    assert "source infra/scripts/lib.sh" in body
-    assert '[[ $(env_type_of "${DSV_ENV}") == stg ]]' in body
-    assert "^stg[0-9]*$" not in JOB
-    assert re.search(r"not a stg environment.*\n\s+exit 1", JOB)
 
 
 @pytest.mark.parametrize("env_name, ok", [("stg01", True), ("stg02", True), ("prod01", False), ("dev", False), ("bogus", False)])
-def test_stg_check_step_accepts_only_stg(env_name, ok, tmp_path):
-    result, _ = run_step("env_type_of", env_name, tmp_path)
+def test_stg_check_step_accepts_only_stg(env_name, ok):
+    result, _, _ = run_step(JOB, "Check CD_TARGET_ENV is a stg environment", {"PATH": os.environ["PATH"], "DSV_ENV": env_name})
     assert (result.returncode == 0) == ok, result.stderr
     if not ok:
         assert "not a stg environment" in result.stderr
