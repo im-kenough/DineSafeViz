@@ -50,7 +50,7 @@ The pipeline rebuilds it with every load, in the same transaction.
 
 - Why: `inspections` is 122 MB. On a small VM with a cold cache, a search that
   read it could pass the 10-second limit and show an error.
-- On a copy of the real data (December 25, 2026), the page query for `pizza`
+- On a copy of the real data (November 29, 2026), the page query for `pizza`
   reads 648 pages of 8 KB. It read 18,350 from `inspections`.
 
 ### One row per name and address

@@ -151,7 +151,7 @@ find_port() {
 # migrate creates and fills it again.
 load_snapshot() {
   info "loading the snapshot (this takes a minute)"
-  db_psql -q <<<"DROP TABLE establishment_search" || die "clearing the search table failed"
+  db_psql -q <<<"DROP TABLE IF EXISTS establishment_search" || die "clearing the search table failed"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
   e2e_compose exec -T dsv-db sh -c \
     'pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \

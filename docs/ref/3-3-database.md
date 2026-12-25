@@ -165,8 +165,9 @@ one. Migration `007_establishment_search.sql` adds two on
   app no longer uses them. A rollback to an older version does.
 - `inspections_establishment_id_idx` on `establishment_id`. The restaurant page
   (`/establishment/<id>`) reads all of a restaurant's rows by ID.
-- Primary keys on both `id` columns. `establishment_search` has none. No unique, `NOT NULL`, or `CHECK`
+- Primary keys on both `id` columns. No unique, `NOT NULL`, or `CHECK`
   constraints on `inspections`.
+- `establishment_search` has no primary key.
 
 For how search uses these indexes, see [Restaurant search](3-11-search.md).
 
