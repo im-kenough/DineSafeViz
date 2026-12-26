@@ -18,7 +18,7 @@ from typing import NamedTuple
 import psycopg2
 
 from data import DataError
-from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, csv_encoding, open_csv
+from dinesafe_csv import HISTORICAL_COLUMN_MAP, RECENT_COLUMN_MAP, open_csv
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -237,16 +237,16 @@ def bulk_insert(conn, rows):
 # ---------------------------------------------------------------------------
 
 
-def _read_csv_rows(csv_path, column_map, encoding=None):
+def _read_csv_rows(csv_path, column_map, encoding):
     """Yield mapped rows from a DineSafe CSV file, one at a time."""
     with open_csv(csv_path, encoding) as f:
         for r in csv.DictReader(f):
             yield map_row(r, column_map)
 
 
-def _insert_historical_csv(conn, csv_path, cutoff, left_out, encoding=None):
+def _insert_historical_csv(conn, csv_path, cutoff, left_out, encoding):
     """Stream one historical CSV file into inspections. Counts the rows it
-    leaves out in left_out, by date. encoding None means detect it.
+    leaves out in left_out, by date.
 
     Drops rows on or after cutoff: newer historical archives now extend into
     the recent CSV's date window (for example a 2023 historical file
@@ -261,7 +261,6 @@ def _insert_historical_csv(conn, csv_path, cutoff, left_out, encoding=None):
 
 class RecentScan(NamedTuple):
     """What the insert pass over the recent CSV needs from the first pass."""
-    encoding: str
     cutoff: str   # earliest inspection_date
     dates: collections.Counter  # rows per inspection_date
     keys: set     # (old ID, date) pairs that drop_old_id_duplicates drops
@@ -272,13 +271,10 @@ class RecentScan(NamedTuple):
 _RECENT_HEADER = {db_col: csv_col for csv_col, db_col in RECENT_COLUMN_MAP.items()}
 
 
-def scan_recent(csv_path, encoding=None):
+def scan_recent(csv_path, encoding):
     """First pass over the recent CSV, so the insert pass can stream. Reads
-    only the four columns it needs, rather than mapping whole rows.
-    encoding None means detect it."""
+    only the four columns it needs, rather than mapping whole rows."""
     print(f"Reading recent data from {csv_path} ...")
-    if encoding is None:
-        encoding = csv_encoding(csv_path)
     est_col, old_col, date_col, address_col = (_RECENT_HEADER[c] for c in (
         "establishment_id", "old_establishment_id", "inspection_date", "establishment_address"))
     dates, keys, total, unparsed = collections.Counter(), set(), 0, 0
@@ -297,22 +293,25 @@ def scan_recent(csv_path, encoding=None):
         raise DataError(f"{csv_path} has no inspection dates")
     # Non-zero means the upstream address format changed; the raw address is kept in street.
     print(f"  Unparsed recent addresses: {unparsed}")
-    return RecentScan(encoding, min(dates), dates, keys, total)
+    return RecentScan(min(dates), dates, keys, total)
 
 
-def check_history_is_replaced(historical_rows, last_date, scan):
+def check_history_is_replaced(historical, scan):
     """Raise DataError if the recent CSV doesn't put back about as many rows as
     it pushes out of the history.
 
-    historical_rows is how many historical rows fall on or after the cutoff,
-    and last_date is the newest of their dates. The recent CSV should cover
-    those same days. If it has far fewer rows there, its earliest date is a
-    mistake, and those years would vanish from the site.
+    historical maps each date on or after the cutoff to its historical rows.
+    The recent CSV should cover those same days. If it has far fewer rows
+    there, its earliest date is a mistake, and those years would vanish from
+    the site.
     """
+    if not historical:
+        return
+    last_date = max(historical)
     replaced = sum(rows for date, rows in scan.dates.items() if date <= last_date)
-    if historical_rows > MAX_DELETE_RATIO * replaced:
+    if historical.total() > MAX_DELETE_RATIO * replaced:
         raise DataError(
-            f"the load would drop {historical_rows} historical rows, but the recent CSV has only "
+            f"the load would drop {historical.total()} historical rows, but the recent CSV has only "
             f"{replaced} for the same days. Its earliest date, {scan.cutoff}, is probably wrong "
             "upstream. Nothing was changed."
         )
@@ -353,22 +352,21 @@ def check_years_are_kept(before, after):
             )
 
 
-def _insert_recent(conn, csv_path, scan):
+def _insert_recent(conn, csv_path, encoding, scan):
     """Stream the recent CSV into inspections, without old-ID duplicates."""
-    rows = _read_csv_rows(csv_path, RECENT_COLUMN_MAP, scan.encoding)
+    rows = _read_csv_rows(csv_path, RECENT_COLUMN_MAP, encoding)
     inserted = bulk_insert(conn, drop_old_id_duplicates(rows, scan.keys))
     print(f"  Dropped old-ID duplicate rows: {scan.total - inserted}")
     print(f"  Loaded recent CSV: {inserted} rows")
     return inserted
 
 
-def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
+def seed(conn, recent_csv, historical_csvs, recent_encoding):
     """Full seed: empty the table, load historical data before the recent
     CSV's date window, then the recent data, so overlapping inspections
     aren't double-counted. historical_csvs is an iterable of (path,
     encoding) pairs, read one at a time, so the caller can fetch each just
-    before it's needed. An encoding of None means detect it, which costs
-    one more read of the file. Raises DataError if the recent CSV doesn't
+    before it's needed. Raises DataError if the recent CSV doesn't
     cover the historical rows it leaves out, or if a year loses most of its
     rows. Doesn't commit. Returns (rows deleted, rows inserted).
     """
@@ -380,15 +378,14 @@ def seed(conn, recent_csv, historical_csvs, recent_encoding=None):
     left_out = collections.Counter()
     inserted = sum(_insert_historical_csv(conn, path, scan.cutoff, left_out, encoding)
                    for path, encoding in historical_csvs)
-    if left_out:
-        check_history_is_replaced(left_out.total(), max(left_out), scan)
-        check_days_are_replaced(left_out, scan)
-    inserted += _insert_recent(conn, recent_csv, scan)
+    check_history_is_replaced(left_out, scan)
+    check_days_are_replaced(left_out, scan)
+    inserted += _insert_recent(conn, recent_csv, recent_encoding, scan)
     check_years_are_kept(before, rows_per_year(conn))
     return deleted, inserted
 
 
-def refresh(conn, recent_csv, recent_encoding=None):
+def refresh(conn, recent_csv, recent_encoding):
     """Replace all recent data: delete every row on or after the earliest
     date in the fresh CSV, then insert the CSV. The cutoff tracks the
     upstream data window automatically. Recent rows with no date are deleted
@@ -398,23 +395,17 @@ def refresh(conn, recent_csv, recent_encoding=None):
     if the delete removed more than MAX_DELETE_RATIO times the CSV's rows,
     historical rows that the CSV doesn't cover, or days that it doesn't cover.
     Doesn't commit, so the caller's single transaction covers the delete,
-    the insert, and the log row. recent_encoding None means detect it.
-    Returns (rows deleted, rows inserted).
+    the insert, and the log row. Returns (rows deleted, rows inserted).
     """
     scan = scan_recent(recent_csv, recent_encoding)
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT count(*), max(inspection_date)::text FROM inspections "
-            "WHERE inspection_date >= %s AND inspection_id IS NOT NULL",
-            (scan.cutoff,),
-        )
-        historical_rows, last_date = cur.fetchone()
-        cur.execute(
-            "SELECT inspection_date::text, count(*) FROM inspections "
+            # count(inspection_id) skips NULLs, so it counts only historical rows.
+            "SELECT inspection_date::text, count(*), count(inspection_id) FROM inspections "
             "WHERE inspection_date >= %s GROUP BY 1",
             (scan.cutoff,),
         )
-        to_delete = dict(cur.fetchall())
+        days = cur.fetchall()
         cur.execute(
             "DELETE FROM inspections WHERE inspection_date >= %s "
             "OR (inspection_date IS NULL AND inspection_id IS NULL)",
@@ -426,10 +417,10 @@ def refresh(conn, recent_csv, recent_encoding=None):
             f"refresh would delete {deleted} rows, but the recent CSV has only {scan.total}. "
             f"Its earliest date, {scan.cutoff}, is probably wrong upstream. Nothing was changed."
         )
-    if historical_rows:
-        check_history_is_replaced(historical_rows, last_date, scan)
-    check_days_are_replaced(to_delete, scan)
-    return deleted, _insert_recent(conn, recent_csv, scan)
+    historical = collections.Counter({date: rows for date, _, rows in days if rows})
+    check_history_is_replaced(historical, scan)
+    check_days_are_replaced({date: rows for date, rows, _ in days}, scan)
+    return deleted, _insert_recent(conn, recent_csv, recent_encoding, scan)
 
 
 # ---------------------------------------------------------------------------

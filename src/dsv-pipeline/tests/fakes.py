@@ -3,7 +3,6 @@ import base64
 import csv
 import hashlib
 import io
-import os
 from email.message import Message
 from urllib.error import HTTPError
 
@@ -148,14 +147,10 @@ class FakeStore:
         detector.feed(body)
         return detector.result()
 
-    def upload(self, name, source, md5, metadata=None, length=None):
+    def upload(self, name, body, md5, length, metadata=None):
         assert name not in self.blobs, f"overwrote {name}"
-        if isinstance(source, (str, os.PathLike)):
-            with open(source, "rb") as f:
-                body = f.read()
-        else:
-            body = source.read()
-            assert length == len(body), f"wrong length for {name}"
+        body = body.read()
+        assert length == len(body), f"wrong length for {name}"
         assert b64md5(body) == md5, f"wrong MD5 for {name}"
         self.blobs[name] = (body, dict(metadata or {}))
         self.uploads.append(name)
