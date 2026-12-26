@@ -57,6 +57,8 @@ flowchart LR
 | `make dsv-ci-dataset` | Rebuilds the committed CI sample from the dev database | Seconds |
 | `make dsv-e2e-clean` | Removes every leftover `dsv-e2e-*` stack, from any checkout | Seconds |
 
+- `pytest tests -n auto --dist loadgroup` runs the repo tests on every core, as these commands and CI do.
+  - `unrecognized arguments: -n`? Rerun the `pip install` from [step 1](#set-up-your-workstation).
 - `git push` runs `make dsv-local-ci`'s script for you. In an emergency, `git push --no-verify` skips it.
 - "The app changed" means `src/`, `scripts/`, `deploy/`, `docker-compose*` or `tests/e2e/`.
 - To test infrastructure on real Azure, see [Run the infrastructure test on stg02](iac-e2e.md).

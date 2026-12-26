@@ -66,7 +66,7 @@ def wait_ready(name, timeout=90):
         )
         if ready.returncode == 0:
             return True
-        time.sleep(0.2)
+        time.sleep(0.05)
     raise TimeoutError(f"{name} didn't become ready in {timeout}s")
 
 

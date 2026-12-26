@@ -107,11 +107,11 @@ def test_build_scan_job_keeps_its_two_image_scans():
 def test_test_job_is_a_matrix_of_the_three_suites():
     assert has_line(TEST, r"^    name: Test \(\$\{\{ matrix\.name \}\}\)$")
     assert has_line(TEST, r"^      fail-fast: false$")
-    legs = re.findall(r"^          - name: (\S+)\n            path: (\S+)$", TEST, re.MULTILINE)
+    legs = re.findall(r"^          - name: (\S+)\n            path: (\S+)\n            workers: (\S+)$", TEST, re.MULTILINE)
     assert legs == [
-        ("repo", "tests"),
-        ("dsv-app", "src/dsv-app/tests"),
-        ("dsv-pipeline", "src/dsv-pipeline/tests"),
+        ("repo", "tests", "auto"),
+        ("dsv-app", "src/dsv-app/tests", "0"),
+        ("dsv-pipeline", "src/dsv-pipeline/tests", "0"),
     ]
 
 
@@ -122,8 +122,9 @@ def test_test_job_installs_then_runs_one_pytest():
     # Only the repo suite starts dhi.io images, so only it logs in.
     assert runs[3] == "docker/login-action"
     assert has_line(TEST, r"^        if: matrix\.name == 'repo'$")
-    assert runs[4:] == ['pytest "$SUITE_PATH"']
+    assert runs[4:] == ['pytest "$SUITE_PATH" -n "$WORKERS" --dist loadgroup']
     assert has_line(TEST, r"^          SUITE_PATH: \$\{\{ matrix\.path \}\}$")
+    assert has_line(TEST, r"^          WORKERS: \$\{\{ matrix\.workers \}\}$")
     assert "pip install --require-hashes\n" in TEST
     assert "-r src/dsv-app/requirements-dev.txt" in TEST
 

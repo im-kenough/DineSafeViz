@@ -135,12 +135,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The repo suite mostly waits on scripts and containers, so it runs on
+          # every core. The other two take seconds: starting workers costs more.
           - name: repo
             path: tests
+            workers: auto
           - name: dsv-app
             path: src/dsv-app/tests
+            workers: 0
           - name: dsv-pipeline
             path: src/dsv-pipeline/tests
+            workers: 0
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,9 +173,10 @@ jobs:
           username: ${{ secrets.DHI_USERNAME }}
           password: ${{ secrets.DHI_TOKEN }}
       - name: Test ${{ matrix.name }}
-        run: pytest "$SUITE_PATH"
+        run: pytest "$SUITE_PATH" -n "$WORKERS" --dist loadgroup
         env:
           SUITE_PATH: ${{ matrix.path }}
+          WORKERS: ${{ matrix.workers }}
 
   # Decides whether the browser tests below need to run: "app" is true when
   # the push or PR touches a path the stack runs (is_app_path_change in
