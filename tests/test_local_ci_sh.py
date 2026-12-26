@@ -16,7 +16,7 @@ CHECKS = [
     "yamllint .",
     "actionlint ",  # the fake logs "<name> <args>", and actionlint has none
     "zizmor .",
-    "pytest tests",
+    "pytest tests -n auto --dist loadgroup",
     "pytest src/dsv-app/tests",
     "pytest src/dsv-pipeline/tests",
 ]
@@ -86,8 +86,8 @@ def test_uses_the_repo_venv_tools_before_path(ci):
     result = local_ci(ci, "--no-e2e")
     assert result.returncode == 0, result.stderr
     lines = calls(log)
-    assert "venv-pytest tests" in lines
-    assert "pytest tests" not in lines
+    assert "venv-pytest tests -n auto --dist loadgroup" in lines
+    assert "pytest tests -n auto --dist loadgroup" not in lines
 
 
 @pytest.mark.parametrize("tool", ["ruff", "shellcheck", "zizmor", "pytest"])

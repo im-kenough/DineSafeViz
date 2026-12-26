@@ -134,15 +134,12 @@ def test_dollar_and_slash_survive_compose_interpolation(vm_repo):
     set_secret(env, "dsv-tunnel-token", "a$b/c+d=")
     assert fetch(repo, env, "stg").returncode == 0
     (repo / "probe.yml").write_text(
-        f"services:\n  probe:\n    image: {compose_image('postgres')}\n    environment:\n"
+        f"services:\n  probe:\n    image: {compose_image('postgres')}\n    network_mode: none\n    environment:\n"
         "      V: ${DSV_TUNNEL_TOKEN}\n"
     )
     compose = ["docker", "compose", "--project-directory", repo,
                "-f", repo / "probe.yml", "--env-file", repo / ".env"]
-    try:
-        result = run([*compose, "run", "--rm", "--no-deps", "--entrypoint", "printenv", "probe", "V"], host_env())
-    finally:
-        run([*compose, "down"], host_env())  # run --rm leaves the project's network behind
+    result = run([*compose, "run", "--rm", "--no-deps", "--entrypoint", "printenv", "probe", "V"], host_env())
     # The container sees the exact value. (`config` output would show $$,
     # its own escaping, so check inside a real container instead.)
     assert result.returncode == 0, result.stderr

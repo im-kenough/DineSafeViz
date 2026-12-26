@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager
 
 import pytest
 
@@ -21,26 +22,35 @@ SNIPPETS = ["--mount", f"type=bind,src={ROOT}/src/dsv-nginx/snippets,dst=/etc/ng
 HOSTS = ["--add-host", "dsv-app:127.0.0.1", "--add-host", "dsv-analytics:127.0.0.1"]
 
 
-def start_nginx(with_snippets):
+@contextmanager
+def running_nginx(*mounts):
+    """A started nginx container as (name, URL), removed on exit. nginx exits on a
+    config it can't read, so this fails with its error if the config is broken."""
     name = f"dsv-nginxtest-{uuid.uuid4().hex[:8]}"
-    args = ["run", "-d", "--name", name, "-p", "127.0.0.1::80", *HOSTS, *CONF]
-    if with_snippets:
-        args += SNIPPETS
-    docker(*args, IMAGE)
-    port = docker("port", name, "80/tcp").stdout.splitlines()[0].rsplit(":", 1)[1]
-    return name, f"http://127.0.0.1:{port}"
+    docker("run", "-d", "--name", name, "-p", "127.0.0.1::80", *HOSTS, *CONF, *mounts, IMAGE)
+    try:
+        ports = docker("port", name, "80/tcp", check=False).stdout.splitlines()
+        assert ports, docker("logs", name).stderr
+        url = f"http://127.0.0.1:{ports[0].rsplit(':', 1)[1]}"
+        try:
+            get(url + "/")
+        except TimeoutError:
+            pytest.fail(f"nginx didn't answer: {docker('logs', name).stderr}")
+        yield name, url
+    finally:
+        docker("rm", "-f", name, check=False)
 
 
 def get(url, headers=None):
     request = urllib.request.Request(url, headers=headers or {})
-    for _ in range(20):
+    for _ in range(200):
         try:
             with urllib.request.urlopen(request, timeout=3) as response:
                 return response.status, response.headers
         except urllib.error.HTTPError as error:
             return error.code, error.headers
         except (urllib.error.URLError, ConnectionError):
-            time.sleep(0.5)
+            time.sleep(0.05)
     raise TimeoutError(url)
 
 
@@ -55,25 +65,14 @@ def location_block(conf, header):
 
 @pytest.fixture(scope="module")
 def vm_nginx():
-    name, url = start_nginx(with_snippets=True)
-    yield name, url
-    docker("rm", "-f", name, check=False)
+    with running_nginx(*SNIPPETS) as nginx:
+        yield nginx
 
 
 @pytest.fixture(scope="module")
 def local_nginx():
-    name, url = start_nginx(with_snippets=False)
-    yield name, url
-    docker("rm", "-f", name, check=False)
-
-
-@pytest.mark.parametrize("with_snippets", [False, True])
-def test_config_is_valid(with_snippets):
-    args = ["run", "--rm", *HOSTS, *CONF]
-    if with_snippets:
-        args += SNIPPETS
-    result = docker(*args, IMAGE, "-t", check=False)
-    assert result.returncode == 0, result.stderr
+    with running_nginx() as nginx:
+        yield nginx
 
 
 # Grafana 13.4.0 also signs in on a POST to /analytics/login/ (checked

@@ -12,6 +12,18 @@ from helpers import FAKES, ROOT, SECRETS
 collect_ignore = [] if os.environ.get("DSV_E2E_URL") else ["e2e"]
 
 
+# Containers that several tests share. With pytest-xdist (-n auto --dist loadgroup),
+# each worker would start its own copy, so tests that share one run on one worker.
+SHARED_CONTAINERS = ("ready_db", "own_db", "vm_nginx", "local_nginx")
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        for name in SHARED_CONTAINERS:
+            if name in item.fixturenames:
+                item.add_marker(pytest.mark.xdist_group(name))
+
+
 @pytest.fixture
 def fake_env(tmp_path):
     """An environment with the command fakes in tests/fakes first on PATH.

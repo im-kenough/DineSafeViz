@@ -87,6 +87,9 @@ The script tests run against fake commands in `tests/fakes/`, such as `az`, `doc
 
 They run our code against the images pinned in `docker-compose.yml`, in throwaway containers.
 
+- The `tests/` folder runs in parallel (pytest-xdist). Tests that share a container run on one worker.
+- To share a new container between tests, add its fixture to `SHARED_CONTAINERS` in `tests/conftest.py`.
+
 | File | Proves that |
 | --- | --- |
 | `tests/test_db_init.py` | The schema and migrations build the database and can rerun. Each role can do its job and nothing more |

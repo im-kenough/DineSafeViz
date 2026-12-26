@@ -47,7 +47,7 @@ lint() {
 }
 
 unit_tests() {
-  check pytest tests
+  check pytest tests -n auto --dist loadgroup
   check pytest src/dsv-app/tests
   check pytest src/dsv-pipeline/tests
 }

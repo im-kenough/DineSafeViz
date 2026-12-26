@@ -357,16 +357,17 @@ def test_reset_script_puts_the_grafana_role_back(own_db, tmp_path, where):
     assert (result.returncode, result.stderr) == (0, "")  # nothing left to put back
 
 
-# The real limit is 1 minute. A copy of the script with 1 second keeps this fast.
+# The real limit is 1 minute. A copy of the script with 3 seconds keeps this fast,
+# and leaves a busy machine time to run it before dashboard's session is that old.
 def test_reset_script_ends_only_old_sessions(own_db, tmp_path):
     shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
     script = tmp_path / "scripts/reset-grafana-role.sh"
     text = script.read_text()
     assert "interval '1 minute'" in text
-    script.write_text(text.replace("interval '1 minute'", "interval '1 second'"))
+    script.write_text(text.replace("interval '1 minute'", "interval '3 seconds'"))
     stuck = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
     app = connect(own_db, "dinesafe_app", APP_PW)
-    time.sleep(1.5)
+    time.sleep(3.5)
     dashboard = connect(own_db, "dinesafe_grafana", GRAFANA_PW)
     try:
         result = reset_grafana_role(own_db, tmp_path, script)
@@ -444,17 +445,19 @@ def test_grafana_migration_creates_role_on_old_db(own_db):
     assert result.returncode == 0, result.stderr
 
 
-def test_set_passwords_rotates_them_on_a_running_database():
+def test_set_passwords_rotates_them_on_a_running_database(own_db):
     """deploy.sh pipes the script in on every deploy, so a password changed in
     Key Vault replaces the old one, the superuser's included."""
-    with migrated_db() as name:
-        new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
-               "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
-        result = set_passwords(name, new)
+    new = {"POSTGRES_PASSWORD": "new-super", "DSV_DB_APP_PASSWORD": "new'app$",
+           "DSV_DB_MIGRATOR_PASSWORD": "new-migrator", "DSV_DB_GRAFANA_PASSWORD": "new-grafana"}
+    try:
+        result = set_passwords(own_db, new)
         assert result.returncode == 0, result.stderr
         for role, old, key in [("test_superuser", "superpw", "POSTGRES_PASSWORD"),
                                ("dinesafe_app", APP_PW, "DSV_DB_APP_PASSWORD"),
                                ("dinesafe_migrator", MIGRATOR_PW, "DSV_DB_MIGRATOR_PASSWORD"),
                                ("dinesafe_grafana", GRAFANA_PW, "DSV_DB_GRAFANA_PASSWORD")]:
-            assert login(name, role, new[key]).returncode == 0, role
-            assert login(name, role, old).returncode != 0, role
+            assert login(own_db, role, new[key]).returncode == 0, role
+            assert login(own_db, role, old).returncode != 0, role
+    finally:
+        set_passwords(own_db)  # back to the container's own, for the other tests
