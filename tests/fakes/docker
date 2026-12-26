@@ -140,6 +140,8 @@ wget exit 1}"
   "compose -p")
     # e2e.sh: docker compose -p dsv-e2e-<id> <command> ...
     case $4 in
+      pull) exit "${FAKE_PULL_EXIT:-0}" ;;
+      build) exit "${FAKE_BUILD_EXIT:-0}" ;;
       up) exit "${FAKE_UP_EXIT:-0}" ;;
       port) echo "127.0.0.1:${FAKE_PORT:-49153}" ;;
       exec) cat >/dev/null; exit "${FAKE_RESTORE_EXIT:-0}" ;;

@@ -5,6 +5,7 @@
 # Usage: scripts/e2e.sh snapshot           copy the dev DB to ~/.cache/dsv-e2e/dinesafe.dump
 #        scripts/e2e.sh ci-dataset         write a small sample of the dev DB's inspections
 #                                          to tests/e2e/ci-dataset/inspections.csv.gz (committed)
+#        scripts/e2e.sh images             pull and build the stack's images, so a later run starts sooner
 #        scripts/e2e.sh run                build this checkout, start its stack, test it, delete it
 #        scripts/e2e.sh run --ci-dataset   same, loaded with the committed sample, not the snapshot
 #                                          (CI has no snapshot)
@@ -39,7 +40,7 @@ export COMPOSE_PROJECT_NAME=$PROJECT
 export COMPOSE_FILE=docker-compose.yml:tests/e2e/compose.e2e.yml
 
 usage() {
-  echo "usage: e2e.sh snapshot|ci-dataset|run [--ci-dataset]|clean" >&2
+  echo "usage: e2e.sh snapshot|ci-dataset|images|run [--ci-dataset]|clean" >&2
   exit 2
 }
 
@@ -129,9 +130,27 @@ check_test_tools() {
 
 # ---- Run: the throwaway stack ---------------------------------------------------
 
+# Compose fills in docker-compose.yml from these fake settings, not .env.
+load_settings() {
+  set -a
+  # shellcheck source=/dev/null
+  source tests/e2e/e2e.env-test
+  set +a
+}
+
+# Pulls and builds side by side: `up --build` does one after the other.
+prepare_images() {
+  local pull_pid
+  info "pulling the images and building this checkout"
+  e2e_compose pull --quiet --policy missing --ignore-buildable &
+  pull_pid=$!
+  e2e_compose build || { wait; die "building this checkout failed"; }
+  wait "$pull_pid" || die "pulling the images failed"
+}
+
 start_stack() {
-  info "building this checkout and starting $PROJECT"
-  if ! e2e_compose up -d --build --wait --wait-timeout 600; then
+  info "starting $PROJECT"
+  if ! e2e_compose up -d --wait --wait-timeout 600; then
     e2e_compose logs --no-color --tail 50 >&2 || true
     die "the $PROJECT stack didn't start (logs above)"
   fi
@@ -150,7 +169,7 @@ find_port() {
 # wouldn't drop it, and its indexes would stop --clean from dropping pg_trgm.
 # migrate creates and fills it again.
 load_snapshot() {
-  info "loading the snapshot (this takes a minute)"
+  info "loading the snapshot"
   db_psql -q <<<"DROP TABLE IF EXISTS establishment_search" || die "clearing the search table failed"
   # shellcheck disable=SC2016 # $POSTGRES_* expand inside the container
   e2e_compose exec -T dsv-db sh -c \
@@ -193,21 +212,26 @@ run_e2e() {
   local data=snapshot
   [[ ${1:-} == --ci-dataset ]] && data=ci_dataset
   cd "$REPO_DIR"
-  set -a
-  # shellcheck source=/dev/null
-  source tests/e2e/e2e.env-test
-  set +a
+  load_settings
   "check_$data"
   check_test_tools
   teardown # this checkout's leftover stack from a crashed run
   trap teardown EXIT
   trap 'exit 130' INT TERM
+  prepare_images
   start_stack
   find_port
   set_up_db || die "setting up the empty database failed"
   "load_$data"
   migrate
   run_browser_tests
+}
+
+# CI runs this while it installs the browser test tools.
+run_images() {
+  cd "$REPO_DIR"
+  load_settings
+  prepare_images
 }
 
 # ---- Clean: every leftover stack -------------------------------------------------
@@ -228,6 +252,7 @@ clean_all() {
 case $1 in
   snapshot) take_snapshot ;;
   ci-dataset) take_ci_dataset ;;
+  images) run_images ;;
   run) run_e2e "${2:-}" ;;
   clean) clean_all ;;
   *) usage ;;

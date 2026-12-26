@@ -1,11 +1,26 @@
 # Compose override for the throwaway browser-test stacks (scripts/e2e.sh,
 # projects dsv-e2e-<id>). No fixed host ports, so many can run side by side
-# and beside the dev stack.
+# and beside the dev stack. The data lives in memory: it's thrown away anyway,
+# and on a slow disk Grafana's first start takes minutes.
 services:
   dsv-nginx:
     # Any free port, on this machine only. e2e.sh asks Docker which one.
     ports: !override
       - "127.0.0.1::80"
+  # Check every second while starting, so the run doesn't wait out the usual 5s.
+  dsv-app:
+    healthcheck:
+      start_interval: 1s
+  dsv-db:
+    healthcheck:
+      start_interval: 1s
   # Grafana is reached through nginx (/analytics/); dev already holds 3000.
   dsv-analytics:
     ports: !reset []
+
+volumes:
+  dsv-db-data: &in-memory
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+  dsv-grafana-data: *in-memory
