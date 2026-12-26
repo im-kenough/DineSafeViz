@@ -49,10 +49,10 @@ flowchart LR
 
 | Command | Does | Takes |
 | --- | --- | --- |
-| `make dsv-e2e` | Browser tests on a throwaway stack, with your snapshot | 3 to 5 minutes |
-| `make dsv-e2e-ci-dataset` | The same, with the data CI uses. No snapshot needed | 3 to 5 minutes |
+| `make dsv-e2e` | Browser tests on a throwaway stack, with your snapshot | About a minute. The first run also downloads the images |
+| `make dsv-e2e-ci-dataset` | The same, with the data CI uses. No snapshot needed | About a minute |
 | `make dsv-check` | Terraform, Ansible and shell checks, and `pytest tests` | Minutes |
-| `make dsv-local-ci` | CI's lint and tests, then `make dsv-e2e` if the app changed | 5 to 10 minutes |
+| `make dsv-local-ci` | CI's lint and tests, then `make dsv-e2e` if the app changed | About 2 minutes |
 | `scripts/local-ci.sh --no-e2e` | The same, without the browser tests | Minutes |
 | `make dsv-ci-dataset` | Rebuilds the committed CI sample from the dev database | Seconds |
 | `make dsv-e2e-clean` | Removes every leftover `dsv-e2e-*` stack, from any checkout | Seconds |
@@ -80,7 +80,7 @@ CodeQL, the dependency review and the image scans run only on GitHub.
 ## What a browser test run does
 
 1. Builds this branch's images.
-1. Starts a stack called `dsv-e2e-<id>` on a free port. Your dev stack and its data aren't touched.
+1. Starts a stack called `dsv-e2e-<id>` on a free port, with its data in memory. Your dev stack and its data aren't touched.
 1. Loads the data, then applies this branch's migrations to it.
 1. Runs the tests in `tests/e2e/`.
 1. Deletes the stack, even if a test failed.

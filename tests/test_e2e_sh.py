@@ -49,7 +49,8 @@ def compose(project, command):
 # ---- Arguments ----------------------------------------------------------------
 
 @pytest.mark.parametrize("args", [(), ("bogus",), ("run", "extra"), ("run", "--bogus"),
-                                  ("run", "--ci-dataset", "extra"), ("ci-dataset", "extra")])
+                                  ("run", "--ci-dataset", "extra"), ("ci-dataset", "extra"),
+                                  ("images", "extra")])
 def test_rejects_bad_arguments(e2e_repo, args):
     repo, env, log, _, _ = e2e_repo
     assert e2e_sh(repo, env, *args).returncode == 2
@@ -66,7 +67,8 @@ def test_run_order_cleanup_start_restore_migrate_test_teardown(e2e_repo):
     down = compose(project, "down -v --rmi local --remove-orphans")
     assert lines[0].startswith(down)  # a leftover stack from a crashed run
     steps = [
-        compose(project, "up -d --build --wait"),
+        compose(project, "build"),
+        compose(project, "up -d --wait"),
         compose(project, "port dsv-nginx 80"),
         MIGRATE,
         "docker compose exec -T dsv-db bash -s",
@@ -123,7 +125,7 @@ def test_two_checkouts_get_different_stacks(e2e_repo):
 
 @pytest.mark.parametrize("option", [(), ("--ci-dataset",)])
 @pytest.mark.parametrize("fake", [
-    "FAKE_UP_EXIT", "FAKE_RESTORE_EXIT", "FAKE_MIGRATE_EXIT", "FAKE_PYTEST_EXIT",
+    "FAKE_PULL_EXIT", "FAKE_BUILD_EXIT", "FAKE_UP_EXIT", "FAKE_RESTORE_EXIT", "FAKE_MIGRATE_EXIT", "FAKE_PYTEST_EXIT",
 ])
 def test_any_failure_still_removes_the_stack(e2e_repo, fake, option):
     repo, env, log, _, project = e2e_repo
@@ -161,7 +163,8 @@ def test_run_ci_dataset_loads_the_committed_sample_not_the_snapshot(e2e_repo):
     down = compose(project, "down -v --rmi local --remove-orphans")
     assert lines[0].startswith(down)
     steps = [
-        compose(project, "up -d --build --wait"),
+        compose(project, "build"),
+        compose(project, "up -d --wait"),
         compose(project, "port dsv-nginx 80"),
         MIGRATE,
         compose(project, "exec -T dsv-db sh -c"),
@@ -169,7 +172,7 @@ def test_run_ci_dataset_loads_the_committed_sample_not_the_snapshot(e2e_repo):
     ]
     order = [first(lines, step) for step in steps]
     assert order == sorted(order)
-    load = lines[order[3]]
+    load = lines[order[4]]
     assert "COPY inspections" in load and "FROM STDIN" in load
     assert lines[-1].startswith(down)
     assert not any("pg_restore" in line for line in lines)
@@ -182,6 +185,25 @@ def test_run_ci_dataset_without_the_file_says_how_to_make_it(e2e_repo):
     assert result.returncode == 1
     assert "make dsv-ci-dataset" in result.stderr
     assert calls(log) == []
+
+
+# ---- images ----------------------------------------------------------------------
+
+def test_images_pulls_and_builds_without_starting_a_stack(e2e_repo):
+    repo, env, log, _, project = e2e_repo
+    result = e2e_sh(repo, env, "images")
+    assert result.returncode == 0, result.stderr
+    lines = calls(log)
+    assert len(lines) == 2
+    assert ran(lines, compose(project, "pull"))
+    assert ran(lines, compose(project, "build"))
+
+
+@pytest.mark.parametrize("fake", ["FAKE_PULL_EXIT", "FAKE_BUILD_EXIT"])
+def test_images_fails_when_the_pull_or_build_fails(e2e_repo, fake):
+    repo, env, _, _, _ = e2e_repo
+    env[fake] = "1"
+    assert e2e_sh(repo, env, "images").returncode == 1
 
 
 # ---- ci-dataset ------------------------------------------------------------------

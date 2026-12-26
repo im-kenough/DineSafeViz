@@ -234,15 +234,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      # scripts/e2e.sh runs pytest with the Python in E2E_VENV.
-      - name: Install browser test tools
-        env:
-          E2E_VENV: ${{ runner.temp }}/e2e-venv
-        run: |
-          python -m venv "$E2E_VENV"
-          source "$E2E_VENV/bin/activate"
-          pip install --require-hashes -r tests/e2e/requirements.txt
-          python -m playwright install --with-deps chromium
       # dhi.io (Docker Hardened Images) refuses anonymous pulls.
       - name: Log in to dhi.io
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -250,6 +241,20 @@ jobs:
           registry: dhi.io
           username: ${{ secrets.DHI_USERNAME }}
           password: ${{ secrets.DHI_TOKEN }}
+      # Side by side, because each takes about 20 seconds. scripts/e2e.sh runs
+      # pytest with the Python in E2E_VENV. --only-shell: the tests run without
+      # a window, so they don't need the full browser.
+      - name: Install browser test tools and build the stack's images
+        env:
+          E2E_VENV: ${{ runner.temp }}/e2e-venv
+        run: |
+          scripts/e2e.sh images &
+          images_pid=$!
+          python -m venv "$E2E_VENV"
+          source "$E2E_VENV/bin/activate"
+          pip install --require-hashes -r tests/e2e/requirements.txt
+          python -m playwright install --with-deps --only-shell chromium
+          wait "$images_pid"
       # Fake settings from tests/e2e/e2e.env-test; the stack is
       # deleted when the script exits.
       - name: Run the browser tests (CI dataset)

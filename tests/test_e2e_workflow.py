@@ -103,7 +103,9 @@ def test_e2e_job_installs_tools_and_runs_ci_dataset():
     assert has_line(E2E, r"^          persist-credentials: false$")
     assert has_line(E2E, r"^          python-version: \"3\.14\"$")
     assert "tests/e2e/requirements.txt" in E2E
-    assert "python -m playwright install --with-deps chromium" in E2E
+    assert "python -m playwright install --with-deps --only-shell chromium" in E2E
+    # The build runs in the background, so its failure counts only if it's waited for.
+    assert re.search(r'scripts/e2e\.sh images &\n\s+images_pid=\$!\n(?:.*\n)+?\s+wait "\$images_pid"\n', E2E)
     assert has_line(E2E, r"^\s+E2E_VENV: ")
     assert "scripts/e2e.sh run --ci-dataset" in E2E
 
