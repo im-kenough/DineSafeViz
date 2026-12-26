@@ -270,6 +270,20 @@ def test_upgrade_waits_for_a_running_load(own_db):
     assert result.returncode == 0, result.stderr
 
 
+# Anonymous visitors can keep a dashboard query open. It must not block the
+# upgrade, which would make the app's readers queue behind it.
+def test_upgrade_ends_an_open_dashboard_query(own_db):
+    result = psql(own_db, OLD_SCHEMA)
+    assert result.returncode == 0, result.stderr
+    with closing(connect(own_db, "dinesafe_grafana", GRAFANA_PW)) as grafana, grafana.cursor() as cur:
+        cur.execute("SELECT count(*) FROM inspections")  # its transaction stays open
+        # Only 006: 004 ends dashboard sessions too, so a full run would hide a bug here.
+        result = run_migration(own_db, (DB_DIR / "migrations/006_dashboard_index.sql").read_text())
+        assert result.returncode == 0, result.stderr
+        with pytest.raises(psycopg2.OperationalError):
+            cur.execute("SELECT 1")
+
+
 # Every column the dashboard's top four panels and type charts read is in the index, so
 # Postgres never opens the table. Only VACUUM lets it skip the table.
 @pytest.mark.parametrize("query", [

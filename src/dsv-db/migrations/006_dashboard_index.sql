@@ -17,5 +17,34 @@ SELECT pg_advisory_xact_lock(293455937709);
 CREATE INDEX IF NOT EXISTS inspections_dashboard_idx
     ON inspections (inspection_date, establishment_id, establishment_status, establishment_type);
 
--- The index above replaces this older one. Keep the drop last, as in 002.
-DROP INDEX IF EXISTS inspections_date_establishment_status_idx;
+-- Drop the indexes that nothing uses any more, once: the one that the index above
+-- replaces, and two for search, which reads establishment_search (007) now. Those
+-- two doubled the time of every load.
+--
+-- A drop waits for every query on the table, and new readers queue behind it. So
+-- end the dashboard's queries, as in 004, and wait only 1 second at a time.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pg_indexes WHERE indexname IN (
+            'inspections_date_establishment_status_idx',
+            'inspections_establishment_name_trgm_idx',
+            'inspections_establishment_address_trgm_idx')
+    ) THEN
+        RETURN;
+    END IF;
+    SET LOCAL lock_timeout = '1s';
+    FOR attempt IN 1..30 LOOP
+        PERFORM pg_stat_clear_snapshot();  -- see sessions opened since the last try
+        PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'dinesafe_grafana';
+        BEGIN
+            DROP INDEX IF EXISTS inspections_date_establishment_status_idx,
+                inspections_establishment_name_trgm_idx, inspections_establishment_address_trgm_idx;
+            RETURN;
+        EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+            NULL;  -- a query is still reading the table: try again
+        END;
+    END LOOP;
+    RAISE EXCEPTION 'could not drop the old indexes: queries keep reading inspections';
+END
+$$;
