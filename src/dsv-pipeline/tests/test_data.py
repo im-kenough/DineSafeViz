@@ -64,17 +64,22 @@ class TestMd5:
         assert md5_b64(data) == expected
 
 
+def validate_file(path, column_map, min_rows, encoding="utf-8-sig"):
+    with open(path, encoding=encoding, newline="") as f:
+        return validate_csv(f, column_map, min_rows, path.name)
+
+
 class TestValidateCsv:
     def test_valid_recent_returns_row_count(self, tmp_path):
         p = write_csv(tmp_path / "r.csv", RECENT_HEADER, 3)
-        assert validate_csv(str(p), RECENT_COLUMN_MAP, min_rows=3) == 3
+        assert validate_file(p, RECENT_COLUMN_MAP, min_rows=3) == 3
 
     # The three header styles Toronto has used for the historical files.
     @pytest.mark.parametrize("header", [HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023],
                              ids=["2001-2019", "2020-2022", "2023"])
     def test_valid_historical_headers(self, tmp_path, header):
         p = write_csv(tmp_path / "h.csv", header, 2)
-        assert validate_csv(str(p), HISTORICAL_COLUMN_MAP, min_rows=1) == 2
+        assert validate_file(p, HISTORICAL_COLUMN_MAP, min_rows=1) == 2
 
     def test_valid_cp1252_historical(self, tmp_path):
         # A real row of dinesafe_hist_2023.csv, the one file saved as Windows-1252.
@@ -82,7 +87,7 @@ class TestValidateCsv:
                '"255 CORONATION DR, Rm-124",43.76243,-79.17977,Pass,1,,01/12/2023,,,,')
         p = tmp_path / "dinesafe_hist_2023.csv"
         p.write_bytes(f"{HIST_HEADER_2023}\n{row}\n".encode("cp1252"))
-        assert validate_csv(str(p), HISTORICAL_COLUMN_MAP, min_rows=1) == 1
+        assert validate_file(p, HISTORICAL_COLUMN_MAP, min_rows=1, encoding="cp1252") == 1
 
     def test_valid_text_stream(self):
         stream = io.StringIO(f"{HIST_HEADER}\n" + "x," * 15 + "x\n")
@@ -91,12 +96,12 @@ class TestValidateCsv:
     def test_missing_column_names_it(self, tmp_path):
         p = write_csv(tmp_path / "r.csv", RECENT_HEADER.replace("severity", "sev"), 3)
         with pytest.raises(DataError, match="severity"):
-            validate_csv(str(p), RECENT_COLUMN_MAP, min_rows=1)
+            validate_file(p, RECENT_COLUMN_MAP, min_rows=1)
 
     def test_too_few_rows(self, tmp_path):
         p = write_csv(tmp_path / "r.csv", RECENT_HEADER, 2)
         with pytest.raises(DataError, match="2 rows"):
-            validate_csv(str(p), RECENT_COLUMN_MAP, min_rows=3)
+            validate_file(p, RECENT_COLUMN_MAP, min_rows=3)
 
 
 @pytest.fixture
@@ -297,11 +302,9 @@ class TestBlobStore:
         with pytest.raises(DataError, match="403"):
             store.list("recent/")
 
-    def test_upload_sends_block_blob_md5_and_metadata(self, tmp_path):
-        p = tmp_path / "f.csv"
-        p.write_bytes(b"data")
+    def test_upload_sends_block_blob_md5_and_metadata(self):
         store, opener = self.store({("PUT", "/" + RECENT_BLOB): FakeResponse()})
-        store.upload(RECENT_BLOB, str(p), b64md5(b"data"),
+        store.upload(RECENT_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4,
                      metadata={"source_last_modified": "2026-10-11T08:18:39"})
         req = opener.requests[0]
         assert req.get_method() == "PUT"
@@ -355,12 +358,6 @@ class TestBlobStore:
 
         reader, _ = self.store({("GET", LIST): listing({RECENT_BLOB: ("abc=", stored)})})
         check_fresh(reader, now=NOW)  # fails if it can't find the date
-
-    def test_upload_of_a_stream_without_length_is_refused(self):
-        store, opener = self.store({})
-        with pytest.raises(ValueError, match="length"):
-            store.upload(HIST_BLOB, io.BytesIO(b"data"), b64md5(b"data"))
-        assert opener.requests == []
 
     def test_upload_streams_body_with_explicit_length(self):
         store, opener = self.store({("PUT", "/" + HIST_BLOB): FakeResponse()})
@@ -808,7 +805,7 @@ class TestIngestSteps:
         tmp.mkdir()
         staged = _stage_recent(RECENT_URL, str(tmp), newest_recent(store),
                                downloader(tmp_path, recent_extra=b"x\n"))
-        path, md5 = staged
+        path, md5, _ = staged
         assert path == str(tmp / "Dinesafe.csv")
         with open(path, "rb") as f:
             assert md5 == b64md5(f.read())

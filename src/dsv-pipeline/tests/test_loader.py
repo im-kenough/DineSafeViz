@@ -1,7 +1,6 @@
 import collections
 import pytest
 
-import dinesafe_csv
 import loader
 from fakes import (
     HIST_HEADER, HIST_HEADER_2020_2022, HIST_HEADER_2023,
@@ -11,7 +10,6 @@ from fakes import (
 from dinesafe_csv import (
     HISTORICAL_COLUMN_MAP,
     RECENT_COLUMN_MAP,
-    csv_encoding,
 )
 from data import DataError
 from loader import (
@@ -50,7 +48,7 @@ class TestScanRecent:
     def test_cutoff_is_the_earliest_date_skipping_blanks(self, tmp_path):
         p = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "2026-04-21"), recent_row("001Vo000013QjdPIAS", ""),
                                             recent_row("001Vo000013QgY0IAK", "2023-11-10")])
-        scan = scan_recent(str(p))
+        scan = scan_recent(str(p), "utf-8-sig")
         assert (scan.cutoff, scan.total) == ("2023-11-10", 3)
 
     def test_collects_old_id_keys(self, tmp_path):
@@ -59,7 +57,7 @@ class TestScanRecent:
             recent_row("10820991", "2025-08-18", oldEstId="10820991"),
             recent_row("001Vo000013QjdPIAS", "2026-04-21"),
         ])
-        assert scan_recent(str(p)).keys == {("10820991", "2025-08-18")}
+        assert scan_recent(str(p), "utf-8-sig").keys == {("10820991", "2025-08-18")}
 
     def test_reports_unparsed_addresses(self, tmp_path, capsys):
         # Recent addresses always end in a postal code or "None"; anything
@@ -70,13 +68,13 @@ class TestScanRecent:
             recent_row("001Vo000013QjzHIAS", "2026-01-09", address="65 Front St W, Toronto ON"),
             recent_row("001Vo000013QjzHIAS", "2026-01-09", address=""),
         ])
-        scan_recent(str(p))
+        scan_recent(str(p), "utf-8-sig")
         assert "Unparsed recent addresses: 1" in capsys.readouterr().out
 
     def test_no_dates_is_an_error(self, tmp_path):
         p = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "")])
         with pytest.raises(DataError, match="no inspection dates"):
-            scan_recent(str(p))
+            scan_recent(str(p), "utf-8-sig")
 
 
 class TestMapHistoricalRow:
@@ -283,7 +281,7 @@ class TestHistoricalHeaders:
     def test_real_first_row_loads(self, tmp_path, header, line, expected):
         p = tmp_path / "h.csv"
         p.write_bytes(f"{header}\r\n{line}\r\n".encode("cp1252"))
-        row = next(_read_csv_rows(str(p), HISTORICAL_COLUMN_MAP))
+        row = next(_read_csv_rows(str(p), HISTORICAL_COLUMN_MAP, "cp1252"))
         assert (row["establishment_id"], row["inspection_id"], row["inspection_date"]) == expected
 
 
@@ -360,18 +358,6 @@ class TestExcludeOnOrAfter:
         assert list(exclude_on_or_after(rows, "2023-11-10", collections.Counter())) == [{"inspection_date": None}]
 
 
-class TestCsvEncoding:
-    def test_utf8_with_bom(self, tmp_path):
-        p = tmp_path / "a.csv"
-        p.write_bytes("\ufeffa,b\n".encode("utf-8"))
-        assert csv_encoding(str(p)) == "utf-8-sig"
-
-    def test_falls_back_to_cp1252(self, tmp_path):
-        p = tmp_path / "a.csv"
-        p.write_bytes("ACADÉMIE ALEXANDRE-DUMAS - SNP\n".encode("cp1252"))
-        assert csv_encoding(str(p)) == "cp1252"
-
-
 class FakeCursor:
     def __init__(self, conn):
         self.conn = conn
@@ -419,7 +405,7 @@ class FakeConn:
         self.commits += 1
 
 
-def files(tmp_path, known_encodings=False):
+def files(tmp_path):
     """The recent CSV and the historical (path, encoding) pairs, in load order.
     Like the real files: the 2023 one is Windows-1252 with MM/DD/YYYY dates,
     and the recent CSV starts on 2023-11-10, inside 2023."""
@@ -431,8 +417,8 @@ def files(tmp_path, known_encodings=False):
         historical_row("10771847", "01/12/2023", **{"Establishment Name": "ACADÉMIE ALEXANDRE-DUMAS - SNP"}),
         historical_row("10385317", "11/10/2023")])  # on the cutoff, so it's left out
     h23.write_bytes(h23.read_text(encoding="utf-8").encode("cp1252"))
-    return str(recent), [(str(h22), "utf-8-sig" if known_encodings else None),
-                         (str(h23), "cp1252" if known_encodings else None)]
+    return str(recent), [(str(h22), "utf-8-sig"),
+                         (str(h23), "cp1252")]
 
 
 class TestBulkInsert:
@@ -488,7 +474,7 @@ class TestSeedAndRefresh:
     def test_seed_skips_historical_rows_in_the_recent_window(self, tmp_path):
         conn = FakeConn()
         recent, historical = files(tmp_path)
-        assert seed(conn, recent, historical) == (0, 4)  # 2 historical before 2023-11-10, 2 recent
+        assert seed(conn, recent, historical, "utf-8-sig") == (0, 4)  # 2 historical before 2023-11-10, 2 recent
         assert conn.copied == 4
 
     def test_seed_empties_the_table_first(self, tmp_path):
@@ -496,7 +482,7 @@ class TestSeedAndRefresh:
         # double-count the old one.
         conn = FakeConn(delete_rowcount=7)
         recent, historical = files(tmp_path)
-        assert seed(conn, recent, historical) == (7, 4)
+        assert seed(conn, recent, historical, "utf-8-sig") == (7, 4)
         assert ("DELETE FROM inspections", None) in conn.executed
 
     def test_seed_reads_historical_files_one_at_a_time(self, tmp_path):
@@ -510,13 +496,13 @@ class TestSeedAndRefresh:
                 seen.append(conn.copied)
                 yield pair
 
-        seed(conn, recent, lazily())
+        seed(conn, recent, lazily(), "utf-8-sig")
         assert seen == [0, 1]  # the 2023 file was fetched after 2022's rows went in
 
     def test_refresh_deletes_from_the_cutoff_and_inserts(self, tmp_path):
         conn = FakeConn(delete_rowcount=3)
         recent, _ = files(tmp_path)
-        assert refresh(conn, recent) == (3, 2)
+        assert refresh(conn, recent, "utf-8-sig") == (3, 2)
         assert ("DELETE FROM inspections WHERE inspection_date >= %s "
                 "OR (inspection_date IS NULL AND inspection_id IS NULL)", ("2023-11-10",)) in conn.executed
 
@@ -527,7 +513,7 @@ class TestSeedAndRefresh:
         conn = FakeConn(delete_rowcount=5)
         recent, _ = files(tmp_path)  # 2 rows
         with pytest.raises(DataError, match="would delete 5 rows"):
-            refresh(conn, recent)
+            refresh(conn, recent, "utf-8-sig")
         assert conn.batches == []
 
     def test_recent_old_id_duplicates_are_dropped(self, tmp_path, capsys):
@@ -536,34 +522,28 @@ class TestSeedAndRefresh:
             recent_row("10820991", "2025-08-18", oldEstId="10820991"),
             recent_row("001Vo000013Qna7IAC", "2025-08-18", oldEstId="10820991"),
         ])
-        assert refresh(conn, str(recent)) == (0, 1)
+        assert refresh(conn, str(recent), "utf-8-sig") == (0, 1)
         assert "Dropped old-ID duplicate rows: 1" in capsys.readouterr().out
 
     def test_neither_commits(self, tmp_path):
         conn = FakeConn()
         recent, historical = files(tmp_path)
-        seed(conn, recent, historical)
-        refresh(conn, recent)
+        seed(conn, recent, historical, "utf-8-sig")
+        refresh(conn, recent, "utf-8-sig")
         assert conn.commits == 0
 
 
 def count_opens(monkeypatch):
-    """Spy on loader.open_csv, and make any encoding detection fail.
-    Returns {file name: times opened}."""
+    """Spy on loader.open_csv. Returns {file name: times opened}."""
     opens = {}
     real_open_csv = loader.open_csv
 
-    def spy(csv_path, encoding=None):
+    def spy(csv_path, encoding):
         name = csv_path.rsplit("/", 1)[-1]
         opens[name] = opens.get(name, 0) + 1
         return real_open_csv(csv_path, encoding)
 
-    def no_detection(path):
-        raise AssertionError(f"detected the encoding of {path} again")
-
     monkeypatch.setattr(loader, "open_csv", spy)
-    monkeypatch.setattr(loader, "csv_encoding", no_detection)
-    monkeypatch.setattr(dinesafe_csv, "csv_encoding", no_detection)
     return opens
 
 
@@ -577,7 +557,7 @@ class TestKnownEncodings:
         assert opens == {"Dinesafe.csv": 2}
 
     def test_seed_opens_each_historical_csv_once(self, tmp_path, monkeypatch):
-        recent, historical = files(tmp_path, known_encodings=True)
+        recent, historical = files(tmp_path)
         opens = count_opens(monkeypatch)
         assert seed(FakeConn(), recent, historical, recent_encoding="utf-8-sig") == (0, 4)
         assert opens == {"Dinesafe.csv": 2, "dinesafe_hist_2022.csv": 1, "dinesafe_hist_2023.csv": 1}
@@ -585,8 +565,7 @@ class TestKnownEncodings:
 
 class TestMixedEncodings:
     # DineSafe exports mix UTF-8, UTF-8 with a BOM and Windows-1252.
-    @pytest.mark.parametrize("detected", [True, False])
-    def test_seed_decodes_each_file(self, tmp_path, monkeypatch, detected):
+    def test_seed_decodes_each_file(self, tmp_path, monkeypatch):
         recent = recent_csv(tmp_path / "r.csv", [recent_row("001Vo000013QjdPIAS", "2024-01-02",
                                                             estName="PAUL'S DÉPANNEUR")])
         bom = historical_csv(tmp_path / "h1.csv", [historical_row("10752656", "2022-04-29",
@@ -600,12 +579,11 @@ class TestMixedEncodings:
 
         def download(name):
             encoding = store.download_to(name, str(tmp_path / name))
-            return str(tmp_path / name), encoding if detected else None
+            return str(tmp_path / name), encoding
 
         recent_path, recent_encoding = download("recent.csv")
         historical = [download("bom.csv"), download("win.csv")]
-        if detected:
-            assert [e for _, e in historical] == ["utf-8-sig", "cp1252"]
+        assert [e for _, e in historical] == ["utf-8-sig", "cp1252"]
         names = []
 
         def collect(conn, rows):

@@ -49,10 +49,12 @@ RECENT_COLUMN_MAP = {
 
 
 class EncodingDetector:
-    """Incremental csv_encoding: feed() the bytes in chunks, then call result().
+    """Finds a DineSafe CSV's encoding, utf-8-sig or cp1252, as its bytes stream
+    past: feed() them in chunks, then call result().
 
-    Lets a caller detect the encoding in the same pass as other work over the
-    bytes, such as a checksum. utf8 turns False at the first invalid byte.
+    DineSafe exports mix encodings across files (the recent CSV and the 2001 to
+    2022 historical files are UTF-8, dinesafe_hist_2023.csv is Windows-1252), so
+    it's UTF-8 unless a byte isn't valid. utf-8-sig also accepts a BOM.
     """
 
     def __init__(self):
@@ -76,24 +78,7 @@ class EncodingDetector:
         return "utf-8-sig" if self.utf8 else "cp1252"
 
 
-def csv_encoding(path):
-    """Return the encoding of a DineSafe CSV file: utf-8-sig, else cp1252.
-
-    DineSafe exports mix encodings across files (the recent CSV and the 2001 to
-    2022 historical files are UTF-8, dinesafe_hist_2023.csv is Windows-1252), so
-    try UTF-8 first and fall back to cp1252. utf-8-sig also accepts a BOM.
-    Checks the file in chunks, so it never holds the whole file in memory.
-    """
-    detector = EncodingDetector()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            detector.feed(chunk)
-            if not detector.utf8:
-                break  # already decided
-    return detector.result()
-
-
-def open_csv(csv_path, encoding=None):
-    """Open a DineSafe CSV file as text for the csv module, in its encoding.
-    Pass encoding when it's already known, to skip csv_encoding's full read."""
-    return open(csv_path, encoding=encoding or csv_encoding(csv_path), newline="")
+def open_csv(csv_path, encoding):
+    """Open a DineSafe CSV file as text for the csv module, in the encoding
+    that EncodingDetector found."""
+    return open(csv_path, encoding=encoding, newline="")

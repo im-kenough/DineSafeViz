@@ -3,6 +3,7 @@ import os
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import psycopg2
 import pytest
@@ -13,6 +14,7 @@ from db_helpers import (
     start_db, wait_ready,
 )
 from helpers import ROOT, host_env, run
+from pipeline import LOAD_LOCK
 
 
 def login(name, user, password, sql="SELECT 1"):
@@ -201,26 +203,95 @@ def test_pg_trgm_is_installed(ready_db):
     assert result.stdout.strip() == "pg_trgm"
 
 
-# The test table is tiny, so sequential scans are turned off to see which
-# index the planner picks for each of the app's lookups.
-@pytest.mark.parametrize("where, index", [
-    ("establishment_name ILIKE '%pizza%'", "inspections_establishment_name_trgm_idx"),
-    ("establishment_address ILIKE '%queen%'", "inspections_establishment_address_trgm_idx"),
-    ("establishment_id = '001Vo000013QjdPIAS'", "inspections_establishment_id_idx"),
-])
-def test_app_role_lookups_use_search_indexes(ready_db, where, index):
-    sql = f"SET enable_seqscan = off; EXPLAIN SELECT id FROM inspections WHERE {where}"
+# The test table is tiny, so sequential scans are turned off to see that the
+# planner can use the index.
+def test_restaurant_page_uses_the_id_index(ready_db):
+    sql = ("SET enable_seqscan = off; EXPLAIN SELECT id FROM inspections"
+           " WHERE establishment_id = '001Vo000013QjdPIAS'")
     result = login(ready_db, "dinesafe_app", APP_PW, sql)
     assert result.returncode == 0, result.stderr
-    assert index in result.stdout
+    assert "inspections_establishment_id_idx" in result.stdout
 
 
-# Every column the dashboard's top four panels read is in the index, so
+# What older versions of 002, 006 and 007 left in production's database.
+OLD_SCHEMA = """
+    CREATE INDEX inspections_establishment_name_trgm_idx
+        ON inspections USING gin (establishment_name gin_trgm_ops);
+    CREATE INDEX inspections_establishment_address_trgm_idx
+        ON inspections USING gin (establishment_address gin_trgm_ops);
+    CREATE INDEX inspections_date_establishment_status_idx
+        ON inspections (inspection_date, establishment_id, establishment_status);
+    DROP INDEX inspections_dashboard_idx;
+    UPDATE establishment_search SET establishment_address = '1641 Bayview Ave None M4G 3C1';
+"""
+
+
+def test_migrations_upgrade_an_older_database(own_db):
+    replace_inspections(
+        own_db, ["establishment_id", "establishment_address", "street", "postal_code", "inspection_date"],
+        [("id-1", "1641 Bayview Ave None M4G 3C1", "1641 Bayview Ave", "M4G 3C1", "2026-10-03")],
+    )
+    result = psql(own_db, OLD_SCHEMA)
+    assert result.returncode == 0, result.stderr
+    result = migrate(own_db)
+    assert result.returncode == 0, result.stderr
+
+    indexes = psql(own_db, "SELECT indexname FROM pg_indexes WHERE tablename = 'inspections' ORDER BY 1")
+    assert indexes.stdout.split() == [
+        "inspections_dashboard_idx", "inspections_establishment_id_idx",
+        "inspections_inspection_date_idx", "inspections_pkey",
+    ]
+    address = psql(own_db, "SELECT establishment_address FROM establishment_search")
+    assert address.stdout.strip() == "1641 Bayview Ave M4G 3C1"
+
+
+# A load reads inspections, downloads for a while, then deletes rows. An upgrade
+# that starts during the download must not deadlock with it or hold up readers.
+def test_upgrade_waits_for_a_running_load(own_db):
+    result = psql(own_db, OLD_SCHEMA)
+    assert result.returncode == 0, result.stderr
+    waiting = "SELECT count(*) FROM pg_locks WHERE NOT granted"
+    with ThreadPoolExecutor(max_workers=1) as pool, \
+            closing(connect(own_db, "dinesafe_migrator", MIGRATOR_PW)) as load, load.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOAD_LOCK,))
+        cur.execute("SELECT count(*) FROM inspections")
+        upgrade = pool.submit(migrate, own_db)
+        deadline = time.time() + 30
+        while psql(own_db, waiting).stdout.strip() == "0" and time.time() < deadline:
+            time.sleep(0.1)
+        assert psql(own_db, waiting).stdout.strip() != "0", "the upgrade didn't wait for the load"
+
+        reader = login(own_db, "dinesafe_app", APP_PW,
+                       "SET statement_timeout = '2s'; SELECT count(*) FROM inspections")
+        assert reader.returncode == 0, reader.stderr
+        cur.execute("DELETE FROM inspections")
+        load.commit()
+        result = upgrade.result()
+    assert result.returncode == 0, result.stderr
+
+
+# Anonymous visitors can keep a dashboard query open. It must not block the
+# upgrade, which would make the app's readers queue behind it.
+def test_upgrade_ends_an_open_dashboard_query(own_db):
+    result = psql(own_db, OLD_SCHEMA)
+    assert result.returncode == 0, result.stderr
+    with closing(connect(own_db, "dinesafe_grafana", GRAFANA_PW)) as grafana, grafana.cursor() as cur:
+        cur.execute("SELECT count(*) FROM inspections")  # its transaction stays open
+        # Only 006: 004 ends dashboard sessions too, so a full run would hide a bug here.
+        result = run_migration(own_db, (DB_DIR / "migrations/006_dashboard_index.sql").read_text())
+        assert result.returncode == 0, result.stderr
+        with pytest.raises(psycopg2.OperationalError):
+            cur.execute("SELECT 1")
+
+
+# Every column the dashboard's top four panels and type charts read is in the index, so
 # Postgres never opens the table. Only VACUUM lets it skip the table.
 @pytest.mark.parametrize("query", [
     "SELECT DISTINCT establishment_id, inspection_date FROM inspections WHERE {dates}",
     "SELECT bool_or(establishment_status = 'Pass') FROM inspections WHERE {dates}"
     " GROUP BY establishment_id, inspection_date",
+    "SELECT DISTINCT establishment_type, establishment_id, inspection_date FROM inspections"
+    " WHERE establishment_status = 'Pass' AND establishment_type IS NOT NULL AND {dates}",
 ])
 def test_dashboard_queries_read_only_the_index(own_db, query):
     replace_inspections(
@@ -232,7 +303,7 @@ def test_dashboard_queries_read_only_the_index(own_db, query):
     sql = f"SET enable_seqscan = off; SET enable_bitmapscan = off; EXPLAIN {query}"
     result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
     assert result.returncode == 0, result.stderr
-    assert "Index Only Scan using inspections_date_establishment_status_idx" in result.stdout
+    assert "Index Only Scan using inspections_dashboard_idx" in result.stdout
 
 
 # Grafana's anonymous viewers query as dinesafe_grafana, not dinesafe_app.

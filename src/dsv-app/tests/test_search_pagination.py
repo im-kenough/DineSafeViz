@@ -38,7 +38,7 @@ def test_page_query_limit_and_offset_are_params(page, offset):
     query, params = app_module.search_query(["pizza"], page)
     text = query.as_string(None)
     assert "LIMIT %s OFFSET %s" in text
-    assert params == ["%pizza%", "%pizza%", "%pizza%", "pizza%", app_module.SEARCH_LIMIT, offset]
+    assert params == ["%pizza%", "%pizza%", "pizza%", app_module.SEARCH_LIMIT, offset]
 
 
 # -- page parsing and DB calls -------------------------------------------------

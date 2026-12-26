@@ -97,16 +97,11 @@ def md5_b64(data):
     return base64.b64encode(digest.digest()).decode()
 
 
-def validate_csv(source, column_map, min_rows, name=None, encoding=None):
-    """Check headers and row count of a CSV path or text stream; return the row
-    count or raise DataError. A stream is read to EOF and not rewound. Pass a
-    path's encoding when it's already known, to skip detecting it."""
-    if isinstance(source, (str, os.PathLike)):
-        with open_csv(source, encoding) as f:
-            return validate_csv(f, column_map, min_rows, name or os.path.basename(source))
-    name = name or os.path.basename(getattr(source, "name", "<stream>"))
+def validate_csv(stream, column_map, min_rows, name):
+    """Check the headers and row count of a CSV text stream, reading it to the
+    end. Return the row count or raise DataError."""
     try:
-        reader = csv.reader(source)
+        reader = csv.reader(stream)
         header = next(reader, [])
         missing = [c for c in column_map if c not in header]
         if missing:
@@ -293,23 +288,16 @@ class BlobStore:
             require_complete(resp, f"download of {name}")
         return detector.result()
 
-    def upload(self, name, source, md5, metadata=None, length=None):
-        # Streams a file path or binary stream. Put Blob needs Content-Length;
-        # without it, urllib would send the body chunked. A stream needs an
-        # explicit length, the exact number of bytes it will yield.
-        if isinstance(source, (str, os.PathLike)):
-            with open(source, "rb") as body:
-                self.upload(name, body, md5, metadata=metadata, length=os.path.getsize(source))
-            return
-        if length is None:
-            raise ValueError(f"upload of {name} from a stream needs a length")
+    def upload(self, name, body, md5, length, metadata=None):
+        # Streams body, a binary stream of exactly length bytes. Put Blob needs
+        # Content-Length; without it, urllib would send the body chunked.
         # If-None-Match: * makes Azure refuse to replace a blob that already
         # exists, so the raw zone really is append-only.
         headers = {"x-ms-blob-type": "BlockBlob", "Content-MD5": md5, "Content-Type": "text/csv",
                    "Content-Length": str(length), "If-None-Match": "*"}
         for key, value in (metadata or {}).items():
             headers[f"x-ms-meta-{key}"] = value
-        resp = self._request("PUT", self._blob_url(name), data=source, headers=headers)
+        resp = self._request("PUT", self._blob_url(name), data=body, headers=headers)
         if resp is None:
             raise DataError(f"PUT {name}: container not found")
         resp.close()
@@ -444,7 +432,7 @@ def _download_historical(url, tmp, download):
                 # pass would mean stripping the BOM and checking cp1252 by hand.
                 encoding, md5, size = _scan_member(zf, info, base)
                 with _open_member(zf, info) as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as text:
-                    validate_csv(text, HISTORICAL_COLUMN_MAP, MIN_HISTORICAL_ROWS, name=base)
+                    validate_csv(text, HISTORICAL_COLUMN_MAP, MIN_HISTORICAL_ROWS, base)
             except ZIP_MEMBER_ERRORS as e:  # corrupt bytes surface on read, not open
                 raise DataError(f"historical ZIP member {info.filename} is unreadable: {e}") from e
             staged[base] = (base, info, md5, size)
@@ -466,20 +454,21 @@ def check_no_file_is_missing(store, staged):
 
 
 def _stage_recent(url, tmp, newest, download):
-    """Download the recent CSV into tmp and validate it. Returns (path, md5),
+    """Download the recent CSV into tmp and validate it. Returns (path, md5, size),
     or None, with the file deleted, when it matches the newest recent blob."""
     path = os.path.join(tmp, RECENT_NAME)
     print(f"Downloading {url} ...")
     download(url, path)
     with open(path, "rb") as f:
-        encoding, md5, _ = _scan_bytes(f, RECENT_NAME)
-    rows = validate_csv(path, RECENT_COLUMN_MAP, MIN_RECENT_ROWS, encoding=encoding)
+        encoding, md5, size = _scan_bytes(f, RECENT_NAME)
+    with open_csv(path, encoding) as f:
+        rows = validate_csv(f, RECENT_COLUMN_MAP, MIN_RECENT_ROWS, RECENT_NAME)
     if newest and newest[1].md5 == md5:
         print(f"Recent file unchanged since {newest[0]}; not uploading it.")
         os.remove(path)  # free the tmpfs during the historical upload
         return None
     print(f"  {RECENT_NAME}: {rows} rows, valid")
-    return path, md5
+    return path, md5, size
 
 
 def _upload_historical(store, stamp, zip_path, staged):
@@ -488,7 +477,7 @@ def _upload_historical(store, stamp, zip_path, staged):
     with zipfile.ZipFile(zip_path) as zf:
         for name, info, md5, size in staged:
             with _open_member(zf, info) as body:
-                store.upload(f"{HISTORICAL_PREFIX}{stamp}/{name}", body, md5, length=size)
+                store.upload(f"{HISTORICAL_PREFIX}{stamp}/{name}", body, md5, size)
     os.remove(zip_path)
     store.upload(
         f"{HISTORICAL_PREFIX}{stamp}/{SUCCESS_MARKER}",
@@ -508,11 +497,12 @@ def _record_republished(store, newest, newest_source, source):
         print(f"Recorded {SOURCE_MODIFIED_KEY} {source} on {newest[0]}.")
 
 
-def _upload_recent(store, stamp, path, md5, source):
+def _upload_recent(store, stamp, path, md5, size, source):
     """Upload the recent CSV with its source_last_modified metadata. Returns
     the new blob's name."""
     name = f"{RECENT_PREFIX}{stamp}/{RECENT_NAME}"
-    store.upload(name, path, md5, metadata={SOURCE_MODIFIED_KEY: source})
+    with open(path, "rb") as body:
+        store.upload(name, body, md5, size, metadata={SOURCE_MODIFIED_KEY: source})
     print(f"Uploaded {name}")
     return name
 

@@ -53,7 +53,10 @@ BEGIN
     -- Rows with no inspection_date are skipped: they can't be the latest
     -- inspection, and the results can't show a missing date.
     WITH names AS (
-        SELECT DISTINCT establishment_id, establishment_name, establishment_address,
+        -- Inspections' own address holds "None" for each missing part. Join the
+        -- real parts instead, so a search for "none" doesn't match them all.
+        SELECT DISTINCT establishment_id, establishment_name,
+               CONCAT_WS(' ', street, unit, postal_code) AS establishment_address,
                street, unit, postal_code
         FROM inspections
         WHERE inspection_date IS NOT NULL
@@ -101,10 +104,14 @@ REVOKE ALL ON TABLE establishment_search FROM dinesafe_migrator;
 GRANT SELECT, INSERT, DELETE ON TABLE establishment_search TO dinesafe_migrator;
 GRANT SELECT ON TABLE establishment_search TO dinesafe_app;
 
--- On the first run, fill the table from the data already loaded.
+-- On the first run, fill the table from the data already loaded. Refill it once
+-- if an older version of the function left "None" in its addresses.
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT FROM establishment_search) THEN
+    IF NOT EXISTS (SELECT FROM establishment_search) OR EXISTS (
+        SELECT FROM establishment_search
+        WHERE establishment_address IS DISTINCT FROM CONCAT_WS(' ', street, unit, postal_code)
+    ) THEN
         PERFORM rebuild_establishment_search();
     END IF;
 END
