@@ -23,7 +23,7 @@ One row in `inspections` is one infraction, not one inspection. An inspection is
 
 The first two rows are one inspection with two infractions. The third is a clean inspection.
 
-So count like this, as the app and the dashboard both do:
+So count like this, as the dashboard does. The app adds up `inspection_count` in `establishment_search`, which gives the same total:
 
 ```sql
 SELECT COUNT(*) FROM (

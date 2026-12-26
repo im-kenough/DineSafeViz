@@ -28,7 +28,7 @@ Search reads `establishment_search`, which has one row for each name and address
 
 - Every word must be in the same row, in the name or in the address.
 - An old name or address still finds the restaurant, and the result shows the latest ones.
-- The word `None`, which stands for a missing part of an address, doesn't match.
+- The word `None`, which stands for a missing part of an address in the source data, is left out of this table, so it doesn't match.
 
 User input is always a query parameter, never part of the SQL text.
 

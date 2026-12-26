@@ -294,14 +294,8 @@ def _fetch_establishment(establishment_id: str) -> List[Dict]:
 # Search
 # ---------------------------------------------------------------------------
 
-# One per search word: the word is in the name or the address. The address
-# also holds a "None" placeholder for missing parts, so an address hit must be
-# in its real parts too (street, unit, postal code). The establishment_address
-# check stays so Postgres can still use its trigram index.
-_SEARCH_MATCH = sql.SQL(
-    "(establishment_name ILIKE %s OR (establishment_address ILIKE %s"
-    " AND CONCAT_WS(' ', street, unit, postal_code) ILIKE %s))"
-)
+# One per search word: the word is in the name or the address.
+_SEARCH_MATCH = sql.SQL("(establishment_name ILIKE %s OR establishment_address ILIKE %s)")
 
 # How many establishments match, for the heading, when the page query returns
 # no rows to read the total from (a page past the end).
@@ -392,7 +386,7 @@ def _search_match(terms: List[str]) -> Tuple[sql.Composed, List]:
     params: List = []
     for term in terms:
         pattern = like_pattern(term)
-        params += [pattern, pattern, pattern]
+        params += [pattern, pattern]
     return match, params
 
 
@@ -539,12 +533,14 @@ def _get_home_stats() -> Dict:
 
         try:
             with _db_cursor() as cur:
-                # One row per infraction, so count distinct inspections, not rows.
+                # establishment_search is much smaller than inspections. It repeats an
+                # establishment's totals on each of its rows, so take them once each.
                 # An inspection is an (establishment, date) pair: recent rows have
                 # no inspection_id. The Grafana dashboard counts the same way.
                 cur.execute(
-                    "SELECT COUNT(*), MIN(inspection_date), MAX(inspection_date)"
-                    " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections) v"
+                    "SELECT COALESCE(SUM(inspection_count), 0), MIN(first_inspected), MAX(last_inspected)"
+                    " FROM (SELECT DISTINCT establishment_id, inspection_count, first_inspected, last_inspected"
+                    " FROM establishment_search) v"
                 )
                 total, min_date, max_date = cur.fetchone()
         except (psycopg2.Error, ValueError):  # ValueError: a date Python can't hold

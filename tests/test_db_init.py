@@ -201,26 +201,54 @@ def test_pg_trgm_is_installed(ready_db):
     assert result.stdout.strip() == "pg_trgm"
 
 
-# The test table is tiny, so sequential scans are turned off to see which
-# index the planner picks for each of the app's lookups.
-@pytest.mark.parametrize("where, index", [
-    ("establishment_name ILIKE '%pizza%'", "inspections_establishment_name_trgm_idx"),
-    ("establishment_address ILIKE '%queen%'", "inspections_establishment_address_trgm_idx"),
-    ("establishment_id = '001Vo000013QjdPIAS'", "inspections_establishment_id_idx"),
-])
-def test_app_role_lookups_use_search_indexes(ready_db, where, index):
-    sql = f"SET enable_seqscan = off; EXPLAIN SELECT id FROM inspections WHERE {where}"
+# The test table is tiny, so sequential scans are turned off to see that the
+# planner can use the index.
+def test_restaurant_page_uses_the_id_index(ready_db):
+    sql = ("SET enable_seqscan = off; EXPLAIN SELECT id FROM inspections"
+           " WHERE establishment_id = '001Vo000013QjdPIAS'")
     result = login(ready_db, "dinesafe_app", APP_PW, sql)
     assert result.returncode == 0, result.stderr
-    assert index in result.stdout
+    assert "inspections_establishment_id_idx" in result.stdout
 
 
-# Every column the dashboard's top four panels read is in the index, so
+# Production's database was made by older versions of 002, 006 and 007.
+def test_migrations_upgrade_an_older_database(own_db):
+    replace_inspections(
+        own_db, ["establishment_id", "establishment_address", "street", "postal_code", "inspection_date"],
+        [("id-1", "1641 Bayview Ave None M4G 3C1", "1641 Bayview Ave", "M4G 3C1", "2026-10-03")],
+    )
+    old = """
+        CREATE INDEX inspections_establishment_name_trgm_idx
+            ON inspections USING gin (establishment_name gin_trgm_ops);
+        CREATE INDEX inspections_establishment_address_trgm_idx
+            ON inspections USING gin (establishment_address gin_trgm_ops);
+        CREATE INDEX inspections_date_establishment_status_idx
+            ON inspections (inspection_date, establishment_id, establishment_status);
+        DROP INDEX inspections_dashboard_idx;
+        UPDATE establishment_search SET establishment_address = '1641 Bayview Ave None M4G 3C1';
+    """
+    result = psql(own_db, old)
+    assert result.returncode == 0, result.stderr
+    result = migrate(own_db)
+    assert result.returncode == 0, result.stderr
+
+    indexes = psql(own_db, "SELECT indexname FROM pg_indexes WHERE tablename = 'inspections' ORDER BY 1")
+    assert indexes.stdout.split() == [
+        "inspections_dashboard_idx", "inspections_establishment_id_idx",
+        "inspections_inspection_date_idx", "inspections_pkey",
+    ]
+    address = psql(own_db, "SELECT establishment_address FROM establishment_search")
+    assert address.stdout.strip() == "1641 Bayview Ave M4G 3C1"
+
+
+# Every column the dashboard's top four panels and type charts read is in the index, so
 # Postgres never opens the table. Only VACUUM lets it skip the table.
 @pytest.mark.parametrize("query", [
     "SELECT DISTINCT establishment_id, inspection_date FROM inspections WHERE {dates}",
     "SELECT bool_or(establishment_status = 'Pass') FROM inspections WHERE {dates}"
     " GROUP BY establishment_id, inspection_date",
+    "SELECT DISTINCT establishment_type, establishment_id, inspection_date FROM inspections"
+    " WHERE establishment_status = 'Pass' AND establishment_type IS NOT NULL AND {dates}",
 ])
 def test_dashboard_queries_read_only_the_index(own_db, query):
     replace_inspections(
@@ -232,7 +260,7 @@ def test_dashboard_queries_read_only_the_index(own_db, query):
     sql = f"SET enable_seqscan = off; SET enable_bitmapscan = off; EXPLAIN {query}"
     result = login(own_db, "dinesafe_grafana", GRAFANA_PW, sql)
     assert result.returncode == 0, result.stderr
-    assert "Index Only Scan using inspections_date_establishment_status_idx" in result.stdout
+    assert "Index Only Scan using inspections_dashboard_idx" in result.stdout
 
 
 # Grafana's anonymous viewers query as dinesafe_grafana, not dinesafe_app.

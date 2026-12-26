@@ -43,7 +43,7 @@ sequenceDiagram
 
 ## Stats cache
 
-`_get_home_stats()` reads the whole table, so the app keeps its answer in memory.
+`_get_home_stats()` adds up all of `establishment_search`, and every page needs the answer, so the app keeps it in memory.
 
 | Situation | What happens |
 | --- | --- |

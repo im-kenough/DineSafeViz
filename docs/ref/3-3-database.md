@@ -16,9 +16,9 @@ erDiagram
         SERIAL id PK
         TEXT establishment_id "indexed"
         TEXT inspection_id
-        TEXT establishment_name "indexed"
-        TEXT establishment_type
-        TEXT establishment_address "indexed"
+        TEXT establishment_name
+        TEXT establishment_type "indexed"
+        TEXT establishment_address
         TEXT infraction_details
         TEXT infraction_category
         DATE inspection_date "indexed"
@@ -30,7 +30,7 @@ erDiagram
         DOUBLE_PRECISION latitude
         DOUBLE_PRECISION longitude
         TEXT unique_id
-        TEXT establishment_status
+        TEXT establishment_status "indexed"
         TEXT min_inspections_per_year
         TEXT street "split at load"
         TEXT unit "split at load"
@@ -74,14 +74,14 @@ An inspection is one `(establishment_id, inspection_date)` pair, and has one row
 | Column | Type | `NULL` when | Read by |
 | --- | --- | --- | --- |
 | `id` | SERIAL PK | Never | — |
-| `establishment_id` | TEXT | Never | App, stats, dashboard |
+| `establishment_id` | TEXT | Never | App, dashboard |
 | `inspection_id` | TEXT | Recent rows | — |
 | `establishment_name` | TEXT | Never | App |
 | `establishment_type` | TEXT | Recent rows | App, dashboard |
 | `establishment_address` | TEXT | Never | App (sort tiebreak) |
 | `infraction_details` | TEXT | Clean inspection | App, dashboard |
 | `infraction_category` | TEXT | Historical rows, clean inspection | App, dashboard |
-| `inspection_date` | DATE | Never | App, stats, dashboard |
+| `inspection_date` | DATE | Never | App, dashboard |
 | `severity` | TEXT | Clean inspection | App, dashboard |
 | `action` | TEXT | Recent rows, clean inspection | App |
 | `outcome` | TEXT | No prosecution (about 99% of rows) | App |
@@ -96,15 +96,15 @@ An inspection is one `(establishment_id, inspection_date)` pair, and has one row
 | `postal_code` | TEXT | Historical rows, recent `None` | App |
 
 - *Never* is what the data shows. Only `id` can't be null by rule.
-- *App* is the web pages, *stats* is the home page totals, and *dashboard* is Grafana.
+- *App* is the web pages, and *dashboard* is Grafana.
 - `unique_id IS NULL` selects the historical rows.
-- The table takes about 198 MB after a seed: 122 MB of rows and 76 MB of indexes (December 24, 2026).
+- The table takes about 161 MB when freshly loaded: 122 MB of rows and 39 MB of indexes (December 26, 2026).
 
 ### `establishment_search`
 
-A small copy of the data that `/search` reads. See [Restaurant search](3-11-search.md).
+A small copy of the data that `/search` and the home page totals read. See [Restaurant search](3-11-search.md).
 
-- The first columns, up to `postal_code`, are what search matches.
+- The first columns, up to `postal_code`, are what search matches. Here `establishment_address` is `street`, `unit` and `postal_code` joined, without the `None` that `inspections` has for a missing part.
 - The rest are the restaurant's latest details and totals. They're the same on all of its rows.
 - `latitude` and `longitude` are null if no row has usable ones.
 
@@ -129,11 +129,10 @@ The newest row says what's loaded. The [load decision](3-1-data-architecture.md#
 | Index | On | Used by |
 | --- | --- | --- |
 | `inspections_inspection_date_idx` | `inspection_date` | Inspection pages, the dashboard, refreshes |
-| `inspections_date_establishment_status_idx` | `inspection_date`, `establishment_id`, `establishment_status` | The dashboard's top four panels |
+| `inspections_dashboard_idx` | `inspection_date`, `establishment_id`, `establishment_status`, `establishment_type` | The dashboard's top four panels and establishment type charts |
 | `inspections_establishment_id_idx` | `establishment_id` | The restaurant page |
 | `establishment_search_name_trgm_idx` | `establishment_name`, trigrams | Search |
 | `establishment_search_address_trgm_idx` | `establishment_address`, trigrams | Search |
-| `inspections_establishment_name_trgm_idx`, `inspections_establishment_address_trgm_idx` | The same columns on `inspections` | Nothing now. Kept so that a rollback works |
 
 A trigram index lets Postgres find a word in the middle of a text without reading every row. It needs words of 3 characters or more.
 
