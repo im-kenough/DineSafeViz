@@ -128,6 +128,7 @@ Everywhere, from `src/dsv-nginx/nginx.conf`:
 | Rule | Limit |
 | --- | --- |
 | Searches, per visitor | 2 a second, with a burst of 10. Then 429 |
+| Inspections pages and their months, per visitor | 1 a second, with a burst of 20. Then 429 |
 | Dashboard queries, per visitor | 5 a second, with a burst of 80. Then 429 |
 | Wait for a dashboard answer | 30 seconds |
 | Security headers | HSTS, `X-Frame-Options`, `X-Content-Type-Options` and others on every response |
