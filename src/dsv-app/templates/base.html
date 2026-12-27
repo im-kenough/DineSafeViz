@@ -1,4 +1,3 @@
-{% from "_icons.html" import icon, icon_sprite -%}
 {% from "_search.html" import search_form -%}
 <!DOCTYPE html>
 <html lang="en">
@@ -16,7 +15,6 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    {{ icon_sprite() }}
     <header>
         <a href="{{ url_for('home') }}"><h1>DineSafeViz</h1></a>
     </header>

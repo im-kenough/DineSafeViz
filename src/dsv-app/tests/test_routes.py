@@ -57,8 +57,8 @@ def test_info_page(client):
     assert b"12,345 inspections" in resp.data
 
 
-def test_info_page_renders_without_db(client):
-    with patch("app._get_home_stats", side_effect=psycopg2.OperationalError):
+def test_info_page_renders_without_db(client, empty_stats_cache):
+    with patch("app.psycopg2.connect", side_effect=psycopg2.OperationalError):
         resp = client.get("/info")
     assert resp.status_code == 200
     assert b"Types of infractions" in resp.data

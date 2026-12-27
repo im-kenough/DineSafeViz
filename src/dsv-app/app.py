@@ -503,10 +503,6 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
 # Home stats cache
 # ---------------------------------------------------------------------------
 
-class _StatsUnavailable(Exception):
-    """The stats query failed less than _STATS_RETRY_AFTER ago."""
-
-
 def _cached_stats(now: datetime):
     """Return cached stats if still fresh, else None."""
     fetched_at = _stats_cache["fetched_at"]
@@ -515,7 +511,8 @@ def _cached_stats(now: datetime):
     return None
 
 
-def _get_home_stats() -> Dict:
+def _get_home_stats() -> Optional[Dict]:
+    """Return the home stats, or None when the DB is unreachable or a date is unreadable."""
     now = datetime.now()
     cached = _cached_stats(now)
     if cached is not None:
@@ -529,7 +526,7 @@ def _get_home_stats() -> Dict:
         # The pages that waited behind a failed query don't run it again.
         failed_at = _stats_cache["failed_at"]
         if failed_at is not None and now - failed_at < _STATS_RETRY_AFTER:
-            raise _StatsUnavailable()
+            return None
 
         try:
             with _db_cursor() as cur:
@@ -545,7 +542,7 @@ def _get_home_stats() -> Dict:
                 total, min_date, max_date = cur.fetchone()
         except (psycopg2.Error, ValueError):  # ValueError: a date Python can't hold
             _stats_cache["failed_at"] = datetime.now()
-            raise
+            return None
 
         # Clip to today: a future-dated row upstream must not become the
         # default quarter or stretch the year count.
@@ -567,14 +564,6 @@ def _get_home_stats() -> Dict:
         return stats
 
 
-def _get_home_stats_or_none() -> Optional[Dict]:
-    """Return the home stats, or None when the DB is unreachable or a date is unreadable."""
-    try:
-        return _get_home_stats()
-    except (psycopg2.Error, _StatsUnavailable, ValueError):
-        return None
-
-
 def get_data_range() -> Tuple[date, date]:
     """Get the first and last inspection dates loaded in the database.
 
@@ -584,7 +573,7 @@ def get_data_range() -> Tuple[date, date]:
     Returns:
         A tuple of (first_date, last_date).
     """
-    stats = _get_home_stats_or_none()
+    stats = _get_home_stats()
     if stats is None or stats["min_date"] is None:
         return DATA_START, date.today()
     return stats["min_date"], stats["max_date"]
@@ -907,7 +896,7 @@ app.jinja_env.filters["street_line"] = street_line
 
 @app.route("/")
 def home():
-    return render_template("home.html", stats=_get_home_stats_or_none())
+    return render_template("home.html", stats=_get_home_stats())
 
 
 @app.route("/inspections")
@@ -1034,7 +1023,7 @@ def dashboard():
 @app.route("/info")
 def info():
     """Render the information page about DineSafe and the dataset."""
-    return render_template("info.html", stats=_get_home_stats_or_none())
+    return render_template("info.html", stats=_get_home_stats())
 
 
 # ---------------------------------------------------------------------------
