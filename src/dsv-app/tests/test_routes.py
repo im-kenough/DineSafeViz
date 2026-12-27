@@ -19,7 +19,7 @@ HOT_HOLDING = "Hot-holding potentially hazardous foods at internal temperature b
 
 
 def _row(details=SANITIZE, severity="M - Minor", category=CAT_NON_FOOD_SURFACES, **columns):
-    """One row as returned by the /inspections route's RealDictCursor query.
+    """One row as returned by the /inspections route's _DictCursor query.
     The defaults are a recent-feed row for #DESI; columns overrides the rest (see inspection_row)."""
     return inspection_row(details=details, severity=severity, infraction_category=category, **columns)
 

@@ -22,12 +22,44 @@ from typing import Dict, List, Optional, Tuple
 import psycopg2
 from psycopg2 import sql
 from psycopg2.errors import QueryCanceled
-from psycopg2.extensions import TRANSACTION_STATUS_IDLE
-from psycopg2.extras import RealDictCursor
+from psycopg2.extensions import TRANSACTION_STATUS_IDLE, cursor as _BaseCursor
 from psycopg2.pool import PoolError
 from flask import Flask, abort, render_template, request, url_for
+from jinja2.ext import Extension
 
 app = Flask(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Smaller pages and browser caching
+# ---------------------------------------------------------------------------
+
+class _StripIndent(Extension):
+    """Drop the leading spaces and tabs of every template line when it is compiled,
+    so indentation isn't sent to browsers. A <pre> or <textarea> would lose its
+    indentation too."""
+
+    def preprocess(self, source, name, filename=None):
+        return re.sub(r"^[ \t]+", "", source, flags=re.M)
+
+
+# Both apply when a template is compiled, so set them before any page renders.
+app.jinja_env.add_extension(_StripIndent)
+# No blank line where a {% ... %} tag was. It also drops the newline after a line
+# that ends in a tag, so don't rely on that newline to put a space between words.
+app.jinja_env.trim_blocks = True
+
+# Browsers keep static files for a year. url_for() adds ?v=<the file's mtime>, so
+# a changed file gets a new URL. Files named in CSS or the web manifest (fonts,
+# icons) get no ?v=: give a changed one a new name.
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = timedelta(days=365)
+
+
+@app.url_defaults
+def _version_static_urls(endpoint, values):
+    if endpoint == "static":
+        path = os.path.join(app.static_folder, values["filename"])
+        values["v"] = int(os.stat(path).st_mtime)
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +141,21 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # ---------------------------------------------------------------------------
 # Database access
 # ---------------------------------------------------------------------------
+
+class _DictCursor(_BaseCursor):
+    """A cursor whose fetchall() and fetchone() return plain dicts keyed by column
+    name. Much faster than psycopg2's RealDictCursor."""
+
+    def fetchall(self):
+        names = [column.name for column in self.description]
+        return [dict(zip(names, row, strict=True)) for row in super().fetchall()]
+
+    def fetchone(self):
+        row = super().fetchone()
+        if row is None:
+            return None
+        return dict(zip([column.name for column in self.description], row, strict=True))
+
 
 class _ConnectionPool:
     """Thread-safe pool that keeps up to ``maxconn`` connections open, idle or in use.
@@ -272,7 +319,7 @@ _INSPECTION_SELECT = (
 
 def _fetch_inspections(start: date, end: date) -> List[Dict]:
     """Fetch inspection rows between start and end (inclusive)."""
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         cur.execute(
             _INSPECTION_SELECT + " WHERE inspection_date BETWEEN %s AND %s",
             (start, end),
@@ -282,7 +329,7 @@ def _fetch_inspections(start: date, end: date) -> List[Dict]:
 
 def _fetch_establishment(establishment_id: str) -> List[Dict]:
     """Fetch every row for one establishment, in any order."""
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         cur.execute(
             _INSPECTION_SELECT + " WHERE establishment_id = %s",
             (establishment_id,),
@@ -480,7 +527,7 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
     the map query only on page 1 with matches (map.js keeps page 1's pins),
     and the count query only when a later page has no rows (past the end).
     """
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         rows = []
         # An OFFSET past Postgres' bigint is an error: such a page is past the
         # end anyway, so skip straight to the count.

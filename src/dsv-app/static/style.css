@@ -306,6 +306,12 @@ th {
     font-size: clamp(0.8rem, 0.9vw, 1.05rem);
 }
 .est-card { grid-template-columns: minmax(12rem, 1fr) 2fr; }
+/* a month has about 3,000 cards: skip drawing the ones off screen, and guess
+   their height until they have been drawn once */
+.est-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 220px;
+}
 .est-card:last-child { margin-bottom: 0; }
 /* restaurant name links to its history page; underlined so it reads as a link on touch screens */
 .est-link {

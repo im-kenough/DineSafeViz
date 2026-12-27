@@ -1,4 +1,7 @@
 {% extends "base.html" %}
+{% block head %}
+    <script src="{{ url_for('static', filename='restore.js') }}"></script>
+{% endblock %}
 {% block content %}
     <h2 class="page-heading">DineSafe Inspections | Q{{ selected_q }} {{ selected_year }}<span class="heading-dates">{{ start | longdate }} - {{ end | longdate }}</span></h2>
     {# Timeline reads oldest to newest: previous quarter, this quarter's months, next quarter #}

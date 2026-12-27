@@ -12,7 +12,7 @@ MAP_JS = STYLE_CSS.with_name("map.js")
 
 
 def _pin_row(n=3, name="ALI'S WRAPS", status="Pass", unit=None, lat=43.659706, lng=-79.396866):
-    """One row as returned by the map query's RealDictCursor. The defaults are the
+    """One row as returned by the map query's _DictCursor. The defaults are the
     real ALI'S WRAPS (n=3 is its ID in REAL_EST_IDS)."""
     return search_row(n, name, status, unit=unit) | {
         "street": "40 St George St", "latitude": lat, "longitude": lng}

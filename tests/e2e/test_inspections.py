@@ -40,3 +40,17 @@ def test_inspections_menu_opens_the_picked_quarter(page):
     # The menu now marks the picked quarter as the current page.
     expect(menu.locator("a[aria-current=page]")).to_have_attribute("href", href)
     expect(page.locator("details.month-box").first).to_be_visible()
+
+
+def test_back_from_a_restaurant_returns_to_its_card(page):
+    page.goto("/inspections")
+    # The previous quarter's months are complete, so the page has cards to scroll past.
+    page.locator("a.quarter-link[rel=prev]").click()
+    links = page.locator(".month-box[open] .est-link")
+    expect(links.first).to_be_visible()
+    # A card far down: cards off screen aren't drawn (content-visibility in style.css).
+    link = links.nth(links.count() // 2)
+    link.click()
+    expect(page).to_have_url(re.compile(r"/establishment/"))
+    page.go_back()
+    expect(link).to_be_in_viewport()
