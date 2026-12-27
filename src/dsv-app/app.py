@@ -26,6 +26,7 @@ from psycopg2.extensions import TRANSACTION_STATUS_IDLE, cursor as _BaseCursor
 from psycopg2.pool import PoolError
 from flask import Flask, abort, render_template, request, url_for
 from jinja2.ext import Extension
+from werkzeug.utils import safe_join
 
 app = Flask(__name__)
 
@@ -49,17 +50,28 @@ app.jinja_env.add_extension(_StripIndent)
 # that ends in a tag, so don't rely on that newline to put a space between words.
 app.jinja_env.trim_blocks = True
 
-# Browsers keep static files for a year. url_for() adds ?v=<the file's mtime>, so
-# a changed file gets a new URL. Files named in CSS or the web manifest (fonts,
-# icons) get no ?v=: give a changed one a new name.
-app.config["SEND_FILE_MAX_AGE_DEFAULT"] = timedelta(days=365)
+def _static_version(filename: str) -> str:
+    """A static file's version: the time it last changed."""
+    return str(int(os.path.getmtime(safe_join(app.static_folder, filename))))
 
 
 @app.url_defaults
 def _version_static_urls(endpoint, values):
+    """Make url_for() add ?v=<version> to static files, so a changed file gets a new URL."""
     if endpoint == "static":
-        path = os.path.join(app.static_folder, values["filename"])
-        values["v"] = int(os.stat(path).st_mtime)
+        values["v"] = _static_version(values["filename"])
+
+
+@app.after_request
+def _cache_static_files(response):
+    """Let browsers and Cloudflare keep a static file for a year, but only under its
+    own ?v=. Otherwise a visitor could ask for the next release's URL early and
+    get today's file cached under it. Other URLs keep Flask's default, no-cache:
+    check for a newer file each time."""
+    if (request.endpoint == "static" and response.status_code in (200, 304)
+            and request.args.get("v") == _static_version(request.view_args["filename"])):
+        response.headers["Cache-Control"] = "public, max-age=31536000"
+    return response
 
 
 # ---------------------------------------------------------------------------

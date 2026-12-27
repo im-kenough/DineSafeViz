@@ -140,7 +140,8 @@ Browser caching of static files, set by `dsv-app`:
 
 - Browsers keep them for 1 year. Cloudflare can too
 - Pages link them with `?v=<file time>`, so a changed file gets a new URL
-- Fonts and web manifest icons have no `?v=`: give a changed one a new name
+- Only a URL with the file's current `?v=` is cached. Otherwise someone could request the next release's URL early, and Cloudflare would keep the old file under it
+- Fonts and web manifest icons have no `?v=`, so browsers check for a newer one each time
 
 On the VMs only, from `src/dsv-nginx/snippets/vm-public.conf`:
 
