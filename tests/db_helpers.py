@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 
 import psycopg2
 
+import app as app_module
 from helpers import DB_PSQL, ROOT, compose_image, docker
 
 IMAGE = compose_image("postgres")
@@ -139,12 +140,12 @@ def connect(name, user, password):
 
 
 def app_query(name, query):
-    """Run one (sql, params) pair as dinesafe_app. Returns the result dicts."""
+    """Run one (sql, params) pair as dinesafe_app, with the app's own cursor.
+    Returns the result dicts."""
     conn = connect(name, "dinesafe_app", APP_PW)
-    with closing(conn), conn.cursor() as cur:
+    with closing(conn), conn.cursor(cursor_factory=app_module._DictCursor) as cur:
         cur.execute(*query)
-        columns = [c.name for c in cur.description]
-        return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
+        return cur.fetchall()
 
 
 def replace_inspections(name, columns, rows):

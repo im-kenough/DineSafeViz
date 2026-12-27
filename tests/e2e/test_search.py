@@ -44,6 +44,8 @@ def test_pager_moves_to_page_2_and_back(page):
     pager = page.locator("nav.pager")
     pager.get_by_role("link", name="2", exact=True).click()
     expect(pager.locator("[aria-current=page]")).to_have_text("2")
+    # Page 2 sends no pins: map.js shows the ones it saved on page 1.
+    expect(page.locator("#map")).to_be_visible()
     pager.get_by_role("link", name="Previous page").click()
     expect(pager.locator("[aria-current=page]")).to_have_text("1")
 

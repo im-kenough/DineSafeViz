@@ -114,7 +114,6 @@ def test_secrets_passes_on_clean_state(check_repo):
 
 
 def test_secrets_names_a_leak_without_printing_it(check_repo):
-    """Review focus 3."""
     repo, env, log, states = check_repo
     leaked = SECRETS["dsv-db-app-password"]
     write_states(states, **{"10_infra": {"resources": [{"instances": [{"attributes": {"value": leaked}}]}]}})
@@ -134,7 +133,7 @@ def test_secrets_counts_storage_keys(check_repo):
 
 
 def test_an_empty_secret_is_an_error_not_a_leak(check_repo, tmp_path):
-    """Review focus 4: grep -f with an empty pattern matches every line."""
+    """grep -f with an empty pattern matches every line."""
     repo, env, _, states = check_repo
     (tmp_path / "kv" / "dsv-tunnel-token").write_text("")
     write_states(states, **{"10_infra": RG})

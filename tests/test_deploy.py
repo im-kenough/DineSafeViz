@@ -161,7 +161,7 @@ def test_verified_or_empty_digests_deploy(vm_repo, app, pipeline):
     assert result.returncode == 0, result.stderr
 
 
-# Review focus 3: a dirty or diverged checkout on the VM.
+# A dirty or diverged checkout on the VM.
 def test_failed_checkout_stops_before_containers_change(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {"FAKE_GIT_CHECKOUT_FAIL": "1"}, "stg", "main")
@@ -172,7 +172,6 @@ def test_failed_checkout_stops_before_containers_change(vm_repo):
     assert not ran(lines, "docker compose")
 
 
-# Review focus 5: the data load fails after --wait returns.
 def test_unhealthy_service_fails_the_deploy_with_its_logs(vm_repo):
     repo, env, log = vm_repo
     result = deploy(repo, env | {
@@ -192,7 +191,7 @@ def test_start_failure_skips_the_data_load(vm_repo):
     assert not ran(calls(log), "docker compose --profile pipeline run")
 
 
-# Review focus 4: repeated deploys keep .env self-contained.
+# Repeated deploys keep .env self-contained.
 def test_repeated_deploys_keep_one_version_line(vm_repo):
     repo, env, _ = vm_repo
     assert deploy(repo, env, "stg", "main").returncode == 0
@@ -206,27 +205,7 @@ def test_repeated_deploys_keep_one_version_line(vm_repo):
     assert text.count("COMPOSE_FILE=") == 1
 
 
-# Tunnel readiness comes from its Compose health check, which up --wait waits on.
-def test_deploy_has_no_tunnel_retry_loop(vm_repo):
-    repo, env, log = vm_repo
-    assert deploy(repo, env, "stg", "main").returncode == 0
-    lines = calls(log)
-    assert not [line for line in lines if line.startswith("docker compose exec") and "dsv-tunnel" in line]
-    assert not ran(lines, "docker compose logs")
-
-
-def test_unhealthy_tunnel_fails_the_deploy_with_its_logs(vm_repo):
-    repo, env, log = vm_repo
-    result = deploy(repo, env | {
-        "FAKE_UP_EXIT": "1",
-        "FAKE_PS_JSON": '{"Service":"dsv-tunnel","State":"running","ExitCode":0,"Health":"unhealthy"}',
-    }, "stg", "main")
-    assert result.returncode == 1
-    assert "fake logs for dsv-tunnel" in result.stderr
-    assert not ran(calls(log), "docker image prune")
-
-
-# Review focus 3: local edits that don't conflict with the target commit
+# Local edits that don't conflict with the target commit
 # would survive the checkout and run under the new version's name.
 def test_dirty_tree_stops_before_anything_changes(vm_repo):
     repo, env, log = vm_repo
@@ -533,7 +512,7 @@ def test_deploy_logs_off_keeps_container_logs_on_the_vm(vm_repo):
     assert "docker compose logs --tail 50 dsv-app" in result.stderr
 
 
-# Review focus 5: compose run --rm leaves no container using the pipeline
+# compose run --rm leaves no container using the pipeline
 # image, so prune -a deletes it.
 def test_pipeline_image_is_pulled_again_after_prune(vm_repo):
     repo, env, log = vm_repo

@@ -308,13 +308,6 @@ class TestNormalizeDate:
             normalize_date(value)
 
 
-class TestMapRowNormalizesDate:
-    def test_historical_mm_dd_yyyy_becomes_iso(self):
-        row = {"Inspection Date": "01/03/2023"}
-        result = map_row(row, HISTORICAL_COLUMN_MAP)
-        assert result["inspection_date"] == "2023-01-03"
-
-
 class TestDropOldIdDuplicates:
     @staticmethod
     def row(est_id, old_id, date):

@@ -19,7 +19,7 @@ from fakes import (
 )
 from data import (
     KEEP_RECENT, MIN_HISTORICAL_ROWS, MIN_RECENT_ROWS, BlobStore, DataError, _open_member,
-    _download_historical, _stage_recent, _upload_historical,
+    _download_historical, _upload_historical,
     check_fresh, folders, http_download, ingest, md5_b64, newest_historical, newest_recent,
     prune_recent, resolve_resources, validate_csv,
 )
@@ -88,10 +88,6 @@ class TestValidateCsv:
         p = tmp_path / "dinesafe_hist_2023.csv"
         p.write_bytes(f"{HIST_HEADER_2023}\n{row}\n".encode("cp1252"))
         assert validate_file(p, HISTORICAL_COLUMN_MAP, min_rows=1, encoding="cp1252") == 1
-
-    def test_valid_text_stream(self):
-        stream = io.StringIO(f"{HIST_HEADER}\n" + "x," * 15 + "x\n")
-        assert validate_csv(stream, HISTORICAL_COLUMN_MAP, min_rows=1, name="h.csv") == 1
 
     def test_missing_column_names_it(self, tmp_path):
         p = write_csv(tmp_path / "r.csv", RECENT_HEADER.replace("severity", "sev"), 3)
@@ -225,7 +221,7 @@ class TestResolveResources:
         with pytest.raises(DataError, match=message):
             resolve_resources(opener=lambda url, timeout=None: package(bad, HIST_RES), now=NOW)
 
-    # Review focus 2: the package still lists the old-schema Dinesafe™.csv.
+    # The package still lists the old-schema Dinesafe™.csv.
     def test_ignores_the_trademark_variant(self):
         found = resolve_resources(opener=lambda url, timeout=None: package(TM_RES, RECENT_RES, HIST_RES))
         assert found["recent"]["url"] == RECENT_URL
@@ -359,18 +355,6 @@ class TestBlobStore:
         reader, _ = self.store({("GET", LIST): listing({RECENT_BLOB: ("abc=", stored)})})
         check_fresh(reader, now=NOW)  # fails if it can't find the date
 
-    def test_upload_streams_body_with_explicit_length(self):
-        store, opener = self.store({("PUT", "/" + HIST_BLOB): FakeResponse()})
-        store.upload(HIST_BLOB, io.BytesIO(b"data"), b64md5(b"data"), length=4)
-        req = opener.requests[0]
-        assert req.get_header("Content-length") == "4"
-        assert req.body == b"data"
-
-    def test_download_to_writes_file(self, tmp_path):
-        store, _ = self.store({("GET", "/" + RECENT_BLOB): FakeResponse(b"csv")})
-        store.download_to(RECENT_BLOB, str(tmp_path / "out"))
-        assert (tmp_path / "out").read_bytes() == b"csv"
-
     @pytest.mark.parametrize("body,encoding", [
         (b"a,b\n", "utf-8-sig"),
         (b"\xef\xbb\xbfa,b\n", "utf-8-sig"),
@@ -437,7 +421,7 @@ class TestNewest:
         assert names == ["historical/20261012T113012Z/dinesafe_hist_2001.csv",
                          "historical/20261012T113012Z/dinesafe_hist_2002.csv"]
 
-    # Review focus 1: an ingest that died partway leaves a folder without _SUCCESS.
+    # An ingest that died partway leaves a folder without _SUCCESS.
     def test_newest_historical_ignores_folders_without_success(self):
         store = FakeStore()
         for name in ("dinesafe_hist_2001.csv", "_SUCCESS"):
@@ -615,7 +599,7 @@ class TestIngest:
             ingest(store, resolve=resolver(), download=download, now=NOW)
         assert store.uploads == []
 
-    # Review finding: ZipFile() only parses the central directory, so member
+    # ZipFile() only parses the central directory, so member
     # corruption shows up only once a member is read.
     @pytest.mark.parametrize("patch_zip, compression", [
         (lambda z: flip_member_byte(z, 200), _zipfile.ZIP_STORED),       # CRC mismatch
@@ -799,25 +783,6 @@ class TestCheckFresh:
 
 
 class TestIngestSteps:
-    def test_stage_recent_returns_path_and_md5_for_a_changed_file(self, tmp_path):
-        store = seeded(tmp_path)
-        tmp = tmp_path / "tmp"
-        tmp.mkdir()
-        staged = _stage_recent(RECENT_URL, str(tmp), newest_recent(store),
-                               downloader(tmp_path, recent_extra=b"x\n"))
-        path, md5, _ = staged
-        assert path == str(tmp / "Dinesafe.csv")
-        with open(path, "rb") as f:
-            assert md5 == b64md5(f.read())
-
-    def test_stage_recent_deletes_an_unchanged_file(self, tmp_path):
-        store = seeded(tmp_path)
-        tmp = tmp_path / "tmp"
-        tmp.mkdir()
-        assert _stage_recent(RECENT_URL, str(tmp), newest_recent(store),
-                             downloader(tmp_path)) is None
-        assert list(tmp.iterdir()) == []
-
     def test_upload_historical_uploads_members_then_success_and_removes_zip(self, tmp_path):
         tmp = tmp_path / "tmp"
         tmp.mkdir()

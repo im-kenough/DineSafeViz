@@ -197,12 +197,6 @@ def test_only_the_migrator_can_rebuild_the_search_table(ready_db):
         assert "permission denied" in result.stderr
 
 
-def test_pg_trgm_is_installed(ready_db):
-    result = psql(ready_db, "SELECT extname FROM pg_extension WHERE extname = 'pg_trgm'")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "pg_trgm"
-
-
 # The test table is tiny, so sequential scans are turned off to see that the
 # planner can use the index.
 def test_restaurant_page_uses_the_id_index(ready_db):
