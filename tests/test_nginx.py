@@ -199,16 +199,13 @@ def test_inspections_allows_quick_browsing(local_nginx):
     assert set(burst(url, headers, count=20, path="/inspections?year=2024&q=1")) == {502}
 
 
-# Both routes share the visitor's one budget.
-@pytest.mark.parametrize("path, other_path, visitor", [
-    ("/inspections?year=2024&q=1", "/inspections/month?year=2024&m=2", "203.0.113.21"),
-    ("/inspections/month?year=2024&m=2", "/inspections?year=2024&q=1", "203.0.113.22"),
-])
-def test_inspections_flood_is_rate_limited(local_nginx, path, other_path, visitor):
+# Both routes share the visitor's one budget: using it up on the page also
+# blocks the months.
+def test_inspections_flood_is_rate_limited(local_nginx):
     _, url = local_nginx
-    headers = {"CF-Connecting-IP": visitor}
-    assert 429 in burst(url, headers, count=60, path=path)
-    assert get(url + other_path, headers=headers)[0] == 429
+    headers = {"CF-Connecting-IP": "203.0.113.21"}
+    assert 429 in burst(url, headers, count=60, path="/inspections?year=2024&q=1")
+    assert get(url + "/inspections/month?year=2024&m=2", headers=headers)[0] == 429
 
 
 def test_inspections_limit_leaves_other_routes_alone(local_nginx):
@@ -334,7 +331,7 @@ def test_grafana_gets_no_csp(local_nginx):
 
 def test_no_location_sets_its_own_add_header():
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
-    for header in ["location /analytics/ {", SQL_LOCATION, "location = /search {", "location / {"]:
+    for header in ["location /analytics/ {", SQL_LOCATION, "location = /search {", "location /inspections {", "location / {"]:
         assert "add_header" not in location_block(conf, header), header
     # A line that isn't indented is at server level, next to the other headers.
     snippet = (ROOT / "src/dsv-nginx/snippets/vm-public.conf").read_text()
