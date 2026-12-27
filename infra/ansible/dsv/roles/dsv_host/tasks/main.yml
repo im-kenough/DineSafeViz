@@ -1,6 +1,6 @@
 ---
-# The units come from this checkout (dsv_repo_root), the same files
-# init-setup-vm.sh installs, so a change to deploy/systemd reaches every env.
+# The units come from this checkout (dsv_repo_root), so a change to
+# deploy/systemd reaches every env.
 - name: Install the unit that blocks containers from IMDS
   ansible.builtin.copy:
     src: "{{ dsv_repo_root }}/deploy/systemd/dsv-imds-block.service"

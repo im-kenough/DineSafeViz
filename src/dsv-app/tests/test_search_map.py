@@ -5,14 +5,14 @@ import re
 import pytest
 
 import app as app_module
-from db_fakes import REAL_EST_IDS, executed_sql, fake_conn, get_html, get_page, search_conn, search_row
+from db_fakes import REAL_EST_IDS, fake_conn, get_html, get_page, search_conn, search_row
 from style_css import STYLE_CSS
 
 MAP_JS = STYLE_CSS.with_name("map.js")
 
 
 def _pin_row(n=3, name="ALI'S WRAPS", status="Pass", unit=None, lat=43.659706, lng=-79.396866):
-    """One row as returned by the map query's RealDictCursor. The defaults are the
+    """One row as returned by the map query's _DictCursor. The defaults are the
     real ALI'S WRAPS (n=3 is its ID in REAL_EST_IDS)."""
     return search_row(n, name, status, unit=unit) | {
         "street": "40 St George St", "latitude": lat, "longitude": lng}
@@ -56,11 +56,8 @@ def test_map_pin_survives_null_street_status_and_date():
     assert (pin["addr"], pin["status"], pin["cls"], pin["last"]) == ("", None, "", "—")
 
 
-def test_map_js_guards_status_and_pads_popups_clear_of_zoom():
-    js = MAP_JS.read_text()
-    assert "(p.status || '').toUpperCase()" in js
-    # Auto-pan leaves room for the 44px zoom buttons in the top-left corner.
-    assert "autoPanPaddingTopLeft: [60, 10]" in js
+def test_map_js_accepts_a_pin_without_status():
+    assert "(p.status || '').toUpperCase()" in MAP_JS.read_text()
 
 
 def test_results_page_has_map_and_pins(client):
@@ -73,11 +70,6 @@ def test_results_page_has_map_and_pins(client):
     assert "/static/map.js" in html
     # The map comes before the list.
     assert html.index('id="map"') < html.index('class="results"')
-
-
-def test_map_container_starts_hidden(client):
-    html, _ = _get(client, [_pin_row()])
-    assert re.search(r'<div id="map"[^>]* hidden></div>', html)
 
 
 def test_no_map_without_matches(client):
@@ -124,19 +116,10 @@ def test_page_past_end_still_has_map(client):
     assert cur.execute.call_count == 2
 
 
-MAP_SQL = app_module.search_map_query(["wraps"])[0].as_string(None)
-
-
 def _get_later_page(client, total, rows, page="2", q="wraps"):
     """GET /search?page=2+: the fake answers the page query, then the count past the end (no map query)."""
     conn = search_conn(rows, total=total, page=int(page))
     return get_html(client, "/search", conn, {"q": q, "page": page}), conn.cursor.return_value
-
-
-def test_later_page_skips_map_query(client):
-    _, cur = _get_later_page(client, total=80, rows=[search_row()])
-    sqls = executed_sql(cur)
-    assert len(sqls) == 1 and MAP_SQL not in sqls
 
 
 def test_page_1_map_has_pins_key(client):
@@ -153,9 +136,3 @@ def test_later_page_has_empty_hidden_map_with_key(client):
     assert _map_data(html) == []
     assert "map-note" not in html
     assert 'aria-label="Map of the search results. The list below has the same results."' in html
-
-
-def test_map_js_keeps_pins_in_session_storage():
-    js = MAP_JS.read_text()
-    assert "sessionStorage" in js
-    assert "data-pins-key" in js

@@ -255,7 +255,7 @@ def test_slow_connect_does_not_block_readyz(client):
 
     with patch("app.psycopg2.connect", side_effect=connect):
         app_module._get_pool()  # create the pool before racing threads
-        slow = threading.Thread(target=lambda: app_module._get_home_stats_or_none())
+        slow = threading.Thread(target=lambda: app_module._get_home_stats())
         app_module._stats_cache["fetched_at"] = None
         slow.start()
         assert connecting.wait(2)

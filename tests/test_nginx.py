@@ -103,6 +103,19 @@ def test_local_keeps_grafana_login(local_nginx):
     assert get(url + "/analytics/login")[0] == 502
 
 
+# Flask serves the app's .js files as text/javascript. A snippet stands in for
+# the app, which isn't running here.
+def test_javascript_is_compressed(tmp_path):
+    body = "var filler = 1;" * 20
+    (tmp_path / "js.conf").write_text(
+        f'location = /test.js {{ default_type text/javascript; return 200 "{body}"; }}\n')
+    tmp_path.chmod(0o755)
+    mount = f"type=bind,src={tmp_path},dst=/etc/nginx/snippets,readonly"
+    with running_nginx("--mount", mount) as (_, url):
+        _, headers = get(url + "/test.js", {"Accept-Encoding": "gzip"})
+    assert headers["Content-Encoding"] == "gzip"
+
+
 def test_server_header_has_no_version(local_nginx):
     _, url = local_nginx
     _, headers = get(url + "/")

@@ -71,8 +71,8 @@ def test_failed_stats_query_is_not_rerun_by_each_waiting_page(empty_stats_cache)
     """Every page waits on the stats lock. After the query fails, the pages
     queued behind it use the fallback instead of each running it again."""
     with patch("app.psycopg2.connect", side_effect=psycopg2.OperationalError("down")) as mock_connect:
-        assert app_module._get_home_stats_or_none() is None
-        assert app_module._get_home_stats_or_none() is None
+        assert app_module._get_home_stats() is None
+        assert app_module._get_home_stats() is None
     assert mock_connect.call_count == 1
 
 
@@ -91,7 +91,7 @@ def test_stats_query_is_retried_after_a_failure_pause(empty_stats_cache):
     app_module._stats_cache["failed_at"] = (
         datetime.now() - app_module._STATS_RETRY_AFTER - timedelta(seconds=1))
     with patch("app.psycopg2.connect", return_value=stats_conn(5, date(2010, 1, 1), date(2020, 1, 1))):
-        assert app_module._get_home_stats_or_none()["total_inspections"] == 5
+        assert app_module._get_home_stats()["total_inspections"] == 5
 
 
 def test_get_home_stats_does_not_cache_empty_table(empty_stats_cache):
@@ -129,7 +129,7 @@ def test_home_renders_about_card(client):
     assert 'href="https://github.com/im-kenough/DineSafeViz" target="_blank" rel="noopener"' in card
     assert 'href="https://kennethho.ca" target="_blank" rel="noopener"' in card
     assert 'href="https://www.linkedin.com/in/kenneth-yyz" target="_blank" rel="noopener"' in card
-    assert '<use href="#icon-linkedin"/>' in card
+    assert card.count("<svg ") == 3
     assert card.count("(opens in new tab)") == 3
     assert "Not affiliated with the City of Toronto." in card
     # sits under Search and Explore
@@ -141,8 +141,8 @@ def test_home_renders_about_card(client):
     )
 
 
-def test_home_route_renders_without_db(client):
-    with patch("app._get_home_stats", side_effect=psycopg2.OperationalError):
+def test_home_route_renders_without_db(client, empty_stats_cache):
+    with patch("app.psycopg2.connect", side_effect=psycopg2.OperationalError):
         resp = client.get("/")
 
     assert resp.status_code == 200

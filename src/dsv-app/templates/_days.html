@@ -4,10 +4,10 @@
         <h2>{{ day.strftime('%A, %B %-d, %Y') }}</h2>
         {% for est in establishments %}
 
-        <!-- Shows all inspection details for an establishment -->
+        {# Shows all inspection details for an establishment #}
         <div class="est-card {{ status_class.get(est.establishment_status, '') }}">
             
-            <!-- Establishment name and location -->
+            {# Establishment name and location #}
             <div class="est-location">
                 {% if est.establishment_id %}
                 <strong><a class="est-link" href="{{ url_for('establishment', establishment_id=est.establishment_id) }}">{{ est.establishment_name or '—' }}</a></strong>
@@ -21,7 +21,7 @@
                 {% set significant = est.severity_counts['S - Significant'] %}
                 {% set minor = est.severity_counts['M - Minor'] %}
 
-                <!-- Infraction count summary table -->
+                {# Infraction count summary table #}
                 <br><br>
                 <table class="inf-counts">
                     <caption><span class="label">Infractions</span> <strong>{{ est.infractions|length }}</strong></caption>
@@ -33,14 +33,14 @@
                 {% endif %}
             </div>
 
-            <!-- Inspection results -->
+            {# Inspection results #}
             <div class="est-results">
 
-                <!-- Over all inspection status -->
+                {# Over all inspection status #}
                 <div class="est-status"><span class="label">Inspection Status</span> <strong class="status-badge">{{ (est.establishment_status or '—')|upper }}</strong><br><br></div>
                 {% if est.infractions %}
 
-                <!-- Infractions table -->
+                {# Infractions table #}
                 <table class="infractions">
                     <thead>
                         <tr><th>Severity</th><th>Category of Infraction</th></tr>

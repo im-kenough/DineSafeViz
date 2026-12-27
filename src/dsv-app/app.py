@@ -22,12 +22,56 @@ from typing import Dict, List, Optional, Tuple
 import psycopg2
 from psycopg2 import sql
 from psycopg2.errors import QueryCanceled
-from psycopg2.extensions import TRANSACTION_STATUS_IDLE
-from psycopg2.extras import RealDictCursor
+from psycopg2.extensions import TRANSACTION_STATUS_IDLE, cursor as _BaseCursor
 from psycopg2.pool import PoolError
 from flask import Flask, abort, render_template, request, url_for
+from jinja2.ext import Extension
+from werkzeug.utils import safe_join
 
 app = Flask(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Smaller pages and browser caching
+# ---------------------------------------------------------------------------
+
+class _StripIndent(Extension):
+    """Drop the leading spaces and tabs of every template line when it is compiled,
+    so indentation isn't sent to browsers. A <pre> or <textarea> would lose its
+    indentation too."""
+
+    def preprocess(self, source, name, filename=None):
+        return re.sub(r"^[ \t]+", "", source, flags=re.M)
+
+
+# Both apply when a template is compiled, so set them before any page renders.
+app.jinja_env.add_extension(_StripIndent)
+# No blank line where a {% ... %} tag was. It also drops the newline after a line
+# that ends in a tag, so don't rely on that newline to put a space between words.
+app.jinja_env.trim_blocks = True
+
+def _static_version(filename: str) -> str:
+    """A static file's version: the time it last changed."""
+    return str(int(os.path.getmtime(safe_join(app.static_folder, filename))))
+
+
+@app.url_defaults
+def _version_static_urls(endpoint, values):
+    """Make url_for() add ?v=<version> to static files, so a changed file gets a new URL."""
+    if endpoint == "static":
+        values["v"] = _static_version(values["filename"])
+
+
+@app.after_request
+def _cache_static_files(response):
+    """Let browsers and Cloudflare keep a static file for a year, but only under its
+    own ?v=. Otherwise a visitor could ask for the next release's URL early and
+    get today's file cached under it. Other URLs keep Flask's default, no-cache:
+    check for a newer file each time."""
+    if (request.endpoint == "static" and response.status_code in (200, 304)
+            and request.args.get("v") == _static_version(request.view_args["filename"])):
+        response.headers["Cache-Control"] = "public, max-age=31536000"
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +153,21 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # ---------------------------------------------------------------------------
 # Database access
 # ---------------------------------------------------------------------------
+
+class _DictCursor(_BaseCursor):
+    """A cursor whose fetchall() and fetchone() return plain dicts keyed by column
+    name. Much faster than psycopg2's RealDictCursor."""
+
+    def fetchall(self):
+        names = [column.name for column in self.description]
+        return [dict(zip(names, row, strict=True)) for row in super().fetchall()]
+
+    def fetchone(self):
+        row = super().fetchone()
+        if row is None:
+            return None
+        return dict(zip([column.name for column in self.description], row, strict=True))
+
 
 class _ConnectionPool:
     """Thread-safe pool that keeps up to ``maxconn`` connections open, idle or in use.
@@ -272,7 +331,7 @@ _INSPECTION_SELECT = (
 
 def _fetch_inspections(start: date, end: date) -> List[Dict]:
     """Fetch inspection rows between start and end (inclusive)."""
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         cur.execute(
             _INSPECTION_SELECT + " WHERE inspection_date BETWEEN %s AND %s",
             (start, end),
@@ -282,7 +341,7 @@ def _fetch_inspections(start: date, end: date) -> List[Dict]:
 
 def _fetch_establishment(establishment_id: str) -> List[Dict]:
     """Fetch every row for one establishment, in any order."""
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         cur.execute(
             _INSPECTION_SELECT + " WHERE establishment_id = %s",
             (establishment_id,),
@@ -480,7 +539,7 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
     the map query only on page 1 with matches (map.js keeps page 1's pins),
     and the count query only when a later page has no rows (past the end).
     """
-    with _db_cursor(cursor_factory=RealDictCursor) as cur:
+    with _db_cursor(cursor_factory=_DictCursor) as cur:
         rows = []
         # An OFFSET past Postgres' bigint is an error: such a page is past the
         # end anyway, so skip straight to the count.
@@ -503,10 +562,6 @@ def _search_establishments(terms: List[str], page: int) -> Tuple[int, List[Dict]
 # Home stats cache
 # ---------------------------------------------------------------------------
 
-class _StatsUnavailable(Exception):
-    """The stats query failed less than _STATS_RETRY_AFTER ago."""
-
-
 def _cached_stats(now: datetime):
     """Return cached stats if still fresh, else None."""
     fetched_at = _stats_cache["fetched_at"]
@@ -515,7 +570,8 @@ def _cached_stats(now: datetime):
     return None
 
 
-def _get_home_stats() -> Dict:
+def _get_home_stats() -> Optional[Dict]:
+    """Return the home stats, or None when the DB is unreachable or a date is unreadable."""
     now = datetime.now()
     cached = _cached_stats(now)
     if cached is not None:
@@ -529,7 +585,7 @@ def _get_home_stats() -> Dict:
         # The pages that waited behind a failed query don't run it again.
         failed_at = _stats_cache["failed_at"]
         if failed_at is not None and now - failed_at < _STATS_RETRY_AFTER:
-            raise _StatsUnavailable()
+            return None
 
         try:
             with _db_cursor() as cur:
@@ -545,7 +601,7 @@ def _get_home_stats() -> Dict:
                 total, min_date, max_date = cur.fetchone()
         except (psycopg2.Error, ValueError):  # ValueError: a date Python can't hold
             _stats_cache["failed_at"] = datetime.now()
-            raise
+            return None
 
         # Clip to today: a future-dated row upstream must not become the
         # default quarter or stretch the year count.
@@ -567,14 +623,6 @@ def _get_home_stats() -> Dict:
         return stats
 
 
-def _get_home_stats_or_none() -> Optional[Dict]:
-    """Return the home stats, or None when the DB is unreachable or a date is unreadable."""
-    try:
-        return _get_home_stats()
-    except (psycopg2.Error, _StatsUnavailable, ValueError):
-        return None
-
-
 def get_data_range() -> Tuple[date, date]:
     """Get the first and last inspection dates loaded in the database.
 
@@ -584,7 +632,7 @@ def get_data_range() -> Tuple[date, date]:
     Returns:
         A tuple of (first_date, last_date).
     """
-    stats = _get_home_stats_or_none()
+    stats = _get_home_stats()
     if stats is None or stats["min_date"] is None:
         return DATA_START, date.today()
     return stats["min_date"], stats["max_date"]
@@ -907,7 +955,7 @@ app.jinja_env.filters["street_line"] = street_line
 
 @app.route("/")
 def home():
-    return render_template("home.html", stats=_get_home_stats_or_none())
+    return render_template("home.html", stats=_get_home_stats())
 
 
 @app.route("/inspections")
@@ -1034,7 +1082,7 @@ def dashboard():
 @app.route("/info")
 def info():
     """Render the information page about DineSafe and the dataset."""
-    return render_template("info.html", stats=_get_home_stats_or_none())
+    return render_template("info.html", stats=_get_home_stats())
 
 
 # ---------------------------------------------------------------------------

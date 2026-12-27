@@ -73,7 +73,7 @@ def test_add_asks_azure_for_this_envs_vms_and_their_keys(access_env):
 
 
 def test_rebuilt_vm_replaces_old_key_and_ip(access_env):
-    """Review focus 3: never keep a stale key next to the new one."""
+    """Never keep a stale key next to the new one."""
     env, _, home = access_env
     (home / ".config" / "dsv").mkdir(parents=True)
     (home / ".config/dsv/stg02.known_hosts").write_text("vm-dsv-stg02-cac-001 ssh-ed25519 AAAAOLDKEY\n")
@@ -132,7 +132,7 @@ def test_remove_deletes_both_files_without_azure(access_env):
 
 
 def test_none_fails_while_vms_exist(access_env):
-    """Review focus 4: destroy-dsv-infra must stop before destroying anything."""
+    """destroy-dsv-infra must stop before destroying anything."""
     env, _, _ = access_env
     result = access(env, "none")
     assert result.returncode == 1

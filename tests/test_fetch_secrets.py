@@ -86,7 +86,7 @@ def test_firewall_error_names_the_cause(vm_repo):
     assert "ForbiddenByFirewall" in result.stderr
 
 
-# Review focus 2: run off Azure (a laptop) or with IMDS down.
+# Run off Azure (a laptop) or with IMDS down.
 def test_without_imds_fails_fast_and_keeps_env(vm_repo):
     repo, env, _ = vm_repo
     (repo / ".env").write_text("DEV=1\n")
@@ -117,7 +117,7 @@ def test_token_is_not_on_the_curl_command_line(vm_repo):
     assert "fake-token" not in log.read_text()
 
 
-# Review focus 1: secret values with shell or URL special characters.
+# Secret values with shell or URL special characters.
 def test_rejects_value_with_single_quote(vm_repo):
     repo, env, _ = vm_repo
     set_secret(env, "dsv-db-password", "it's")
@@ -159,7 +159,7 @@ def test_rejects_url_unsafe_generated_secret(vm_repo):
     assert env_text(repo) == "OLD=1\n"
 
 
-# Review focus 4: .env stays self-contained after a secret refresh.
+# .env stays self-contained after a secret refresh.
 def test_keeps_image_version_from_previous_env(vm_repo):
     repo, env, _ = vm_repo
     (repo / ".env").write_text("DSV_VERSION=sha-1234567\n")

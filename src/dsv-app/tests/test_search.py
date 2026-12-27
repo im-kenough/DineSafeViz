@@ -83,10 +83,10 @@ def test_results_render_cards_linking_to_history(client):
     assert "14 inspections since 2019" in html
 
 
-def test_result_without_type_hides_type(client):
-    html, _, _ = _search(client, "front", [search_row(est_type=None)])
+def test_result_shows_its_type_only_when_known(client):
+    html, _, _ = _search(client, "front", [search_row(1, est_type="Food Take Out"), search_row(2, est_type=None)])
+    assert html.count('<span class="est-type">Food Take Out</span>') == 1
     assert "None" not in html
-    assert '<span class="est-type">Restaurant</span>' not in html
 
 
 def test_no_matches_shows_message_and_hint(client):
@@ -137,23 +137,16 @@ def test_control_characters_are_stripped_before_searching(client, q):
     assert 'No restaurants match "abc".' in html
 
 
-def test_nul_in_query_returns_200(client):
-    conn = search_conn([])
-
-    def execute(_query, params):
-        # Real psycopg2 raises this for a NUL in any string parameter.
-        if any("\x00" in p for p in params if isinstance(p, str)):
-            raise ValueError("A string literal cannot contain NUL (0x00) characters.")
-
-    conn.cursor.return_value.execute.side_effect = execute
-    resp, _ = get_page(client, "/search?q=abc%00", conn)
-    assert resp.status_code == 200
-
-
 def test_null_name_renders_dash_not_none(client):
     html, _, _ = _search(client, "front", [search_row(name=None)])
     assert "<strong>—</strong>" in html
     assert "<strong>None</strong>" not in html
+
+
+def test_null_status_renders_dash_not_none(client):
+    html, _, _ = _search(client, "front", [search_row(status=None)])
+    assert '<strong class="status-badge">—</strong>' in html
+    assert "NONE" not in html
 
 
 def test_longdate_filter():

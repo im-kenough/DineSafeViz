@@ -32,10 +32,10 @@ def test_first_quarter_start_clips_to_first_inspection():
     assert end == date(2010, 6, 30)
 
 
-def test_end_does_not_exceed_today():
+def test_current_quarter_ends_today():
     today = date.today()
     start, end = get_quarter_bounds(today.year, quarter_of(today.month), FIRST)
-    assert end <= today
+    assert end == today
 
 
 def test_quarter_months_newest_first():

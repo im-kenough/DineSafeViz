@@ -103,7 +103,7 @@ h2.page-heading {
     border-top: 1px solid var(--border);
 }
 
-/* ── nav button (shared by tabs, social links, picker, timeline) */
+/* ── nav button (shared by tabs, home about links, picker, timeline) */
 .nav-btn {
     padding: 0.5rem 1.0625rem;
     border: 1px solid var(--accent);
@@ -151,7 +151,7 @@ h2.page-heading {
 .est-link:focus-visible,
 .result-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
-/* icon + label button (nav social links, home about links) */
+/* icon + label button (home about links) */
 .icon-btn {
     display: inline-flex;
     align-items: center;
@@ -306,6 +306,12 @@ th {
     font-size: clamp(0.8rem, 0.9vw, 1.05rem);
 }
 .est-card { grid-template-columns: minmax(12rem, 1fr) 2fr; }
+/* a month has about 3,000 cards: skip drawing the ones off screen, and guess
+   their height until they have been drawn once */
+.est-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 220px;
+}
 .est-card:last-child { margin-bottom: 0; }
 /* restaurant name links to its history page; underlined so it reads as a link on touch screens */
 .est-link {
@@ -357,7 +363,6 @@ th {
 .result-place,
 .result-latest { display: flex; flex-direction: column; gap: 0.15rem; }
 .result-place strong { color: var(--accent); }
-.result-latest { text-align: left; }
 
 /* ── maps (static/map.js) ───────────────────────────────── */
 .map {
@@ -522,9 +527,6 @@ footer {
     .day-box { padding: 1.5rem 2rem; }
     th, td   { padding: 0.55rem 1rem; }
 }
-
-/* ── SVG icon sprite (_icons.html): holds the symbols, never drawn itself */
-.icon-sprite { display: none; }
 
 /* ── home page (home.html) ────────────────────────────── */
 .home-shell {

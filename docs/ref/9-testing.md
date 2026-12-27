@@ -93,10 +93,10 @@ They run our code against the images pinned in `docker-compose.yml`, in throwawa
 | File | Proves that |
 | --- | --- |
 | `tests/test_db_init.py` | The schema and migrations build the database and can rerun. Each role can do its job and nothing more |
-| `tests/test_search_sql.py` | Search ranks results, matches every word, and pages with no gaps or repeats |
+| `tests/test_search_sql.py` | Search ranks results, matches every word, and pages with no gaps or repeats. The home page totals match the inspections |
 | `tests/test_search_map_sql.py` | Map pins follow the list order and stop at the limit |
 | `tests/test_pipeline_load.py` | The pipeline seeds, refreshes and reseeds. A failed load keeps the old data |
-| `tests/test_nginx.py` | Security headers, rate limits and the VM-only rules work |
+| `tests/test_nginx.py` | Security headers, compression, rate limits and the VM-only rules work |
 | `tests/test_compose.py` | The merged VM config is hardened and publishes no ports |
 
 ## Browser tests
@@ -106,7 +106,7 @@ A real Chromium browser uses a throwaway copy of the whole stack.
 | File | Use case | Covers |
 | --- | --- | --- |
 | `tests/e2e/test_home.py` | n/a | Dataset stats, the cards, the info page |
-| `tests/e2e/test_inspections.py` | UC-USR-01 | Expand every month, change quarter |
+| `tests/e2e/test_inspections.py` | UC-USR-01 | Expand every month, change quarter, back to the same card after Back or a reload |
 | `tests/e2e/test_dashboard.py` | UC-USR-02 | Grafana panels load, also over 15 years |
 | `tests/e2e/test_search.py` | UC-USR-03 | Search, pages, map pins, short and empty searches |
 | `tests/e2e/test_establishment.py` | UC-USR-04 | History, map, back to the same results |

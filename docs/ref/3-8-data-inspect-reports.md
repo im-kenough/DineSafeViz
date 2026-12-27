@@ -35,6 +35,11 @@ sequenceDiagram
 1. `sort_rows()` sorts a day's cards: closed, conditional pass, pass, then the rest. Ties go by name, then address.
 1. `build_days()` makes one box for every day, also for days with no inspections.
 
+## In the browser
+
+- A month has thousands of cards, so the browser draws only the ones near the screen (`content-visibility` in `static/style.css`).
+- `static/restore.js` puts the reader back on the same card after Back or a reload.
+
 ## Quarters
 
 - The menu lists every quarter from the first inspection to the last.

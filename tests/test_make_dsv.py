@@ -30,7 +30,7 @@ def test_dsv_infra_sets_the_github_secrets_after_10_infra():
 
 
 def test_dsv_infra_lets_the_home_ip_into_key_vault_first():
-    """Review focus 2: Terraform's refresh of the secrets needs the new IP allowed."""
+    """Terraform's refresh of the secrets needs the new IP allowed."""
     out = make_n("dsv-infra", "env=stg02")
     assert (at(out, "dsv-env.sh stg02 infra/scripts/dsv-kv-allow-home-ip.sh")
             < at(out, "dsv-tf.sh 10-infra apply"))
@@ -69,7 +69,6 @@ def test_destroy_dsv_vms_removes_local_access_after():
 
 
 def test_destroy_dsv_infra_checks_for_vms_first():
-    """Review focus 4."""
     out = make_n("destroy-dsv-infra", "env=stg02")
     assert (at(out, "dsv-vm-access.sh none")
             < at(out, "dsv-tf.sh 15-cloudflare destroy")

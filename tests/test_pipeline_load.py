@@ -309,7 +309,7 @@ def test_force_reloads_the_current_file(conn, store):
     assert count(conn, "SELECT count(*) FROM load_log") == 2
 
 
-# Review focus 3: COPY fails after the DELETE has run.
+# COPY fails after the DELETE has run.
 def test_failed_load_keeps_old_data_and_logs_nothing(conn, store, tmp_path):
     pipeline.load(store, conn)
     add_new(store, tmp_path, [recent_row(RODEO, "2023-11-10", latitude="not-a-number")])

@@ -132,8 +132,16 @@ Everywhere, from `src/dsv-nginx/nginx.conf`:
 | Wait for a dashboard answer | 30 seconds |
 | Security headers | HSTS, `X-Frame-Options`, `X-Content-Type-Options` and others on every response |
 | Content Security Policy | On every page except Grafana's. No inline scripts |
+| Compression | gzip for pages, CSS, JavaScript, JSON and SVG |
 
 An IPv6 /64 network counts as one visitor.
+
+Browser caching of static files, set by `dsv-app`:
+
+- Browsers keep them for 1 year. Cloudflare can too
+- Pages link them with `?v=<file time>`, so a changed file gets a new URL
+- Only a URL with the file's current `?v=` is cached. Otherwise someone could request the next release's URL early, and Cloudflare would keep the old file under it
+- Fonts and web manifest icons have no `?v=`, so browsers check for a newer one each time
 
 On the VMs only, from `src/dsv-nginx/snippets/vm-public.conf`:
 

@@ -98,7 +98,6 @@ def test_run_builds_checks_and_destroys_in_order(e2e):
 
 
 def test_only_ever_stg02(e2e):
-    """Review focus 1."""
     repo, env, log, _ = e2e
     env.update({"env": "stg01", "DSV_ENV": "prod01"})
     assert iac_e2e(repo, env, "run").returncode == 0
@@ -114,7 +113,6 @@ def test_only_ever_stg02(e2e):
 
 @pytest.mark.parametrize("failing", ["dsv-infra", "dsv-vms", "deploy-dsv-app"])
 def test_a_failed_build_step_keeps_stg02(e2e, failing):
-    """Review focus 2."""
     repo, env, log, cache = e2e
     env["FAKE_MAKE_FAIL"] = failing
     result = iac_e2e(repo, env, "run")
@@ -209,7 +207,7 @@ def test_a_check_error_stops_without_destroying(e2e, command):
 
 
 def test_browser_tests_run_against_stg02(e2e):
-    """Review focus 1: the URL is always stg02, never prod."""
+    """The URL is always stg02, never prod."""
     repo, env, log, cache = e2e
     env["DSV_E2E_URL"] = "https://dinesafeviz.com"
     assert iac_e2e(repo, env, "run").returncode == 0
@@ -263,7 +261,6 @@ def test_clean_fails_if_stg02_is_still_there_after(e2e):
 
 
 def test_a_held_lock_runs_nothing(e2e):
-    """Review focus 5."""
     repo, env, log, cache = e2e
     lock = cache / "dsv-iac-e2e" / "lock"
     lock.parent.mkdir(parents=True)
@@ -293,7 +290,7 @@ def test_a_stray_process_does_not_keep_the_lock(e2e, tmp_path):
 
 
 def test_ctrl_c_keeps_stg02(e2e, tmp_path):
-    """Review focus 2: Ctrl-C mid-build exits 130 and destroys nothing."""
+    """Ctrl-C mid-build exits 130 and destroys nothing."""
     repo, env, log, _ = e2e
     started = tmp_path / "make-started"
     env.update({"FAKE_MAKE_HANG": "dsv-vms", "FAKE_MAKE_STARTED": str(started)})

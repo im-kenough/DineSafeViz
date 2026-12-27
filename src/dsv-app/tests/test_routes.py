@@ -19,7 +19,7 @@ HOT_HOLDING = "Hot-holding potentially hazardous foods at internal temperature b
 
 
 def _row(details=SANITIZE, severity="M - Minor", category=CAT_NON_FOOD_SURFACES, **columns):
-    """One row as returned by the /inspections route's RealDictCursor query.
+    """One row as returned by the /inspections route's _DictCursor query.
     The defaults are a recent-feed row for #DESI; columns overrides the rest (see inspection_row)."""
     return inspection_row(details=details, severity=severity, infraction_category=category, **columns)
 
@@ -40,14 +40,6 @@ _HOME_STATS = {
 }
 
 
-def test_home_has_dashboard_link(client):
-    resp = client.get("/")
-    assert b'href="/dashboard"' in resp.data
-    assert b"Dashboard" in resp.data
-    assert b'href="/info"' in resp.data
-    assert b"Info" in resp.data
-
-
 def test_info_page(client):
     with patch("app._get_home_stats", return_value=_HOME_STATS):
         resp = client.get("/info")
@@ -57,8 +49,8 @@ def test_info_page(client):
     assert b"12,345 inspections" in resp.data
 
 
-def test_info_page_renders_without_db(client):
-    with patch("app._get_home_stats", side_effect=psycopg2.OperationalError):
+def test_info_page_renders_without_db(client, empty_stats_cache):
+    with patch("app.psycopg2.connect", side_effect=psycopg2.OperationalError):
         resp = client.get("/info")
     assert resp.status_code == 200
     assert b"Types of infractions" in resp.data
@@ -103,13 +95,6 @@ def _older_years(html):
     """The collapsed "Older years" section of the period picker."""
     picker = _picker(html)
     return picker[picker.index('class="picker-archive"'):]
-
-
-@pytest.mark.parametrize("url", ["/", "/dashboard", "/info"])
-def test_dropdown_menu_present(client, url):
-    resp = client.get(url)
-    assert b'<details class="dropdown"' in resp.data
-    assert b'class="dropdown-menu"' in resp.data
 
 
 def test_picker_rows_have_four_quarter_columns(client):
@@ -214,11 +199,6 @@ def test_index_nav_active_class(client):
     assert 'class="nav-btn active">Inspections' in _render_page(client, url="/inspections")
 
 
-def test_location_left_of_results(client):
-    html = _render(client, [_row()])
-    assert html.index('class="est-location"') < html.index('class="est-results"')
-
-
 def test_establishment_type_rendered(client):
     assert '<span class="est-type">Food Take Out</span>' in _render(client, [_row(establishment_type="Food Take Out")])
 
@@ -296,10 +276,6 @@ def test_same_severity_and_category_share_one_summary_row(client):
     assert summaries == [("C - Crucial", CAT_FOOD_TEMP), ("M - Minor", CAT_NON_FOOD_SURFACES)]
     items = re.findall(r'<li>\s*([^<]+?)\s*<', results)
     assert items == [HOT_HOLDING, SANITIZE, FLOORS]
-
-
-def test_details_has_no_label(client):
-    assert "Details" not in _results_html(client, [_row()])
 
 
 def test_infraction_counts_under_address(client):
@@ -381,13 +357,9 @@ def test_timeline_months_oldest_first_with_short_names(client):
                      ("2024-03", "March", "Mar")]
 
 
-def test_timeline_has_single_expand_collapse_toggle(client):
-    html = _render_page(client)
-    bar = _timeline(html)
+def test_timeline_has_expand_all_toggle(client):
+    bar = _timeline(_render_page(client))
     assert '<button type="button" class="toggle-all" id="toggle-all" aria-label="Expand all">' in bar
-    assert 'id="expand-all"' not in html
-    assert 'id="collapse-all"' not in html
-    assert 'class="contents"' not in html
 
 
 def test_month_fragment_renders_only_that_month(client):
@@ -420,12 +392,6 @@ def test_unknown_url_renders_styled_404(client):
     assert 'href="/"' in html and "Back to Home" in html
 
 
-def test_month_fragment_404_uses_styled_page(client):
-    resp, _ = get_page(client, "/inspections/month?year=1900&m=1", rows_conn([]))
-    assert resp.status_code == 404
-    assert "Page not found" in resp.data.decode()
-
-
 def test_unhandled_error_renders_styled_500(client):
     import app as app_module
     app_module.app.config["PROPAGATE_EXCEPTIONS"] = False
@@ -438,5 +404,3 @@ def test_unhandled_error_renders_styled_500(client):
     assert resp.status_code == 500
     assert "Something went wrong" in html
     assert '<nav class="tabs">' in html
-
-

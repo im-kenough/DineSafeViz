@@ -60,7 +60,7 @@ def test_init_uses_the_env_backend_and_stack_key(tf_repo):
 
 
 def test_each_env_has_its_own_terraform_data_dir(tf_repo):
-    """Review focus 1: env=stg01 after env=stg02 must never reuse stg02's backend."""
+    """env=stg01 after env=stg02 must never reuse stg02's backend."""
     repo, env, log = tf_repo
     assert dsv_tf(repo, env, "10-infra", "plan").returncode == 0
     assert dsv_tf(repo, env | {"DSV_ENV": "stg01"}, "10-infra", "plan").returncode == 0

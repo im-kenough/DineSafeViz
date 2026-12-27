@@ -186,18 +186,28 @@ def test_special_characters_match_the_real_row(search_db, query, expected_id):
     assert [r["establishment_id"] for r in results] == [expected_id]
 
 
-def test_home_stats_match_the_inspections_table(search_db, monkeypatch):
-    # The app adds up the search table's totals. They must equal a count of the
-    # real inspections, though RENAMED has two rows there and some rows no date.
+@pytest.fixture
+def app_db(search_db, monkeypatch):
+    """Points the app's own database functions at search_db."""
     @contextmanager
-    def cursor():
-        with closing(connect(search_db, "dinesafe_app", APP_PW)) as conn, conn.cursor() as cur:
+    def cursor(**kwargs):
+        with closing(connect(search_db, "dinesafe_app", APP_PW)) as conn, conn.cursor(**kwargs) as cur:
             yield cur
 
     monkeypatch.setattr(app_module, "_db_cursor", cursor)
+    return search_db
+
+
+def test_page_past_the_end_still_has_the_total(app_db):
+    assert app_module._search_establishments(["zorbo"], 3) == (ZORBO + 1, [], [])
+
+
+def test_home_stats_match_the_inspections_table(app_db, monkeypatch):
+    # The app adds up the search table's totals. They must equal a count of the
+    # real inspections, though RENAMED has two rows there and some rows no date.
     monkeypatch.setattr(app_module, "_stats_cache", {"data": None, "fetched_at": None, "failed_at": None})
     stats = app_module._get_home_stats()
-    [expected] = app_query(search_db, (
+    [expected] = app_query(app_db, (
         "SELECT COUNT(*) AS total_inspections, MIN(inspection_date) AS min_date, MAX(inspection_date) AS max_date"
         " FROM (SELECT DISTINCT establishment_id, inspection_date FROM inspections"
         "       WHERE inspection_date IS NOT NULL) v", None))

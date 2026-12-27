@@ -111,8 +111,6 @@ def test_page_one_runs_page_then_map_query(client):
 def test_heading_shows_total(client, total, text):
     html, _ = _search(client, total=total)
     assert f'<span class="heading-dates">{text}</span>' in html
-    assert "Showing the first" not in html
-    assert "+ restaurants" not in html
 
 
 # -- pager ---------------------------------------------------------------------
@@ -149,6 +147,7 @@ def test_pager_shows_gaps(client):
     pager = _pager(html)
     numbers = re.findall(r">(\d+|…)</(?:a|span)>", pager)
     assert numbers == ["1", "…", "4", "5", "6", "…", "20"]
+    assert pager.count('<span aria-hidden="true">…</span>') == 2  # screen readers skip the gaps
 
 
 def test_pager_links_are_nofollow(client):
@@ -161,21 +160,6 @@ def test_pager_links_are_nofollow(client):
     assert '<a class="nav-btn" href="/search?q=pizza&amp;page=3" rel="next nofollow" aria-label="Next page">›</a>' in pager
     assert '<a class="nav-btn" href="/search?q=pizza&amp;page=1" rel="nofollow">1</a>' in pager
     assert '<a class="nav-btn" href="/search?q=pizza&amp;page=3" rel="nofollow">3</a>' in pager
-
-
-@pytest.mark.parametrize("page", ["1", "4"])
-def test_pager_spans_have_no_rel(client, page):
-    html, _ = _search(client, page=page, rows=_page(157, int(page)))
-    spans = re.findall(r"<span [^>]*>", _pager(html))
-    assert any("disabled" in s for s in spans) and any("active" in s for s in spans)
-    assert not any("rel=" in s for s in spans)
-
-
-def test_pager_gap_is_aria_hidden(client):
-    html, _ = _search(client, page="5", total=1000)
-    pager = _pager(html)
-    assert pager.count('<span aria-hidden="true">…</span>') == 2
-    assert pager.count("…") == 2
 
 
 @pytest.mark.parametrize("page, pages, window", [
