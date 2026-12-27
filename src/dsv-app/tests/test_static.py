@@ -9,7 +9,8 @@ import pytest
 import app as app_module
 
 STYLE_CSS = Path(app_module.app.static_folder) / "style.css"
-CURRENT_VERSION = int(os.stat(STYLE_CSS).st_mtime)
+CURRENT_VERSION = f"{int(os.stat(STYLE_CSS).st_mtime):x}"
+OTHER_VERSION = "1"
 
 
 def test_current_version_is_cached_for_a_year(client):
@@ -26,7 +27,7 @@ def test_current_version_is_cached_for_a_year(client):
 # Or a visitor could ask for the next release's URL early, and Cloudflare would
 # keep today's file (or an error) under it.
 @pytest.mark.parametrize("url, headers, status", [
-    (f"/static/style.css?v={CURRENT_VERSION + 1}", {}, 200),
+    (f"/static/style.css?v={OTHER_VERSION}", {}, 200),
     ("/static/style.css", {}, 200),
     (f"/static/style.css?v={CURRENT_VERSION}", {"If-Match": '"other"'}, 412),
     (f"/static/missing.css?v={CURRENT_VERSION}", {}, 404),
@@ -40,7 +41,7 @@ def test_other_static_answers_are_not_cached(client, url, headers, status):
 
 def test_wrong_version_recheck_is_not_cached(client):
     etag = client.get("/static/style.css").headers["ETag"]
-    resp = client.get(f"/static/style.css?v={CURRENT_VERSION + 1}", headers={"If-None-Match": etag})
+    resp = client.get(f"/static/style.css?v={OTHER_VERSION}", headers={"If-None-Match": etag})
     assert resp.status_code == 304
     assert resp.cache_control.max_age is None
 

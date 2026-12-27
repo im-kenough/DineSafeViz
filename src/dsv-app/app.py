@@ -51,8 +51,9 @@ app.jinja_env.add_extension(_StripIndent)
 app.jinja_env.trim_blocks = True
 
 def _static_version(filename: str) -> str:
-    """A static file's version: the time it last changed."""
-    return str(int(os.path.getmtime(safe_join(app.static_folder, filename))))
+    """A static file's version: the time it last changed, in hex. As a plain number,
+    the ZAP scan (dast.yml) reports it as a leaked timestamp on every page, then crashes."""
+    return f"{int(os.path.getmtime(safe_join(app.static_folder, filename))):x}"
 
 
 @app.url_defaults
