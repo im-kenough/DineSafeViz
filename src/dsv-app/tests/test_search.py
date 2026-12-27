@@ -143,6 +143,12 @@ def test_null_name_renders_dash_not_none(client):
     assert "<strong>None</strong>" not in html
 
 
+def test_null_status_renders_dash_not_none(client):
+    html, _, _ = _search(client, "front", [search_row(status=None)])
+    assert '<strong class="status-badge">—</strong>' in html
+    assert "NONE" not in html
+
+
 def test_longdate_filter():
     f = app_module.app.jinja_env.filters["longdate"]
     assert f(date(2026, 10, 3)) == "October 3, 2026"

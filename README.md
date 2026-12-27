@@ -14,7 +14,7 @@ Find a restaurant by name or address, and see every inspection and infraction.
 
 ### Analytics dashboard
 
-Explore **over 26 years** of inspection statistics.
+Explore **26 years** of inspection statistics.
 
 ![Opening the dashboard and loading the last 15 years of inspections](docs/img/root-readme/dashboard.gif)
 

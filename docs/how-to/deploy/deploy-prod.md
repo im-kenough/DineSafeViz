@@ -70,6 +70,8 @@ gh workflow run rel-deploy.yml -f release_version=0.9.0
 ```
 
 - The site keeps its data, because every version uses the same database volume.
+- After the deploy, purge Cloudflare's cache: in the dashboard, open **Caching** > **Configuration**, then select **Purge Everything**.
+  - Static files are cached for a year under `?v=<file time>`, and the old version brings back its old URLs. A request for one during the upgrade can have cached the newer file under it.
 - Set `dsv_ref` back to that version too. Until you do, `scripts/piv.sh prod01` fails its version check.
 - The workflow can't deploy `v0.8.0` or older. Set `dsv_ref` to that version and run `make deploy-dsv-app env=prod01`.
 

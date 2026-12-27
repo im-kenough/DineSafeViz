@@ -1,6 +1,6 @@
 """UC-USR-01: browse the inspections page: expand every month, step to the
-previous quarter and back, and pick a quarter from the top bar's
-Inspections menu (docs/ref/1-use-cases.md)."""
+previous quarter and back, pick a quarter from the top bar's Inspections
+menu, and go back from a restaurant to its card (docs/ref/1-use-cases.md)."""
 import re
 
 from playwright.sync_api import expect
@@ -42,7 +42,9 @@ def test_inspections_menu_opens_the_picked_quarter(page):
     expect(page.locator("details.month-box").first).to_be_visible()
 
 
-def test_back_from_a_restaurant_returns_to_its_card(page):
+def open_a_card_and_go_back(page):
+    """Opens a restaurant far down the previous quarter and comes back.
+    Returns the page's restaurant links and the one that was opened."""
     page.goto("/inspections")
     # The previous quarter's months are complete, so the page has cards to scroll past.
     # Wait for the whole page: a count taken while it loads picks a card near the top.
@@ -54,4 +56,48 @@ def test_back_from_a_restaurant_returns_to_its_card(page):
     link.click()
     expect(page).to_have_url(re.compile(r"/establishment/"))
     page.go_back()
+    return links, link
+
+
+def scroll_to(link):
+    """Scrolls a restaurant's card to the top of the screen and returns where
+    it is, two frames later (the cards around it have been drawn by then)."""
+    return link.evaluate("""link => new Promise(done => {
+        const card = link.closest('.est-card');
+        card.scrollIntoView();
+        // A little further, so the place to come back to isn't simply the card's top.
+        window.scrollBy(0, 40);
+        requestAnimationFrame(() => requestAnimationFrame(() => done(card.getBoundingClientRect().top)));
+    })""")
+
+
+def expect_card_at(page, link, top):
+    """Waits until the card is back where it was on the screen."""
+    page.wait_for_function(
+        "([link, top]) => Math.abs(link.closest('.est-card').getBoundingClientRect().top - top) < 5",
+        arg=[link.element_handle(), top])
+
+
+def test_back_from_a_restaurant_returns_to_its_card(page):
+    _, link = open_a_card_and_go_back(page)
     expect(link).to_be_in_viewport()
+
+
+def test_back_after_scrolling_on_returns_to_the_new_place(page):
+    links, opened = open_a_card_and_go_back(page)
+    expect(opened).to_be_in_viewport()
+    link = links.nth(links.count() * 3 // 4)
+    top = scroll_to(link)
+    # click() would first scroll up to the tab bar, and that would be the place saved.
+    page.locator("nav.tabs a", has_text="Info").dispatch_event("click")
+    expect(page).to_have_url(re.compile(r"/info$"))
+    page.go_back()
+    expect_card_at(page, link, top)
+
+
+def test_reload_after_back_keeps_the_place(page):
+    _, link = open_a_card_and_go_back(page)
+    expect(link).to_be_in_viewport()
+    top = scroll_to(link)
+    page.reload()
+    expect_card_at(page, link, top)
