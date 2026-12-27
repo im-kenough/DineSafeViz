@@ -139,7 +139,7 @@ An IPv6 /64 network counts as one visitor.
 Browser caching of static files, set by `dsv-app`:
 
 - Browsers keep them for 1 year. Cloudflare can too
-- Pages link them with `?v=<file time>`, so a changed file gets a new URL
+- Pages link them with `?v=<file time in hex>`, so a changed file gets a new URL
 - Only a URL with the file's current `?v=` is cached. Otherwise someone could request the next release's URL early, and Cloudflare would keep the old file under it
 - Fonts and web manifest icons have no `?v=`, so browsers check for a newer one each time
 
