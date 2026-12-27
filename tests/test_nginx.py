@@ -134,8 +134,8 @@ def test_access_log_records_cloudflare_visitor_ip(local_nginx):
 
 # /search is rate-limited per visitor (#348). The fixtures are module-scoped,
 # so each test uses its own CF-Connecting-IP to get a fresh bucket.
-def burst(url, headers=None, count=30):
-    return [get(url + "/search?q=que", headers=headers)[0] for _ in range(count)]
+def burst(url, headers=None, count=30, path="/search?q=que"):
+    return [get(url + path, headers=headers)[0] for _ in range(count)]
 
 
 def test_search_burst_is_rate_limited(local_nginx):
@@ -189,6 +189,34 @@ def test_ipv6_networks_have_their_own_budgets(local_nginx, first, second):
     _, url = local_nginx
     assert 429 in burst(url, {"CF-Connecting-IP": first})
     assert get(url + "/search?q=que", headers={"CF-Connecting-IP": second})[0] == 502
+
+
+# /inspections pages are the largest, so a scraper reading them all is slowed
+# down. A person opens a quarter with up to 3 requests: the page and 2 months.
+def test_inspections_allows_quick_browsing(local_nginx):
+    _, url = local_nginx
+    headers = {"CF-Connecting-IP": "203.0.113.20"}
+    assert set(burst(url, headers, count=20, path="/inspections?year=2024&q=1")) == {502}
+
+
+# Both routes share the visitor's one budget.
+@pytest.mark.parametrize("path, other_path, visitor", [
+    ("/inspections?year=2024&q=1", "/inspections/month?year=2024&m=2", "203.0.113.21"),
+    ("/inspections/month?year=2024&m=2", "/inspections?year=2024&q=1", "203.0.113.22"),
+])
+def test_inspections_flood_is_rate_limited(local_nginx, path, other_path, visitor):
+    _, url = local_nginx
+    headers = {"CF-Connecting-IP": visitor}
+    assert 429 in burst(url, headers, count=60, path=path)
+    assert get(url + other_path, headers=headers)[0] == 429
+
+
+def test_inspections_limit_leaves_other_routes_alone(local_nginx):
+    _, url = local_nginx
+    headers = {"CF-Connecting-IP": "203.0.113.23"}
+    assert 429 in burst(url, headers, count=60, path="/inspections")
+    assert get(url + "/", headers=headers)[0] == 502
+    assert get(url + "/search?q=que", headers=headers)[0] == 502
 
 
 # Grafana panel queries are rate-limited per visitor, loose enough for one
@@ -249,7 +277,7 @@ def test_server_sets_proxy_headers_before_any_location():
 SQL_LOCATION = "location ~ ^/analytics/api/(ds/query|v1/eval) {"
 
 
-@pytest.mark.parametrize("header", [SQL_LOCATION, "location = /search {", "location / {"])
+@pytest.mark.parametrize("header", [SQL_LOCATION, "location = /search {", "location /inspections {", "location / {"])
 def test_locations_inherit_proxy_headers(header):
     conf = (ROOT / "src/dsv-nginx/nginx.conf").read_text()
     assert proxy_headers(location_block(conf, header)) == []
