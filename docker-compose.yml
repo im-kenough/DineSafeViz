@@ -124,7 +124,7 @@ services:
   # Displays data from Postgres in a Grafana dashboard. Bundles the PostgreSQL plugin.
   dsv-analytics:
     # See docs/archived/docs/ref/app-notes.md.
-    image: dhi.io/grafana:13.4.1-debian13@sha256:eac7c517c4bfa24bd42ea238fab918831a4dfdef0e6e212b3e5b267fed9c623f
+    image: dhi.io/grafana:13.4.1-debian13@sha256:5f8af918dcf9971b9661e738a0153eb5219f754956d42602d9bf5a79fb7c0dab
     # 127.0.0.1: dev lets anonymous viewers edit dashboards and run SQL, so
     # only this machine may reach it.
     ports:
